@@ -112,7 +112,280 @@
                 ]
               }
             },
-            "additionalProperties": {}
+            "additionalProperties": {},
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "cross-file",
+                    "file-name",
+                    "file-pairing",
+                    "first-heading",
+                    "forbidden-tokens",
+                    "index-completeness",
+                    "nodes",
+                    "node-table",
+                    "text"
+                  ]
+                }
+              },
+              "not": {
+                "propertyNames": {
+                  "enum": [
+                    "type",
+                    "severity",
+                    "targets",
+                    "onEmpty"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "type": {
+                      "const": "cross-file"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "left": {
+                      "$ref": "#/$defs/ruleType:cross-file/properties/left"
+                    },
+                    "right": {
+                      "$ref": "#/$defs/ruleType:cross-file/properties/right"
+                    },
+                    "relation": {
+                      "$ref": "#/$defs/ruleType:cross-file/properties/relation"
+                    }
+                  },
+                  "required": [
+                    "left",
+                    "right",
+                    "relation"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "file-name"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "pattern": {
+                      "$ref": "#/$defs/ruleType:file-name/properties/pattern"
+                    },
+                    "allow": {
+                      "$ref": "#/$defs/ruleType:file-name/properties/allow"
+                    }
+                  },
+                  "required": [
+                    "pattern"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "file-pairing"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "left": {
+                      "$ref": "#/$defs/ruleType:file-pairing/properties/left"
+                    },
+                    "right": {
+                      "$ref": "#/$defs/ruleType:file-pairing/properties/right"
+                    },
+                    "bidirectional": {
+                      "$ref": "#/$defs/ruleType:file-pairing/properties/bidirectional"
+                    }
+                  },
+                  "required": [
+                    "left",
+                    "right"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "first-heading"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "pattern": {
+                      "$ref": "#/$defs/ruleType:first-heading/properties/pattern"
+                    }
+                  },
+                  "required": [
+                    "pattern"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "forbidden-tokens"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "tokens": {
+                      "$ref": "#/$defs/ruleType:forbidden-tokens/properties/tokens"
+                    },
+                    "boundary": {
+                      "$ref": "#/$defs/ruleType:forbidden-tokens/properties/boundary"
+                    },
+                    "stripAllowed": {
+                      "$ref": "#/$defs/ruleType:forbidden-tokens/properties/stripAllowed"
+                    },
+                    "parse": {
+                      "$ref": "#/$defs/ruleType:forbidden-tokens/properties/parse"
+                    },
+                    "select": {
+                      "$ref": "#/$defs/ruleType:forbidden-tokens/properties/select"
+                    }
+                  },
+                  "required": [
+                    "tokens"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "index-completeness"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "index": {
+                      "$ref": "#/$defs/ruleType:index-completeness/properties/index"
+                    },
+                    "scope": {
+                      "$ref": "#/$defs/ruleType:index-completeness/properties/scope"
+                    },
+                    "direction": {
+                      "$ref": "#/$defs/ruleType:index-completeness/properties/direction"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "scope"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "nodes"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "parse": {
+                      "$ref": "#/$defs/ruleType:nodes/properties/parse"
+                    },
+                    "decode": {
+                      "$ref": "#/$defs/ruleType:nodes/properties/decode"
+                    },
+                    "select": {
+                      "$ref": "#/$defs/ruleType:nodes/properties/select"
+                    },
+                    "requireMatch": {
+                      "$ref": "#/$defs/ruleType:nodes/properties/requireMatch"
+                    },
+                    "assert": {
+                      "$ref": "#/$defs/ruleType:nodes/properties/assert"
+                    },
+                    "order": {
+                      "$ref": "#/$defs/ruleType:nodes/properties/order"
+                    }
+                  },
+                  "required": [
+                    "parse",
+                    "select",
+                    "assert"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "node-table"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "parse": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/parse"
+                    },
+                    "decode": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/decode"
+                    },
+                    "select": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/select"
+                    },
+                    "key": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/key"
+                    },
+                    "closedWorld": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/closedWorld"
+                    },
+                    "onNoRows": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/onNoRows"
+                    },
+                    "columns": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/columns"
+                    },
+                    "common": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/common"
+                    },
+                    "rows": {
+                      "$ref": "#/$defs/ruleType:node-table/properties/rows"
+                    }
+                  },
+                  "required": [
+                    "parse",
+                    "select",
+                    "key"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "text"
+                    },
+                    "severity": true,
+                    "targets": true,
+                    "onEmpty": true,
+                    "require": {
+                      "$ref": "#/$defs/ruleType:text/properties/require"
+                    },
+                    "forbid": {
+                      "$ref": "#/$defs/ruleType:text/properties/forbid"
+                    },
+                    "requireMatch": {
+                      "$ref": "#/$defs/ruleType:text/properties/requireMatch"
+                    },
+                    "forbidMatch": {
+                      "$ref": "#/$defs/ruleType:text/properties/forbidMatch"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
           },
           {
             "type": "string",
