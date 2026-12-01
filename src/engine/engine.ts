@@ -28,9 +28,9 @@ import { aggregate, type InvocationResult, type RunResult } from "./aggregate.js
 import { runMarkdownlint } from "../adapters/markdownlint/index.js";
 
 export interface LintOptions {
-  /** Directory to discover config from (default: process.cwd()). */
+  /** Working directory for config discovery and path options (default: process.cwd()). */
   cwd?: string;
-  /** Explicit config file (overrides discovery). */
+  /** Explicit config file (absolute or relative to cwd). Overrides discovery. */
   configFile?: string;
   /**
    * Narrow targets to these paths (files or directory prefixes, relative to cwd). A path that does
@@ -56,7 +56,7 @@ export async function resolveConfigForCwd(opts: LintOptions): Promise<ResolvedCo
       `no .xlinter.yaml found from ${cwd} upward — create one or pass --config`,
     );
   }
-  return loadConfig(configFile, engineVersion());
+  return loadConfig(path.resolve(cwd, configFile), engineVersion());
 }
 
 /**

@@ -153,4 +153,15 @@ describe("lintProject end-to-end", () => {
       targetsMatched: 2,
     });
   });
+
+  it("resolves a relative explicit config against cwd and overrides discovery", async () => {
+    const result = await lintProject({
+      cwd: path.join(reposDir, "basic"),
+      configFile: "../clean/.xlinter.yaml",
+    });
+    expect(result.instances.map(({ ruleId }) => ruleId)).toEqual([
+      "local/doc-names",
+      "local/never-matches",
+    ]);
+  });
 });
