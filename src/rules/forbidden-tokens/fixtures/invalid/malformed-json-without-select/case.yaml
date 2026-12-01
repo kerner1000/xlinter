@@ -1,0 +1,9 @@
+options:
+  tokens: [secret]
+  parse: json
+expected:
+  outcome: error
+  findings:
+    - file: notes.yaml
+      kind: parse-error
+      messageIncludes: invalid JSON

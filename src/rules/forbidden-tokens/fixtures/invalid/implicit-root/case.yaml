@@ -1,0 +1,10 @@
+options:
+  tokens: [secret]
+  parse: json
+expected:
+  outcome: error
+  findings:
+    - file: notes.json
+      kind: forbidden
+      docPath: "$"
+      messageIncludes: forbidden token "secret"

@@ -15,7 +15,7 @@ const options = z
     boundary: z.enum(["word-left", "word", "none"]).default("word-left"),
     /** Allowed forms, stripped (length-preserving) before scanning. */
     stripAllowed: z.array(regexString).default([]),
-    /** Parse + select a structured subtree to scan instead of the raw text. */
+    /** Parse a structured document and scan the selected nodes. */
     parse: z.enum(["yaml", "yaml-multi", "json", "frontmatter"]).optional(),
     select: selectorString.optional(),
   })
@@ -43,9 +43,9 @@ export const forbiddenTokensRule = defineRule<Options>({
     const o = ctx.options;
     for (const target of ctx.targets) {
       const file = target.relPath;
-      if (o.parse !== undefined && o.select !== undefined) {
+      if (o.parse !== undefined) {
         const doc = await ctx.readDoc(target, o.parse);
-        for (const node of doc.select(o.select)) {
+        for (const node of doc.select(o.select ?? "$")) {
           const text = JSON.stringify(node.value) ?? "";
           scanText(text, o, (token, _offset, excerpt) => {
             ctx.report({
