@@ -23,6 +23,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
   if (!last) throw XlinterConfigError.single("no configuration layers to merge");
 
   const rules = new Map<string, ResolvedRuleEntry>();
+  const unmatchedOff = new Map<string, string>();
   const ignore: string[] = [];
   const plugins: string[] = [];
   const roots: { path: string; kind: string }[] = [];
@@ -59,7 +60,8 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
 
       if (entry === "off") {
         if (existing) existing.enabled = false;
-        else
+        else {
+          unmatchedOff.set(id, layer.file);
           rules.set(id, {
             id,
             type: "",
@@ -68,6 +70,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
             params: {},
             definedIn: layer.file,
           });
+        }
         continue;
       }
 
@@ -78,6 +81,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
             { file: layer.file, path: `rules.${name}` },
           );
         }
+        if (entry.type !== undefined) unmatchedOff.delete(id);
         rules.set(id, {
           id,
           type: entry.type ?? existing?.type ?? "",
@@ -130,6 +134,10 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
     discovery,
     ignore,
     rules,
+    notes: [...unmatchedOff].map(([ruleId, file]) => ({
+      ruleId,
+      message: `unmatched "off" for rule instance "${ruleId}" in ${file}. Check the instance ID or preset.`,
+    })),
     exemptions,
     adapters: markdownlint ? { markdownlint } : {},
     plugins,

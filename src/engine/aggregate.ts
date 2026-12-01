@@ -56,8 +56,9 @@ export function aggregate(
   invocations: readonly InvocationResult[],
   exemptions: readonly RawExemption[],
   failOn: "error" | "warn",
+  configNotes: readonly Note[] = [],
 ): RunResult {
-  const notes: Note[] = [];
+  const notes = [...configNotes];
   const findings: Finding[] = [];
   const instances: InstanceRollup[] = [];
 

@@ -120,6 +120,39 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(stdout).toContain("ok:");
   });
 
+  it.each([
+    { args: ["validate-config"], code: 0, stdout: "ok:" },
+    { args: [], code: 1, stdout: "[error] local/doc-names" },
+  ])("reports an unmatched 'off' in human output with exit $code", async (testCase) => {
+    const { code, stdout } = await runCli(testCase.args, repo("unmatched-off"));
+    expect(code).toBe(testCase.code);
+    expect(stdout).toContain(testCase.stdout);
+    expect(stdout).toMatch(/NOTE: .*"local\/doc-nmaes".*\.xlinter\.yaml/);
+  });
+
+  it("includes unmatched 'off' notes in JSON validation and lint outputs", async () => {
+    const cwd = repo("unmatched-off");
+    const validation = await runCli(["validate-config", "--format", "json"], cwd);
+    const lint = await runCli(["--format", "json"], cwd);
+    const notes = [
+      { ruleId: "local/doc-nmaes", message: expect.stringContaining('"local/doc-nmaes"') },
+    ];
+    expect(validation.code).toBe(0);
+    expect(JSON.parse(validation.stdout)).toMatchObject({
+      schemaVersion: 1,
+      valid: true,
+      instances: ["local/doc-names"],
+      notes,
+    });
+    expect(lint.code).toBe(1);
+    expect(JSON.parse(lint.stdout)).toMatchObject({
+      schemaVersion: 1,
+      findings: [{ ruleId: "local/doc-names" }],
+      notes,
+      summary: { notes: 1, instances: 1 },
+    });
+  });
+
   it("validate-config on an unknown-key config exits 2 with a configErrors envelope", async () => {
     const { code, stdout } = await runCli(
       ["validate-config", ".xlinter.yaml", "--format", "json"],

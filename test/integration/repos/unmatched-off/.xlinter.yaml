@@ -1,0 +1,8 @@
+version: 1
+discovery: walk
+ignore: [.xlinter.yaml]
+rules:
+  local/doc-nmaes: "off"
+  doc-names:
+    type: file-name
+    pattern: '^[a-z-]+\.md$'
