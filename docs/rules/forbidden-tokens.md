@@ -25,8 +25,8 @@ before scanning, so offsets and line numbers stay exact.
 | `tokens`       | `array`  | —           | Required (min 1). Literal substrings that must not occur. |
 | `boundary`     | `enum`   | `word-left` | `word-left`, `word`, or `none` (see table below).         |
 | `stripAllowed` | `array`  | `[]`        | Regexes; matches are masked before scanning.              |
-| `parse`        | `enum`   | —           | Optional. Parse the file to scan a subtree instead.       |
-| `select`       | `string` | —           | Optional (requires `parse`). Subtree selector.            |
+| `parse`        | `enum`   | —           | Optional. Enables structured scanning.                    |
+| `select`       | `string` | `$`         | Optional (requires `parse`). Subtree selector.            |
 
 | Boundary    | A hit counts when                                                        |
 | ----------- | ------------------------------------------------------------------------ |
@@ -34,9 +34,10 @@ before scanning, so offsets and line numbers stay exact.
 | `word`      | additionally the char after the token is not `[A-Za-z0-9_]`              |
 | `none`      | always                                                                   |
 
-With `parse` + `select`, each selected subtree is serialized deterministically and scanned
-independently; findings carry the subtree node's locator. This is how a whole alert group —
-queries, labels, and annotation prose together — gets a privacy scan.
+With `parse`, each selected subtree is serialized deterministically and scanned independently.
+The default selector, `$`, selects the root of each parsed document. Findings carry the selected
+node's locator. This allows a privacy scan to cover an alert group's queries, labels, and annotation
+prose together.
 
 ## Examples
 
