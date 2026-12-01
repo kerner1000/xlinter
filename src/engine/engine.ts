@@ -132,7 +132,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
     }
   }
 
-  return aggregate(invocations, config.exemptions, opts.failOn ?? "error");
+  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", config.notes);
 }
 
 /**

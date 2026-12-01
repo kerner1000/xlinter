@@ -132,6 +132,32 @@ describe("mergeConfigs — 'off' tombstones", () => {
     const resolved = mergeConfigs([defining(), off]);
     expect(resolved.rules.has("base/docs")).toBe(false);
     expect(resolved.rules.size).toBe(0);
+    expect(resolved.notes).toEqual([]);
+  });
+
+  it("notes each undefined instance once and names the first layer that turns it off", () => {
+    const first = layer({
+      file: "/cfg/first.yaml",
+      namespace: "base",
+      rules: { typo: "off", "optional/docs": "off" },
+    });
+    const second = layer({
+      file: "/cfg/second.yaml",
+      rules: { "base/typo": "off" },
+    });
+    const resolved = mergeConfigs([first, second]);
+    expect(resolved.rules.size).toBe(0);
+    expect(resolved.notes).toEqual([
+      { ruleId: "base/typo", message: expect.stringContaining("/cfg/first.yaml") },
+      { ruleId: "optional/docs", message: expect.stringContaining("/cfg/first.yaml") },
+    ]);
+  });
+
+  it("does not note a disable whose instance is defined in a later layer", () => {
+    const off = layer({ file: "/cfg/first.yaml", rules: { "base/docs": "off" } });
+    const resolved = mergeConfigs([off, defining()]);
+    expect(resolved.rules.get("base/docs")?.type).toBe("file-name");
+    expect(resolved.notes).toEqual([]);
   });
 
   it("re-enables when a later layer restates the entry after 'off'", () => {

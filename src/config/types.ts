@@ -1,4 +1,4 @@
-import type { Severity } from "../rule/types.js";
+import type { Note, Severity } from "../rule/types.js";
 
 /** One entry in a raw config's `rules:` map, before merging. */
 export interface RawRuleEntry {
@@ -50,6 +50,7 @@ export interface ResolvedConfig {
   discovery: "auto" | "tracked" | "walk";
   ignore: string[];
   rules: Map<string, ResolvedRuleEntry>;
+  notes: Note[];
   exemptions: RawExemption[];
   adapters: { markdownlint?: MarkdownlintAdapterConfig };
   plugins: string[];

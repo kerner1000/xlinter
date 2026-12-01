@@ -26,6 +26,7 @@ export async function runValidateConfig(
           valid: true,
           file: resolved.file,
           instances: [...resolved.rules.keys()],
+          ...(resolved.notes.length > 0 ? { notes: resolved.notes } : {}),
         },
         null,
         2,
@@ -35,6 +36,7 @@ export async function runValidateConfig(
     process.stdout.write(
       `ok: ${resolved.file} (${resolved.rules.size} rule instance(s))\n`,
     );
+    for (const note of resolved.notes) process.stdout.write(`NOTE: ${note.message}\n`);
   }
   return 0;
 }

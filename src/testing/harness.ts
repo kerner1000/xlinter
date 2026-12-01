@@ -148,6 +148,7 @@ export async function runRuleOnDir(
     discovery: "walk",
     ignore: ["case.yaml"],
     rules: new Map(),
+    notes: [],
     exemptions: [],
     adapters: {},
     plugins: [],

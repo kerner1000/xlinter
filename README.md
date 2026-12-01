@@ -70,6 +70,12 @@ flag is not consulted: publish variants as subpath exports and select them expli
 (`extends: ["@acme/preset/strict"]` resolves `./strict/xlinter.yaml`). The full config schema is
 published as `xlinter/schema.json`.
 
+Set a rule instance to `"off"` under `rules` to disable it. Use the full instance ID for an
+inherited rule, such as `preset/docs`. If no config layer defines that ID, lint and
+`validate-config` report a note with the ID and the config file. The entry remains valid, so
+the same config can be used with or without the preset. JSON output includes these diagnostics
+in `notes` when present.
+
 ## Rule types
 
 | type | invariant |
