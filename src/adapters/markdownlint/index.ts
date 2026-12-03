@@ -160,15 +160,20 @@ function readMarkdownlintConfig(readConfig: ReadConfig, file: string): Promise<C
 }
 
 function parseMarkdownlintConfig(text: string): Configuration {
-  const config = parseYaml(text) as Configuration | null;
-  const reference = config?.extends;
+  const parsed: unknown = parseYaml(text);
+  if (parsed === null) return {};
+  if (typeof parsed !== "object" || Object.getPrototypeOf(parsed) !== Object.prototype) {
+    throw new Error("markdownlint config must be an object");
+  }
+  const config = parsed as Configuration;
+  const reference = config.extends;
   if (reference != null && typeof reference !== "string") {
     throw new Error("extends must be a string");
   }
   if (reference?.includes("\0")) {
     throw new Error("extends must not contain NUL bytes");
   }
-  return config ?? {};
+  return config;
 }
 
 /** Severity for an error: any override key matching any of the rule's names wins. */

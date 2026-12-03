@@ -155,6 +155,16 @@ describe("markdownlint config files", () => {
       message: "Unable to parse",
     },
     {
+      name: "a scalar parent",
+      files: { ".markdownlint.yaml": "extends: base.yaml\n", "base.yaml": "MD041 false\n" },
+      message: "markdownlint config must be an object",
+    },
+    {
+      name: "an array parent",
+      files: { ".markdownlint.yaml": "extends: base.yaml\n", "base.yaml": "- MD041\n" },
+      message: "markdownlint config must be an object",
+    },
+    {
       name: "a non-string reference",
       files: { ".markdownlint.yaml": "extends: true\n" },
       message: "extends must be a string",

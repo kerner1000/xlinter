@@ -16,8 +16,9 @@ target discovery, severity policy, exemption-free aggregation, and uniform outpu
   targets the invocation's outcome is `na`.
 - **Config.** Set `config` to an inline object or a path relative to the entry xlinter config
   file. Markdownlint loads YAML and JSON files and follows `extends` relative to the file
-  containing it, with support for installed packages. A child file takes precedence over its
-  parent. An unreadable or malformed file or an inheritance cycle yields a `parse-error` finding.
+  containing it, with support for installed packages. Child values replace parent values for
+  identically spelled keys. An empty file contributes no settings. An unreadable file, a malformed
+  config, or an inheritance cycle yields a `parse-error` finding.
 
 ## Configuration
 
