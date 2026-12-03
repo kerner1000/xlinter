@@ -214,6 +214,29 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(code).toBe(0);
   });
 
+  it("preserves a raw-text finding and prints the parse-only advisory", async () => {
+    const { code, stdout } = await runCli(["comment.yaml"], repo("forbidden-tokens-parse-only"));
+    expect(code).toBe(1);
+    expect(stdout).toContain('comment.yaml:1: [error] local/scan — forbidden token "secret" found');
+    expect(stdout).toContain('NOTE: Rule "local/scan" scans raw text because "parse" is set without "select".');
+    expect(stdout).toContain('Add select: "$" to scan each parsed document, or remove "parse"');
+  });
+
+  it("reports the parse-only advisory in JSON without failing on warnings", async () => {
+    const { code, stdout } = await runCli(
+      ["clean.yaml", "--format", "json", "--fail-on", "warn"],
+      repo("forbidden-tokens-parse-only"),
+    );
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({
+      schemaVersion: 1,
+      failed: false,
+      findings: [],
+      notes: [{ ruleId: "local/scan", message: expect.stringContaining('Add select: "$"') }],
+      summary: { notes: 1, warns: 0 },
+    });
+  });
+
   it("validate-config on basic repo's config exits 0", async () => {
     const { code, stdout } = await runCli(["validate-config", ".xlinter.yaml"], repo("basic"));
     expect(code).toBe(0);

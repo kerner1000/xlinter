@@ -1,0 +1,8 @@
+version: 1
+discovery: walk
+rules:
+  scan:
+    type: forbidden-tokens
+    targets: { include: [comment.yaml, clean.yaml] }
+    tokens: [secret]
+    parse: json

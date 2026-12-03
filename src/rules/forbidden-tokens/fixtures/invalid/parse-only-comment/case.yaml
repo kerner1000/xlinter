@@ -1,0 +1,10 @@
+options:
+  tokens: [secret]
+  parse: yaml
+expected:
+  outcome: error
+  findings:
+    - file: values.yaml
+      kind: forbidden
+      line: 1
+      messageIncludes: forbidden token "secret"
