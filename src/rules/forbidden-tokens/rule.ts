@@ -15,13 +15,22 @@ const options = z
     boundary: z.enum(["word-left", "word", "none"]).default("word-left"),
     /** Allowed forms, stripped (length-preserving) before scanning. */
     stripAllowed: z.array(regexString).default([]),
-    /** Parse a structured document and scan the selected nodes. */
+    /** Parse the file for a structured scan (requires select). */
     parse: z.enum(["yaml", "yaml-multi", "json", "frontmatter"]).optional(),
+    /** Nodes the structured scan covers (requires parse); `$` is each whole document. */
     select: selectorString.optional(),
   })
   .superRefine((o, ctx) => {
     if (o.select !== undefined && o.parse === undefined) {
       ctx.addIssue({ code: "custom", message: "select requires parse" });
+    }
+    // No implicit `$`: the structured scan sees less than the raw one (no
+    // comments, no markdown body), so switching modes must be explicit.
+    if (o.parse !== undefined && o.select === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: 'parse requires select; use select: "$" to scan each whole document',
+      });
     }
   });
 
@@ -43,9 +52,9 @@ export const forbiddenTokensRule = defineRule<Options>({
     const o = ctx.options;
     for (const target of ctx.targets) {
       const file = target.relPath;
-      if (o.parse !== undefined) {
+      if (o.parse !== undefined && o.select !== undefined) {
         const doc = await ctx.readDoc(target, o.parse);
-        for (const node of doc.select(o.select ?? "$")) {
+        for (const node of doc.select(o.select)) {
           const text = JSON.stringify(node.value) ?? "";
           scanText(text, o, (token, _offset, excerpt) => {
             ctx.report({
