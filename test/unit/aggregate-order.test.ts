@@ -81,6 +81,37 @@ describe("aggregate — exemption filtering", () => {
 });
 
 describe("aggregate — exemption audit", () => {
+  it("reports a duplicate by rule and file and uses the first entry's metadata", () => {
+    const inv = mkInv("ns/r", [mkFinding("ns/r", "absence", "docs/a.md")]);
+    const first = exemption("ns/r", "docs/a.md", { issue: "#42" });
+    const second = exemption("ns/r", "docs/a.md", { reason: "another reason", issue: "#43" });
+    const result = aggregate([inv], [first, second], "error");
+
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        ruleType: "exemptions",
+        severity: "error",
+        message: expect.stringContaining("duplicate exemption"),
+        remediation: expect.stringContaining("Remove"),
+      }),
+    ]);
+    expect(result.notes.map((n) => n.message)).toEqual([
+      "exempted: absence finding on docs/a.md (legacy debt, #42)",
+    ]);
+    expect(result.failed).toBe(true);
+  });
+
+  it("audits the first entry normally when the target passes and a duplicate exists", () => {
+    const inv = mkInv("ns/r", []);
+    const repeated = exemption("ns/r", "docs/a.md");
+    const result = aggregate([inv], [repeated, repeated], "error");
+
+    expect(result.findings.map((f) => f.message)).toEqual([
+      expect.stringContaining("suppressed nothing"),
+      expect.stringContaining("duplicate exemption"),
+    ]);
+  });
+
   it("errors on a stale entry whose rule never ran", () => {
     const unrelated = mkInv("ns/other", []);
     const result = aggregate([unrelated], [exemption("ns/ghost", "docs/a.md")], "error");

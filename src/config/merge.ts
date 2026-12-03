@@ -10,7 +10,8 @@ import { XlinterConfigError } from "./types.js";
  * Merge semantics (ESLint-classic, precisely pinned):
  * - Layers arrive parents-first (DFS left-to-right); each later layer overrides.
  * - Scalars (discovery, engine): replace.
- * - ignore / plugins / roots / exemptions: concatenate + dedupe.
+ * - ignore / plugins / roots: concatenate + dedupe.
+ * - exemptions: concatenate in layer order for the lint audit.
  * - rules: keyed by FULL instance id. A bare name is qualified with the defining
  *   file's namespace; a name containing "/" references (overrides) an existing
  *   instance. Per entry: severity/targets/onEmpty replace per-field; params

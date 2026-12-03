@@ -104,6 +104,8 @@ exemptions:
 ```
 
 Exemptions suppress only `absence` findings reported by a rule. A matching absence becomes a note.
+A later entry for the same rule and file is a lint error, even if its reason or issue differs.
+The first entry in config layer order supplies the reason and issue for the suppression note.
 An exemption that suppresses nothing is an error, including when a restricted lint run leaves the
 rule or file out of scope. Run the full configured scope when auditing exemptions.
 

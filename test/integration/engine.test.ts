@@ -118,6 +118,26 @@ describe("lintProject end-to-end", () => {
     expect(result.instances.find((i) => i.ruleId === "local/pairing")?.outcome).toBe("pass");
   });
 
+  it("reports a duplicate exemption across config layers", async () => {
+    const result = await lintProject({
+      cwd: path.join(reposDir, "exemptions"),
+      configFile: "duplicate.yaml",
+    });
+
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        ruleId: "local/pairing",
+        ruleType: "exemptions",
+        severity: "error",
+        locator: { file: "AGENTS.md" },
+        message: expect.stringContaining("duplicate exemption"),
+      }),
+    ]);
+    expect(result.notes).toHaveLength(1);
+    expect(result.notes[0]?.message).toContain("exempted:");
+    expect(result.failed).toBe(true);
+  });
+
   it("stale exemption: audit error when the entry suppressed nothing", async () => {
     const result = await lintProject({ configFile: configOf("exemptions-stale") });
     expect(result.failed).toBe(true);
