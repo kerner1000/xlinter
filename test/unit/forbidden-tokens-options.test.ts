@@ -1,27 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { forbiddenTokensRule } from "../../src/rules/forbidden-tokens/rule.js";
 
-/**
- * `parse` and `select` only work together. The fixture harness rejects
- * invalid options before running a case, so the rejections are pinned here;
- * the engine turns them into a config error (exit 2).
- */
 describe("forbidden-tokens options", () => {
   const schema = forbiddenTokensRule.meta.optionsSchema;
 
-  it.each([
-    ["parse without select", { tokens: ["x"], parse: "json" }, "parse requires select"],
-    ["select without parse", { tokens: ["x"], select: "$" }, "select requires parse"],
-  ])("rejects %s", (_label, options, message) => {
-    const result = schema.safeParse(options);
+  it("rejects select without parse", () => {
+    const result = schema.safeParse({ tokens: ["x"], select: "$" });
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((i) => i.message)).toEqual([
-      expect.stringContaining(message),
-    ]);
+    expect(result.error?.issues.map((i) => i.message)).toEqual(["select requires parse"]);
   });
 
   it.each([
     ["neither (raw-text scan)", { tokens: ["x"] }],
+    ["parse without select (raw-text scan)", { tokens: ["x"], parse: "json" }],
     ["both (structured scan)", { tokens: ["x"], parse: "json", select: "$" }],
   ])("accepts %s", (_label, options) => {
     expect(schema.safeParse(options).success).toBe(true);

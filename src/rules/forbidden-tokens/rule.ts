@@ -15,7 +15,7 @@ const options = z
     boundary: z.enum(["word-left", "word", "none"]).default("word-left"),
     /** Allowed forms, stripped (length-preserving) before scanning. */
     stripAllowed: z.array(regexString).default([]),
-    /** Parse the file for a structured scan (requires select). */
+    /** Format to parse when select is also set. */
     parse: z.enum(["yaml", "yaml-multi", "json", "frontmatter"]).optional(),
     /** Nodes the structured scan covers (requires parse); `$` is each whole document. */
     select: selectorString.optional(),
@@ -23,14 +23,6 @@ const options = z
   .superRefine((o, ctx) => {
     if (o.select !== undefined && o.parse === undefined) {
       ctx.addIssue({ code: "custom", message: "select requires parse" });
-    }
-    // No implicit `$`: the structured scan sees less than the raw one (no
-    // comments, no markdown body), so switching modes must be explicit.
-    if (o.parse !== undefined && o.select === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        message: 'parse requires select; use select: "$" to scan each whole document',
-      });
     }
   });
 
@@ -50,6 +42,12 @@ export const forbiddenTokensRule = defineRule<Options>({
   },
   async check(ctx) {
     const o = ctx.options;
+    if (o.parse !== undefined && o.select === undefined) {
+      ctx.note(
+        `Rule "${ctx.instanceId}" scans raw text because "parse" is set without "select". ` +
+          'Add select: "$" to scan each parsed document, or remove "parse" to keep the raw scan.',
+      );
+    }
     for (const target of ctx.targets) {
       const file = target.relPath;
       if (o.parse !== undefined && o.select !== undefined) {

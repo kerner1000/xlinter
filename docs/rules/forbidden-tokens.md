@@ -25,7 +25,7 @@ before scanning, so offsets and line numbers stay exact.
 | `tokens`       | `array`  | —           | Required (min 1). Literal substrings that must not occur. |
 | `boundary`     | `enum`   | `word-left` | `word-left`, `word`, or `none` (see table below).         |
 | `stripAllowed` | `array`  | `[]`        | Regexes; matches are masked before scanning.              |
-| `parse`        | `enum`   | —           | Optional (requires `select`). Structured-scan format.     |
+| `parse`        | `enum`   | —           | Optional. Structured-scan format, used with `select`.     |
 | `select`       | `string` | —           | Optional (requires `parse`). Subtree selector.            |
 
 | Boundary    | A hit counts when                                                        |
@@ -35,11 +35,13 @@ before scanning, so offsets and line numbers stay exact.
 | `none`      | always                                                                   |
 
 With `parse` and `select`, each selected subtree is serialized deterministically and scanned
-independently; `select: "$"` scans each parsed document whole. Findings carry the selected node's
-locator, not the token's own line. The structured scan sees parsed values only: comments are not
-scanned, and with `parse: frontmatter` neither is the Markdown body. A target that does not parse
-yields a `parse-error` finding. Without `parse`, the rule scans the raw text, comments included.
-This is how one scan covers an alert group's queries, labels, and annotation prose together.
+independently. `select: "$"` scans each whole parsed document. Findings point to the selected
+node. Structured scans cover parsed values, which exclude comments and, with `parse: frontmatter`,
+the Markdown body. A target that fails to parse yields a `parse-error` finding.
+
+Raw-text scans include comments and the Markdown body. Setting `parse` without `select` keeps the
+raw-text scan and emits an advisory note. Add `select: "$"` to scan the parsed documents, or remove
+`parse` to keep the raw-text scan without the note.
 
 ## Examples
 
