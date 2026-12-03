@@ -1,6 +1,7 @@
 import type { RawExemption } from "../config/types.js";
 import type { Finding, Note, RuleOutcome } from "../rule/types.js";
 import { deriveOutcome, failsRun } from "../report/lattice.js";
+import { compareStrings } from "./compare-strings.js";
 
 export interface InvocationResult {
   ruleId: string;
@@ -167,9 +168,9 @@ export function aggregate(
 
   findings.sort(
     (a, b) =>
-      a.locator.file.localeCompare(b.locator.file) ||
+      compareStrings(a.locator.file, b.locator.file) ||
       (a.locator.line ?? 0) - (b.locator.line ?? 0) ||
-      a.ruleId.localeCompare(b.ruleId),
+      compareStrings(a.ruleId, b.ruleId),
   );
 
   const summary: RunSummary = {

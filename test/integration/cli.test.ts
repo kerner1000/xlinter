@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunResult } from "../../src/index.js";
 
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -75,12 +75,17 @@ interface CliResult {
 }
 
 /** Spawn the built CLI; a non-zero exit is a result, never a test crash. */
-function runCli(args: string[], cwd: string, nodeArgs: string[] = []): Promise<CliResult> {
+function runCli(
+  args: string[],
+  cwd: string,
+  nodeArgs: string[] = [],
+  env = process.env,
+): Promise<CliResult> {
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
       [...nodeArgs, cliPath, ...args],
-      { cwd, timeout: 20_000 },
+      { cwd, env, timeout: 20_000 },
       (error, stdout, stderr) => {
         if (error && typeof error.code !== "number") {
           reject(error); // spawn failure / timeout, not an exit code
@@ -580,6 +585,44 @@ describe("review regressions through the built CLI", () => {
       expect(allowed.envelope.findings).toEqual([]);
     });
   }
+});
+
+describe("locale-independent CLI ordering", () => {
+  const locales = ["en_US.UTF-8", "da_DK.UTF-8"];
+  // The accented name has no decomposed form, so it also works on filesystems that normalize names.
+  const files = ["aa.md", "b.md", "z.md", "ø.md"];
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "xlinter-order-"));
+    fixtureDirs.push(dir);
+    const rule = { type: "text", targets: { include: ["*.md"] }, forbidMatch: ["^marker$"] };
+    await writeFile(path.join(dir, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery: "walk",
+      ignore: [".xlinter.yaml"],
+      rules: { z: rule, aa: rule },
+    }));
+    await Promise.all(files.map((file) => writeFile(path.join(dir, file), "marker\n")));
+  });
+
+  it.each(locales)("sorts listed targets under %s", async (locale) => {
+    const result = await runCli(["--list-targets"], dir, [], { ...process.env, LC_ALL: locale });
+    expect(result).toEqual({ code: 0, stderr: "", stdout: `${files.join("\n")}\n` });
+  });
+
+  it.each(locales)("sorts JSON findings under %s", async (locale) => {
+    const { code, stdout, stderr } = await runCli(["--format", "json"], dir, [], {
+      ...process.env,
+      LC_ALL: locale,
+    });
+    expect(stderr).toBe("");
+    expect(code).toBe(1);
+    const { findings } = JSON.parse(stdout) as RunResult;
+    expect(findings.map(({ locator, ruleId }) => [locator.file, locator.line, ruleId])).toEqual(
+      files.flatMap((file) => [[file, 1, "local/aa"], [file, 1, "local/z"]]),
+    );
+  });
 });
 
 describe("lint paths through the built CLI", () => {
