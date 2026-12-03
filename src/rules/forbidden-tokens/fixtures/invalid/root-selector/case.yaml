@@ -1,6 +1,7 @@
 options:
   tokens: [secret]
   parse: json
+  select: "$"
 expected:
   outcome: error
   findings:

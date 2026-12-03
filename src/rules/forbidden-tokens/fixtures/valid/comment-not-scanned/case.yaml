@@ -1,0 +1,7 @@
+options:
+  tokens: [secret]
+  parse: yaml
+  select: "$"
+expected:
+  outcome: pass
+  findings: []
