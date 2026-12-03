@@ -219,6 +219,43 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(code).toBe(0);
   });
 
+  it("counts note findings in JSON and human output without failing on warnings", async () => {
+    const cwd = repo("note-finding");
+    const [json, human] = await Promise.all([
+      runCli(["--format", "json", "--fail-on", "warn"], cwd),
+      runCli(["--fail-on", "warn"], cwd),
+    ]);
+
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      schemaVersion: 1,
+      findings: [{ ruleId: "local/advisory", severity: "note" }],
+      notes: [],
+      instances: [{ ruleId: "local/advisory", outcome: "pass", findingCount: 1 }],
+      summary: { errors: 0, warns: 0, notes: 0, noteFindings: 1, exemptionErrors: 0 },
+    });
+    expect(human.code).toBe(0);
+    expect(human.stdout.trimEnd().split("\n").at(-1)).toMatch(/^PASS: .*1 note finding/);
+  });
+
+  it("attributes stale exemption errors to the audit in JSON and human output", async () => {
+    const cwd = repo("exemptions-stale");
+    const [json, human] = await Promise.all([
+      runCli(["--format", "json"], cwd),
+      runCli([], cwd),
+    ]);
+
+    expect(json.code).toBe(1);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      schemaVersion: 1,
+      findings: [{ ruleId: "local/pairing", ruleType: "exemptions", severity: "error" }],
+      instances: [{ ruleId: "local/pairing", outcome: "pass", findingCount: 0 }],
+      summary: { errors: 1, noteFindings: 0, exemptionErrors: 1, instances: 1 },
+    });
+    expect(human.code).toBe(1);
+    expect(human.stdout.trimEnd().split("\n").at(-1)).toMatch(/^FAIL: 1 error.*1 from exemption audit/);
+  });
+
   it("preserves a raw-text finding and prints the parse-only advisory", async () => {
     const { code, stdout } = await runCli(["comment.yaml"], repo("forbidden-tokens-parse-only"));
     expect(code).toBe(1);
@@ -238,7 +275,7 @@ describe("built CLI (dist/cli/main.js)", () => {
       failed: false,
       findings: [],
       notes: [{ ruleId: "local/scan", message: expect.stringContaining('Add select: "$"') }],
-      summary: { notes: 1, warns: 0 },
+      summary: { notes: 1, warns: 0, noteFindings: 0 },
     });
   });
 

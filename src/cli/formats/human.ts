@@ -28,10 +28,12 @@ export function formatHuman(result: RunResult): string {
   }
   out.push("");
   const s = result.summary;
+  const noteFindings = s.noteFindings ? `, ${s.noteFindings} note finding(s)` : "";
+  const audit = s.exemptionErrors ? ` (${s.exemptionErrors} from exemption audit)` : "";
   out.push(
     result.failed
-      ? `FAIL: ${s.errors} error(s), ${s.warns} warning(s) across ${s.instances} rule instance(s)`
-      : `PASS: ${s.instances} rule instance(s) — ${s.pass} pass, ${s.na} n/a, ${s.skipped} skipped, ${s.warns} warning(s)`,
+      ? `FAIL: ${s.errors} error(s)${audit}, ${s.warns} warning(s)${noteFindings} across ${s.instances} rule instance(s)`
+      : `PASS: ${s.instances} rule instance(s) — ${s.pass} pass, ${s.na} n/a, ${s.skipped} skipped, ${s.warns} warning(s)${noteFindings}`,
   );
   return out.join("\n");
 }
