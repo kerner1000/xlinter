@@ -1,0 +1,241 @@
+# Configuration and CLI reference
+
+xlinter looks for the nearest `.xlinter.yaml` or `.xlinter.yml` starting in the working directory.
+It checks `.xlinter.yaml` first within each directory and stops after checking the Git root or
+filesystem root. Use `--config <file>` to select a file explicitly. Its path is relative to the
+working directory unless absolute. For editor assistance, the package exports `xlinter/schema.json`.
+
+## Top-level keys
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `version` | Required | Config format version. Use `1`. |
+| `namespace` | `local` | Prefix for bare rule instance names. Use lowercase letters, digits, and hyphens, starting with a letter or digit. |
+| `engine` | Unset | Range of xlinter versions that can load the config. |
+| `extends` | `[]` | Config files or npm presets to load before this config. |
+| `roots` | `[{ path: ".", kind: "repo" }]` | Directories to scan. Each entry requires `path` and has an optional `kind` label, available to rules. |
+| `discovery` | `auto` | File discovery mode for all roots. |
+| `ignore` | `[]` | Gitignore-style patterns that drop discovered files from all roots. |
+| `rules` | `{}` | Map of rule instance names to settings or `"off"`. |
+| `exemptions` | `[]` | Temporary exemptions for specific absence findings. |
+| `adapters` | `{}` | External linter configuration. See the [markdownlint adapter](adapters/markdownlint.md). |
+| `plugins` | `[]` | ESM rule packs to load. See [Rule packs](#rule-packs). |
+
+Relative root paths resolve from the entry config's directory, including roots inherited from a
+preset. Patterns match root-relative paths with `/` separators.
+
+- `auto` uses `tracked` for a root with a `.git` entry and `walk` otherwise.
+- `tracked` lists Git-tracked files that still exist on disk. Each root needs a `.git` entry.
+- `walk` scans the filesystem, honors the root's `.gitignore`, and skips nested Git checkouts.
+
+Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
+`>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`. Space-separated comparisons must all
+match, for example `">=0.4.0 <1.0.0"`. An unsatisfied range is a config error.
+
+## Rule instances
+
+A new rule instance has a `type`, such as `text` or `nodes`. Other than the control keys below,
+keys in the instance are options for that type. See the [rule reference](rules/README.md) for
+the options each built-in type accepts.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `severity` | Rule type's default | Set the instance's default finding severity to `error`, `warn`, or `note`. |
+| `targets.include` | All discovered targets | Keep paths matching these gitignore-style patterns. An empty list includes all targets. |
+| `targets.exclude` | No exclusions | Drop paths matching these gitignore-style patterns after inclusion. |
+| `onEmpty` | `na` | When no targets match, use `na` for a normal not-applicable outcome or `warn`/`error` for an empty-scope finding. |
+
+The full instance ID is `<namespace>/<name>`, for example `local/doc-heading`. Use it in
+exemptions and CLI filters. Quote patterns starting with `*` or `!` in YAML.
+
+## Presets and overrides
+
+`extends` accepts absolute paths, paths starting with `./` or `../` relative to the declaring
+config, and npm preset specifiers. A bare specifier such as `@acme/preset` resolves the package's
+exported `./xlinter.yaml` from the declaring config's location, including when xlinter runs
+globally or through npx. Preset resolution uses the `import`, `node`, and `default` export
+conditions independently of Node's `--conditions` flag. A variant such as `@acme/preset/strict`
+resolves the package's `./strict/xlinter.yaml` export.
+
+Presets load left to right, including each preset's own parents before that preset. The entry
+config loads last. The entry config supplies `discovery`, including its `auto` default when
+omitted. The last explicit `engine` range wins. Layers accumulate `ignore`, `plugins`, `roots`,
+and `exemptions`. Duplicate ignore patterns, plugin specifiers, and root paths keep their first
+occurrence.
+
+If the shared config declares namespace `shared` and instances named `doc-heading` and
+`legacy-check`, the entry config can use their full IDs.
+
+```yaml
+version: 1
+extends: [./shared.yaml]
+rules:
+  shared/doc-heading:
+    severity: warn
+    targets:
+      exclude: ["docs/drafts/**"]
+  shared/legacy-check: "off"
+```
+
+An override can omit `type`, which is fixed across layers. The example changes only severity
+and excludes, retaining the inherited includes and rule options. Supplying any rule-specific
+option replaces the whole option object. Include every option you still need, including any
+required options.
+
+Use `"off"` to disable an instance. A later layer can re-enable it by restating the entry.
+An `"off"` with no definition in any layer stays valid and produces an advisory note in lint and
+`validate-config`. This lets the same entry config disable an instance from an optional preset.
+JSON output includes these diagnostics in `notes` when present.
+
+## Exemptions
+
+An exemption matches the full instance ID and exact finding path. Use the file as shown in the
+finding's locator, typically a root-relative path. `reason` is required and non-empty.
+`issue` is an optional string for tracking the exception.
+
+```yaml
+exemptions:
+  - rule: local/agent-files
+    file: docs/AGENTS.md
+    reason: The docs workspace still lacks its companion file.
+    issue: "DOC-123"
+```
+
+Exemptions suppress only `absence` findings reported by a rule. A matching absence becomes a note.
+An exemption that suppresses nothing is an error, including when a restricted lint run leaves the
+rule or file out of scope. Run the full configured scope when auditing exemptions.
+
+## CLI
+
+Use `xlinter [paths...]` to lint. Paths are existing files or directories relative to the working
+directory, or absolute paths. With no paths, lint uses the full configured scope. The shell can
+expand globs before invoking xlinter, which treats each argument as a literal path.
+
+| Lint flag | Effect |
+| --- | --- |
+| `--config <file>` | Use an explicit config file instead of searching from the working directory. |
+| `--format human\|json` | Choose human-readable output (default) or a JSON envelope with `schemaVersion`, including for config and usage errors. |
+| `--fail-on error\|warn` | Fail on errors by default. Use `warn` to fail on both warnings and errors. |
+| `--rules <id,id>` | Run only the listed config instances, by comma-separated full IDs. Configured adapters still run, and exemptions are still audited. |
+| `--list-targets` | Print all discovered root-relative paths, one per line, and exit without running rules. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
+| `--help`, `-h` | Print usage and exit. |
+
+| Command | Effect |
+| --- | --- |
+| `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Use lint to check rule options and load plugins. An explicit positional file takes precedence over `--config`. |
+| `xlinter rules` | List built-in rule types. Add `--check-docs` to verify their packaged doc pages. |
+| `xlinter explain <id>` | Show built-in rule docs, resolved instance settings, or a markdownlint rule reference. For an instance ID, use `--config` to select its config. |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success. For lint, no findings meet the failure threshold. |
+| `1` | Lint found a finding at or above the failure threshold, or `rules --check-docs` found a documentation problem. |
+| `2` | Config or usage error. |
+| `3` | Unhandled internal error. |
+
+## Rule packs
+
+A rule pack is an ESM module with a nonempty `rules` export or default array of rule descriptors.
+Use `defineRule` from `xlinter` to declare a kebab-case type, summary, doc path, default severity,
+remediation, Zod options schema, and `check(ctx)`. The context provides validated options, matched
+targets, and helpers to read files and report findings. Local `plugins` paths beginning with `./`
+or `../` resolve from the entry config's directory. A plugin can also be an absolute path or a
+package specifier, which Node resolves from xlinter's module.
+
+With xlinter and Zod 4 installed, save the following as `pack.mjs` beside the config. Create
+`marker-prefix.md` to describe the rule and its remediation.
+
+```js
+import { defineRule } from "xlinter";
+import { z } from "zod";
+
+export const rules = [
+  defineRule({
+    type: "marker-prefix",
+    meta: {
+      summary: "Text files begin with the configured marker",
+      docs: new URL("./marker-prefix.md", import.meta.url),
+      defaultSeverity: "warn",
+      remediation: "Add the configured marker at the start of the file.",
+      optionsSchema: z.strictObject({ prefix: z.string().min(1) }),
+      aliases: ["marker-prefix"],
+    },
+    async check(ctx) {
+      for (const target of ctx.targets) {
+        if ((await ctx.readText(target)).startsWith(ctx.options.prefix)) continue;
+        ctx.report({
+          kind: "mismatch",
+          locator: { file: target.relPath },
+          message: `Expected prefix ${ctx.options.prefix}`,
+        });
+      }
+    },
+  }),
+];
+```
+
+The registry qualifies the type as `./pack.mjs:marker-prefix`. YAML currently accepts only
+kebab-case type names, so use the alias below. Lint reports the alias as deprecated and uses
+the qualified type in findings. Choose an alias that does not collide with other loaded rules.
+See [the plugin type issue](https://github.com/kerner1000/xlinter/issues/38).
+
+```yaml
+version: 1
+discovery: walk
+plugins: [./pack.mjs]
+ignore: ["node_modules/", "fixtures/"]
+rules:
+  marker:
+    type: marker-prefix
+    targets: { include: [note.txt] }
+    prefix: "READY: "
+```
+
+Save that config as `.xlinter.yaml` and create `note.txt` containing `pending`.
+This run exits `1` because the rule's warning meets the configured failure threshold.
+
+```bash
+xlinter --config .xlinter.yaml --rules local/marker --fail-on warn --format json
+```
+
+### Fixture cases
+
+Put each case in `fixtures/valid/<name>/` or `fixtures/invalid/<name>/`, with the input files and a
+`case.yaml`. The harness walks that case directory, excluding `case.yaml` from targets. For
+`fixtures/invalid/missing-prefix/`, put `pending` in `note.txt` and add this `case.yaml`.
+
+```yaml
+options: { prefix: "READY: " }
+include: [note.txt]
+expected:
+  outcome: warn
+  findings:
+    - file: note.txt
+      kind: mismatch
+      messageIncludes: Expected prefix
+```
+
+`options` defaults to an empty object. The optional `include` and `exclude` lists use the same
+patterns as `targets`. The required `expected` object has an `outcome` of `pass` (default),
+`error`, `warn`, or `na`. `findings` defaults to an empty list. Each expected finding requires
+`file` and can also match `kind`, `line`, `messageIncludes`, `nodeId`, `docPath`, or `embeddedIn`.
+The match is one-to-one. Unexpected findings and missing expected findings both fail the case.
+
+`runFixtureCase` returns the lint `result` and a `problems` array that should be empty. Save
+this as `check-fixture.mjs` beside `pack.mjs` and run it from that directory.
+
+```js
+import assert from "node:assert/strict";
+import { runFixtureCase } from "xlinter/testing";
+import { rules } from "./pack.mjs";
+
+const { problems } = await runFixtureCase(rules[0], "fixtures/invalid/missing-prefix");
+assert.deepEqual(problems, []);
+```
+
+```bash
+node check-fixture.mjs
+```
+
+Use `listFixtureCases(fixturesDir)` from `xlinter/testing` to discover the valid and invalid
+case directories for a test suite.
