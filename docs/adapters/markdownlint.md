@@ -14,10 +14,10 @@ target discovery, severity policy, exemption-free aggregation, and uniform outpu
 - **Targets.** For each target root, the adapter lints every discovered target whose path ends in
   `.md` (after the config's `ignore` patterns and discovery mode are applied). With no markdown
   targets the invocation's outcome is `na`.
-- **Config passthrough.** The user's markdownlint configuration is handed to upstream untouched.
-  `config` may be an inline object or a path (resolved relative to the declaring xlinter config
-  file); YAML and JSON files both parse. An unreadable or malformed config file yields a
-  `parse-error` finding.
+- **Config.** Set `config` to an inline object or a path relative to the entry xlinter config
+  file. Markdownlint loads YAML and JSON files and follows `extends` relative to the file
+  containing it, with support for installed packages. A child file takes precedence over its
+  parent. An unreadable or malformed file or an inheritance cycle yields a `parse-error` finding.
 
 ## Configuration
 

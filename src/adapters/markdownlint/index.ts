@@ -1,6 +1,7 @@
 import path from "node:path";
-import { readFile } from "node:fs/promises";
+import fs from "node:fs";
 import { parse as parseYaml } from "yaml";
+import type { Configuration } from "markdownlint";
 import type { MarkdownlintAdapterConfig } from "../../config/types.js";
 import type { Finding, Note, Severity, Target, TargetRoot } from "../../rule/types.js";
 import type { InvocationResult } from "../../engine/aggregate.js";
@@ -16,11 +17,12 @@ interface MarkdownlintError {
   fixInfo?: unknown;
 }
 
+type ReadConfig = typeof import("markdownlint/promise").readConfig;
+
 /**
  * First adapter: markdownlint via its native Node library (exact-pinned
- * dependency — behavior-changing upstream bumps are deliberate xlinter
- * releases). Orchestration, not reimplementation: xlinter passes the user's
- * markdownlint config through untouched.
+ * dependency). Markdownlint loads the config before xlinter applies rule
+ * overrides.
  */
 export async function runMarkdownlint(
   cfg: MarkdownlintAdapterConfig,
@@ -38,12 +40,12 @@ export async function runMarkdownlint(
     remediation: "Fix the markdown per the upstream rule's guidance.",
   };
 
-  let lintFn: (options: unknown) => Promise<Record<string, MarkdownlintError[]>>;
+  let markdownlint: {
+    lint: (options: unknown) => Promise<Record<string, MarkdownlintError[]>>;
+    readConfig: ReadConfig;
+  };
   try {
-    const mod = (await import("markdownlint/promise")) as {
-      lint: (options: unknown) => Promise<Record<string, MarkdownlintError[]>>;
-    };
-    lintFn = mod.lint;
+    markdownlint = (await import("markdownlint/promise")) as typeof markdownlint;
   } catch (e) {
     if (cfg.onUnavailable === "skipped") {
       return { ...base, findings, notes, skippedReason: `markdownlint unavailable: ${(e as Error).message}` };
@@ -64,12 +66,11 @@ export async function runMarkdownlint(
     return { ...base, findings, notes, naReason: "no markdown targets" };
   }
 
-  // Resolve upstream config: inline object, or a path (YAML/JSON both parse via yaml).
   let mdConfig: Record<string, unknown> = {};
   if (typeof cfg.config === "string") {
     const cfgPath = path.resolve(configBaseDir, cfg.config);
     try {
-      mdConfig = parseYaml(await readFile(cfgPath, "utf8")) as Record<string, unknown>;
+      mdConfig = await readMarkdownlintConfig(markdownlint.readConfig, cfgPath);
     } catch (e) {
       findings.push({
         ruleId: "markdownlint",
@@ -78,7 +79,7 @@ export async function runMarkdownlint(
         kind: "parse-error",
         message: `cannot read markdownlint config ${cfg.config}: ${(e as Error).message}`,
         locator: { file: cfg.config },
-        remediation: "Fix the adapters.markdownlint.config path or the file's syntax.",
+        remediation: "Check the adapters.markdownlint.config path, syntax, and extends references.",
       });
       return { ...base, findings, notes };
     }
@@ -93,7 +94,7 @@ export async function runMarkdownlint(
   }
 
   const byPath = new Map(mdTargets.map((t) => [t.absPath, t.relPath]));
-  const results = await lintFn({
+  const results = await markdownlint.lint({
     files: mdTargets.map((t) => t.absPath),
     config: mdConfig,
   });
@@ -134,6 +135,40 @@ export async function runMarkdownlint(
   }
 
   return { ...base, findings, notes };
+}
+
+function readMarkdownlintConfig(readConfig: ReadConfig, file: string): Promise<Configuration> {
+  const seen = new Set<string>();
+  return readConfig(file, [parseMarkdownlintConfig], {
+    access(configFile, callback) {
+      // Node passes null on success; markdownlint's callback types omit it.
+      fs.access(configFile, callback as (error: NodeJS.ErrnoException | null) => void);
+    },
+    accessSync: fs.accessSync,
+    readFileSync: (configFile) => fs.readFileSync(configFile, "utf8"),
+    readFile(configFile, _encoding, callback) {
+      // Each config extends at most one parent, so a repeated path is a cycle.
+      const resolved = path.resolve(configFile);
+      if (seen.has(resolved)) {
+        callback(new Error(`markdownlint config extends cycle at ${resolved}`), "");
+        return;
+      }
+      seen.add(resolved);
+      fs.readFile(configFile, "utf8", callback as (error: NodeJS.ErrnoException | null, text: string) => void);
+    },
+  });
+}
+
+function parseMarkdownlintConfig(text: string): Configuration {
+  const config = parseYaml(text) as Configuration | null;
+  const reference = config?.extends;
+  if (reference != null && typeof reference !== "string") {
+    throw new Error("extends must be a string");
+  }
+  if (reference?.includes("\0")) {
+    throw new Error("extends must not contain NUL bytes");
+  }
+  return config ?? {};
 }
 
 /** Severity for an error: any override key matching any of the rule's names wins. */

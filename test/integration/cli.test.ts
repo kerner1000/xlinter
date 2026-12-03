@@ -92,6 +92,96 @@ function runCli(args: string[], cwd: string, nodeArgs: string[] = []): Promise<C
   });
 }
 
+describe("markdownlint config files", () => {
+  async function lintWithConfig(files: Record<string, string>, rules = "{}") {
+    const dir = await mkdtemp(path.join(tmpdir(), "xlinter-markdownlint-"));
+    fixtureDirs.push(dir);
+    await mkdir(path.join(dir, "styles"));
+    await Promise.all([
+      writeFile(
+        path.join(dir, ".xlinter.yaml"),
+        `version: 1\ndiscovery: walk\nadapters:\n  markdownlint:\n    config: .markdownlint.yaml\n    rules: ${rules}\n`,
+      ),
+      writeFile(path.join(dir, "a.md"), "A paragraph long enough to exceed a custom line limit.\n"),
+      ...Object.entries(files).map(([name, content]) => writeFile(path.join(dir, name), content)),
+    ]);
+    const { code, stdout, stderr } = await runCli(["--format", "json"], dir);
+    expect(stderr).toBe("");
+    return { code, findings: (JSON.parse(stdout) as RunResult).findings };
+  }
+
+  it("inherits a rule disabled in a YAML parent", async () => {
+    const result = await lintWithConfig({
+      ".markdownlint.yaml": "extends: base.yaml\n",
+      "base.yaml": "MD041: false\n",
+    });
+    expect(result).toEqual({ code: 0, findings: [] });
+  });
+
+  it("inherits nested JSON rule options and lets the child override inherited settings", async () => {
+    const result = await lintWithConfig({
+      ".markdownlint.yaml": "extends: styles/base.yaml\nMD041: true\n",
+      "styles/base.yaml": "extends: shared.json\n",
+      "styles/shared.json": '{"MD041":false,"MD013":{"line_length":20}}\n',
+    });
+    expect(result.code).toBe(1);
+    expect(result.findings.map((finding) => finding.ruleId).sort()).toEqual([
+      "markdownlint/MD013",
+      "markdownlint/MD041",
+    ]);
+  });
+
+  it("applies xlinter off overrides after loading an inherited rule", async () => {
+    const result = await lintWithConfig(
+      {
+        ".markdownlint.yaml": "extends: base.yaml\n",
+        "base.yaml": "MD041: false\nMD013: { line_length: 20 }\n",
+      },
+      '{ MD013: "off" }',
+    );
+    expect(result).toEqual({ code: 0, findings: [] });
+  });
+
+  it("treats an empty file as defaults even with xlinter overrides", async () => {
+    const result = await lintWithConfig({ ".markdownlint.yaml": "# no settings\n" }, '{ MD041: "off" }');
+    expect(result).toEqual({ code: 0, findings: [] });
+  });
+
+  it.each<{ name: string; files: Record<string, string>; message: string }>([
+    { name: "a missing parent", files: { ".markdownlint.yaml": "extends: absent.yaml\n" }, message: "absent.yaml" },
+    {
+      name: "a malformed parent",
+      files: { ".markdownlint.yaml": "extends: base.yaml\n", "base.yaml": "MD041: [\n" },
+      message: "Unable to parse",
+    },
+    {
+      name: "a non-string reference",
+      files: { ".markdownlint.yaml": "extends: true\n" },
+      message: "extends must be a string",
+    },
+    {
+      name: "a reference containing a NUL byte",
+      files: { ".markdownlint.yaml": '{"extends":"bad\\u0000path"}\n' },
+      message: "extends must not contain NUL bytes",
+    },
+    {
+      name: "a cycle",
+      files: { ".markdownlint.yaml": "extends: base.yaml\n", "base.yaml": "extends: .markdownlint.yaml\n" },
+      message: "extends cycle",
+    },
+  ])("reports $name as a config finding", async ({ files, message }) => {
+    const result = await lintWithConfig(files);
+    expect(result.code).toBe(1);
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]).toMatchObject({
+      ruleId: "markdownlint",
+      kind: "parse-error",
+      locator: { file: ".markdownlint.yaml" },
+      message: expect.stringContaining(message),
+    });
+  });
+});
+
 describe("built CLI (dist/cli/main.js)", () => {
   it("lint on basic repo exits 1 and --format json emits the schemaVersion-1 envelope", async () => {
     const { code, stdout } = await runCli(["--format", "json"], repo("basic"));
