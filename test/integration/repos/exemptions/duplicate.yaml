@@ -1,0 +1,8 @@
+version: 1
+discovery: walk
+extends: [./.xlinter.yaml]
+ignore: [duplicate.yaml]
+exemptions:
+  - rule: local/pairing
+    file: AGENTS.md
+    reason: CLAUDE.md is intentionally absent in this fixture

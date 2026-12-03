@@ -42,6 +42,10 @@ export interface RunResult {
   failed: boolean;
 }
 
+function exemptionKey(ruleId: string, file: string): string {
+  return JSON.stringify([ruleId, file]);
+}
+
 /**
  * The pinned aggregation order — the ordering contract several original
  * systems regression-test (a stale exemption must never be masked by an
@@ -62,20 +66,27 @@ export function aggregate(
   const findings: Finding[] = [];
   const instances: InstanceRollup[] = [];
 
-  // Step 2 bookkeeping: how many findings each exemption entry suppressed.
-  const suppressedCount = new Map<RawExemption, number>();
-  for (const ex of exemptions) suppressedCount.set(ex, 0);
+  // Only the first entry for each target participates in suppression.
+  const firstExemptionByTarget = new Map<string, { entry: RawExemption; suppressed: boolean }>();
+  const exemptionAudit = exemptions.map((entry) => {
+    const key = exemptionKey(entry.rule, entry.file);
+    const duplicate = firstExemptionByTarget.has(key);
+    const audit = { entry, duplicate, suppressed: false };
+    if (!duplicate) firstExemptionByTarget.set(key, audit);
+    return audit;
+  });
 
   const perInstanceFindings = new Map<string, Finding[]>();
 
   for (const inv of invocations) {
     const kept: Finding[] = [];
     for (const f of inv.findings) {
-      const ex = exemptions.find(
-        (e) => e.rule === f.ruleId && e.file === f.locator.file,
-      );
-      if (ex && f.kind === "absence") {
-        suppressedCount.set(ex, (suppressedCount.get(ex) ?? 0) + 1);
+      const match = f.kind === "absence"
+        ? firstExemptionByTarget.get(exemptionKey(f.ruleId, f.locator.file))
+        : undefined;
+      if (match) {
+        match.suppressed = true;
+        const ex = match.entry;
         notes.push({
           message: `exempted: ${f.message} (${ex.reason}${ex.issue ? `, ${ex.issue}` : ""})`,
           ruleId: f.ruleId,
@@ -98,11 +109,13 @@ export function aggregate(
   for (const inv of invocations) {
     invByRule.set(inv.ruleId, [...(invByRule.get(inv.ruleId) ?? []), inv]);
   }
-  for (const ex of exemptions) {
-    if ((suppressedCount.get(ex) ?? 0) > 0) continue;
+  for (const { entry: ex, duplicate, suppressed } of exemptionAudit) {
+    if (suppressed) continue;
     const ruleInvs = invByRule.get(ex.rule);
     let message: string;
-    if (!ruleInvs || ruleInvs.length === 0) {
+    if (duplicate) {
+      message = `duplicate exemption for ${ex.rule} on ${ex.file} — an earlier entry targets the same rule and file`;
+    } else if (!ruleInvs || ruleInvs.length === 0) {
       message = `stale exemption: no rule instance "${ex.rule}" ran`;
     } else {
       const hadNonAbsence = (perInstanceFindings.get(ex.rule) ?? []).some(
@@ -119,8 +132,9 @@ export function aggregate(
       kind: "other",
       message,
       locator: { file: ex.file },
-      remediation:
-        "Delete this exemptions entry, or fix its `rule`/`file` reference if it drifted.",
+      remediation: duplicate
+        ? "Remove the later entry from `exemptions`."
+        : "Delete this exemptions entry, or fix its `rule`/`file` reference if it drifted.",
     });
   }
 
