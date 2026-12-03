@@ -1,0 +1,8 @@
+version: 1
+discovery: walk
+ignore: [.xlinter.yaml]
+rules:
+  advisory:
+    type: file-name
+    severity: note
+    pattern: '^never-matches$'

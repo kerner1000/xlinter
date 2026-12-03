@@ -138,6 +138,19 @@ and exemption checks pass.
 | `2` | Config or usage error. |
 | `3` | Unhandled internal error. |
 
+### Lint result counts
+
+In the schema-version 1 JSON lint result, `summary.errors`, `summary.warns`, and
+`summary.noteFindings` count findings by severity. `summary.notes` counts the advisory messages
+in the separate `notes` array, including messages for honored exemptions. A note finding contributes
+to its instance's `findingCount` and leaves both the instance outcome and the exit code unaffected.
+
+`summary.exemptionErrors` counts the audit's share of `summary.errors`. For findings with
+`ruleType: "exemptions"`, `ruleId` identifies the rule referenced by the exemption. The audit
+owns these findings, so they are counted outside the referenced rule's instance rollup.
+The human footer displays nonzero note-finding and audit counts. Older version-1 lint results
+may omit `noteFindings` and `exemptionErrors`.
+
 ## Rule packs
 
 A rule pack is an ESM module with a nonempty `rules` export or default array of rule descriptors.

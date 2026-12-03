@@ -2,6 +2,8 @@ import type { RawExemption } from "../config/types.js";
 import type { Finding, Note, RuleOutcome } from "../rule/types.js";
 import { deriveOutcome, failsRun } from "../report/lattice.js";
 
+const EXEMPTION_AUDIT_RULE_TYPE = "exemptions";
+
 export interface InvocationResult {
   ruleId: string;
   ruleType: string;
@@ -26,7 +28,12 @@ export interface InstanceRollup {
 export interface RunSummary {
   errors: number;
   warns: number;
+  /** Advisory messages in RunResult.notes. */
   notes: number;
+  /** Findings at severity "note". Older schema-version 1 results omit this count. */
+  noteFindings?: number;
+  /** Exemption audit findings included in errors. Older results omit this count. */
+  exemptionErrors?: number;
   instances: number;
   pass: number;
   na: number;
@@ -114,7 +121,7 @@ export function aggregate(
     }
     findings.push({
       ruleId: ex.rule,
-      ruleType: "exemptions",
+      ruleType: EXEMPTION_AUDIT_RULE_TYPE,
       severity: "error",
       kind: "other",
       message,
@@ -172,10 +179,21 @@ export function aggregate(
       a.ruleId.localeCompare(b.ruleId),
   );
 
+  const bySeverity = { error: 0, warn: 0, note: 0 };
+  let exemptionErrors = 0;
+  for (const finding of findings) {
+    bySeverity[finding.severity] += 1;
+    if (finding.severity === "error" && finding.ruleType === EXEMPTION_AUDIT_RULE_TYPE) {
+      exemptionErrors += 1;
+    }
+  }
+
   const summary: RunSummary = {
-    errors: findings.filter((f) => f.severity === "error").length,
-    warns: findings.filter((f) => f.severity === "warn").length,
+    errors: bySeverity.error,
+    warns: bySeverity.warn,
     notes: notes.length,
+    noteFindings: bySeverity.note,
+    exemptionErrors,
     instances: instances.length,
     pass: instances.filter((i) => i.outcome === "pass").length,
     na: instances.filter((i) => i.outcome === "na").length,

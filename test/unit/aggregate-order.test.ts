@@ -50,6 +50,7 @@ describe("aggregate — exemption filtering", () => {
     expect(result.findings).toHaveLength(0);
     expect(result.failed).toBe(false);
     expect(result.instances[0]?.outcome).toBe("pass");
+    expect(result.summary).toMatchObject({ notes: 1, noteFindings: 0, exemptionErrors: 0 });
 
     const note = result.notes.find((n) => n.message.startsWith("exempted:"));
     expect(note).toBeDefined();
@@ -76,6 +77,8 @@ describe("aggregate — exemption filtering", () => {
     expect(audit?.message).toContain("exemptions suppress absence only");
 
     expect(result.findings).toHaveLength(2);
+    expect(result.summary).toMatchObject({ errors: 2, exemptionErrors: 1 });
+    expect(result.instances[0]).toMatchObject({ outcome: "error", findingCount: 1 });
     expect(result.failed).toBe(true);
   });
 });
@@ -91,6 +94,7 @@ describe("aggregate — exemption audit", () => {
     expect(audit?.severity).toBe("error");
     expect(audit?.message).toContain("stale exemption");
     expect(audit?.message).toContain('"ns/ghost"');
+    expect(result.summary).toMatchObject({ errors: 1, exemptionErrors: 1 });
     expect(result.failed).toBe(true);
     // The unrelated instance itself still passes.
     expect(result.instances.find((i) => i.ruleId === "ns/other")?.outcome).toBe("pass");
