@@ -8,12 +8,41 @@ const schema = JSON.parse(
   readFileSync(new URL("../../schema/xlinter-config.schema.json", import.meta.url), "utf8"),
 ) as z.core.JSONSchema.BaseSchema;
 
-const rules = schema.properties?.["rules"];
-const ruleEntry = typeof rules === "object" && typeof rules.additionalProperties === "object"
-  ? rules.additionalProperties.anyOf?.find((entry) => entry.type === "object")
-  : undefined;
+const builtinOptions = schema.$defs?.["typedBuiltinOptions"];
+const builtinOptionsRef = { $ref: "#/$defs/typedBuiltinOptions" };
 
 describe("published config schema", () => {
+  it("checks required options even on control-only entries when inheritance is impossible", () => {
+    const qualifiedName = { pattern: "/" };
+    expect(schema.if).toEqual({
+      properties: {
+        extends: { maxItems: 0 },
+        rules: {
+          anyOf: [
+            { propertyNames: { not: qualifiedName } },
+            { propertyNames: qualifiedName },
+          ],
+        },
+      },
+    });
+    expect(schema.then).toEqual({
+      properties: { rules: { additionalProperties: builtinOptionsRef } },
+    });
+  });
+
+  it("allows control-only entries to inherit where a prior definition is possible", () => {
+    expect(schema.else).toEqual({
+      properties: {
+        rules: {
+          additionalProperties: {
+            if: { not: { propertyNames: { enum: ["type", "severity", "targets", "onEmpty"] } } },
+            then: builtinOptionsRef,
+          },
+        },
+      },
+    });
+  });
+
   it.each(builtinRules)("applies the built-in $type options schema", ({ type }) => {
     const key = `ruleType:${type}`;
     const definition = schema.$defs?.[key];
@@ -23,11 +52,12 @@ describe("published config schema", () => {
       return [name, { $ref: `#/$defs/${key}/properties/${segment}` }];
     }));
 
-    expect(ruleEntry?.if).toMatchObject({
+    expect(builtinOptions?.if).toMatchObject({
+      type: "object",
       required: ["type"],
       properties: { type: { enum: expect.arrayContaining([type]) } },
     });
-    expect(ruleEntry?.then).toMatchObject({
+    expect(builtinOptions?.then).toMatchObject({
       anyOf: expect.arrayContaining([expect.objectContaining({
         additionalProperties: false,
         ...(definition.required === undefined ? {} : { required: definition.required }),

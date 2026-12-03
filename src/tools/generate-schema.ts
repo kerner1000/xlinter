@@ -52,14 +52,44 @@ for (const rule of builtinRules) {
   });
 }
 
-// An entry with only control fields can inherit all its options. Supplying
-// any option replaces the full option set, which must then be complete.
-ruleEntry.if = {
-  required: ["type"],
-  properties: { type: { enum: builtinRules.map((rule) => rule.type) } },
-  not: { propertyNames: { enum: controlNames } },
+const builtinOptionsRef = { $ref: "#/$defs/typedBuiltinOptions" };
+defs["typedBuiltinOptions"] = {
+  if: {
+    type: "object",
+    required: ["type"],
+    properties: { type: { enum: builtinRules.map((rule) => rule.type) } },
+  },
+  then: { anyOf: builtinEntries },
 };
-ruleEntry.then = { anyOf: builtinEntries };
+
+// With no parent layers and only one form of rule name, each entry has a
+// distinct instance ID. Mixed names can refer to the same ID (doc, local/doc).
+const qualifiedName = { pattern: "/" };
+schema.if = {
+  properties: {
+    extends: { maxItems: 0 },
+    rules: {
+      anyOf: [
+        { propertyNames: { not: qualifiedName } },
+        { propertyNames: qualifiedName },
+      ],
+    },
+  },
+};
+schema.then = {
+  properties: { rules: { additionalProperties: builtinOptionsRef } },
+};
+// Supplying any option replaces the whole option set, even in an override.
+schema.else = {
+  properties: {
+    rules: {
+      additionalProperties: {
+        if: { not: { propertyNames: { enum: controlNames } } },
+        then: builtinOptionsRef,
+      },
+    },
+  },
+};
 
 const outPath = path.join(repoRoot, "schema", "xlinter-config.schema.json");
 mkdirSync(path.dirname(outPath), { recursive: true });
