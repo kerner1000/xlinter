@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RuleDescriptor } from "./types.js";
-import { XlinterConfigError } from "../config/types.js";
+import { XlinterConfigError, type ResolvedPlugin } from "../config/types.js";
 import { crossFileRule } from "../rules/cross-file/rule.js";
 import { fileNameRule } from "../rules/file-name/rule.js";
 import { filePairingRule } from "../rules/file-pairing/rule.js";
@@ -46,17 +46,16 @@ function addRule(registry: Registry, rule: RuleDescriptor<unknown>): void {
 }
 
 /**
- * Load plugin rule packs. A plugin is an ESM module (local path relative to the
- * config file, or a package specifier) whose default export or `rules` export
+ * Load plugin rule packs. A plugin is an ESM module (local path relative to its
+ * declaring config, or a package specifier) whose default export or `rules` export
  * is an array of RuleDescriptors. Plugin type ids are qualified with the
  * specifier (`<spec>:<type>`) so collisions with builtins are impossible.
  */
 export async function loadPlugins(
   registry: Registry,
-  specifiers: readonly string[],
-  configFile: string,
+  plugins: readonly ResolvedPlugin[],
 ): Promise<void> {
-  for (const spec of specifiers) {
+  for (const { specifier: spec, definedIn: configFile } of plugins) {
     const isLocal = spec.startsWith("./") || spec.startsWith("../") || path.isAbsolute(spec);
     const importTarget = isLocal
       ? pathToFileURL(path.resolve(path.dirname(configFile), spec)).href

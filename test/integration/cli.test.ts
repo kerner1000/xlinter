@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,6 +96,73 @@ function runCli(
     );
   });
 }
+
+describe("relative paths from an extended xlinter config", () => {
+  async function createLocalPreset(presetConfig: string, consumerConfig = "") {
+    const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-local-preset-")));
+    fixtureDirs.push(dir);
+    const preset = path.join(dir, "preset");
+    const consumer = path.join(dir, "consumer");
+    const presetFile = path.join(preset, "base.yaml");
+    await Promise.all([mkdir(preset), mkdir(consumer)]);
+    await Promise.all([
+      writeFile(presetFile, `version: 1\n${presetConfig}`),
+      writeFile(
+        path.join(consumer, ".xlinter.yaml"),
+        `version: 1\ndiscovery: walk\nextends: [../preset/base.yaml]\n${consumerConfig}`,
+      ),
+      writeFile(path.join(consumer, "a.md"), "No heading here.\n"),
+    ]);
+    return { preset, consumer, presetFile };
+  }
+
+  it.each([
+    { override: "severity: warn", exit: 0, findings: [] },
+    { override: "config: ./markdownlint.yaml", exit: 1, findings: ["markdownlint/MD041"] },
+    { override: "config: { MD041: true }", exit: 1, findings: ["markdownlint/MD041"] },
+  ])("uses the right markdownlint config with consumer $override", async ({ override, exit, findings }) => {
+    const { preset, consumer } = await createLocalPreset(
+      "adapters:\n  markdownlint:\n    config: ./markdownlint.yaml\n",
+      `adapters:\n  markdownlint:\n    ${override}\n`,
+    );
+    await Promise.all([
+      writeFile(path.join(preset, "markdownlint.yaml"), "MD041: false\n"),
+      writeFile(path.join(consumer, "markdownlint.yaml"), "MD041: true\n"),
+    ]);
+    const { code, stdout } = await runCli(["--format", "json"], consumer);
+    expect(code).toBe(exit);
+    const result = JSON.parse(stdout) as RunResult;
+    expect(result.findings.map((finding) => finding.ruleId)).toEqual(findings);
+  });
+
+  it("loads a relative plugin from its first declaring layer and preserves its type ID", async () => {
+    const { preset, consumer } = await createLocalPreset(
+      "plugins: [./pack.mjs]\nrules:\n  probe:\n    type: always-fails\n",
+      "plugins: [./pack.mjs]\n",
+    );
+    await Promise.all([
+      copyFile(path.join(repo("plugin-rule"), "rules/pack.js"), path.join(preset, "pack.mjs")),
+      writeFile(path.join(consumer, "pack.mjs"), "export const rules = [];\n"),
+    ]);
+    const { code, stdout } = await runCli(["--format", "json"], consumer);
+    expect(code).toBe(1);
+    expect((JSON.parse(stdout) as RunResult).findings).toMatchObject([
+      { ruleId: "local/probe", ruleType: "./pack.mjs:always-fails", message: "plugin ran" },
+    ]);
+  });
+
+  it("reports a missing relative plugin at its declaring file", async () => {
+    const { consumer, presetFile } = await createLocalPreset("plugins: [./missing.mjs]\n");
+    const { code, stdout } = await runCli(["--format", "json"], consumer);
+    expect(code).toBe(2);
+    expect(JSON.parse(stdout)).toMatchObject({
+      configErrors: [{
+        message: expect.stringContaining('cannot load plugin "./missing.mjs"'),
+        file: presetFile,
+      }],
+    });
+  });
+});
 
 describe("markdownlint config files", () => {
   async function lintWithConfig(files: Record<string, string>, rules = "{}") {

@@ -1,7 +1,7 @@
 import type {
-  MarkdownlintAdapterConfig,
   RawConfig,
   ResolvedConfig,
+  ResolvedMarkdownlintAdapterConfig,
   ResolvedRuleEntry,
 } from "./types.js";
 import { XlinterConfigError } from "./types.js";
@@ -26,18 +26,22 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
   const rules = new Map<string, ResolvedRuleEntry>();
   const unmatchedOff = new Map<string, string>();
   const ignore: string[] = [];
-  const plugins: string[] = [];
+  const plugins: ResolvedConfig["plugins"] = [];
   const roots: { path: string; kind: string }[] = [];
   const exemptions: ResolvedConfig["exemptions"] = [];
   let discovery: ResolvedConfig["discovery"] = "auto";
   let engine: string | undefined;
-  let markdownlint: MarkdownlintAdapterConfig | undefined;
+  let markdownlint: ResolvedMarkdownlintAdapterConfig | undefined;
 
   for (const layer of layers) {
     discovery = layer.discovery;
     if (layer.engine !== undefined) engine = layer.engine;
     for (const p of layer.ignore) if (!ignore.includes(p)) ignore.push(p);
-    for (const p of layer.plugins) if (!plugins.includes(p)) plugins.push(p);
+    for (const specifier of layer.plugins) {
+      if (!plugins.some((plugin) => plugin.specifier === specifier)) {
+        plugins.push({ specifier, definedIn: layer.file });
+      }
+    }
     for (const r of layer.roots) {
       if (!roots.some((x) => x.path === r.path)) roots.push(r);
     }
@@ -45,13 +49,14 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
 
     if (layer.adapters.markdownlint) {
       const a = layer.adapters.markdownlint;
+      const config = a.config === undefined
+        ? markdownlint?.config
+        : { value: a.config, definedIn: layer.file };
       markdownlint = {
         severity: a.severity ?? markdownlint?.severity ?? "error",
         rules: { ...(markdownlint?.rules ?? {}), ...(a.rules ?? {}) },
         onUnavailable: a.onUnavailable ?? markdownlint?.onUnavailable ?? "error",
-        ...((a.config ?? markdownlint?.config) !== undefined
-          ? { config: (a.config ?? markdownlint?.config)! }
-          : {}),
+        ...(config !== undefined ? { config } : {}),
       };
     }
 
