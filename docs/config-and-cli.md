@@ -30,7 +30,8 @@ preset. Patterns match root-relative paths with `/` separators.
 
 Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
 `>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`. Space-separated comparisons must all
-match, for example `">=0.4.0 <1.0.0"`. An unsatisfied range is a config error.
+match, for example `">=0.4.0 <1.0.0"`. Comparisons use the numeric version components and ignore
+prerelease suffixes. An unsatisfied range is a config error.
 
 ## Rule instances
 
@@ -43,7 +44,7 @@ the options each built-in type accepts.
 | `severity` | Rule type's default | Set the instance's default finding severity to `error`, `warn`, or `note`. |
 | `targets.include` | All discovered targets | Keep paths matching these gitignore-style patterns. An empty list includes all targets. |
 | `targets.exclude` | No exclusions | Drop paths matching these gitignore-style patterns after inclusion. |
-| `onEmpty` | `na` | When no targets match, use `na` for a normal not-applicable outcome or `warn`/`error` for an empty-scope finding. |
+| `onEmpty` | `na` | For each root with no matching targets, use `na` for a not-applicable outcome or `warn`/`error` for an empty-scope finding. |
 
 The full instance ID is `<namespace>/<name>`, for example `local/doc-heading`. Use it in
 exemptions and CLI filters. Quote patterns starting with `*` or `!` in YAML.
@@ -61,7 +62,8 @@ Presets load left to right, including each preset's own parents before that pres
 config loads last. The entry config supplies `discovery`, including its `auto` default when
 omitted. The last explicit `engine` range wins. Layers accumulate `ignore`, `plugins`, `roots`,
 and `exemptions`. Duplicate ignore patterns, plugin specifiers, and root paths keep their first
-occurrence.
+occurrence. Each config that omits `roots` contributes the default `.` root before merging.
+Set `roots: []` in a preset to keep that layer from adding a root.
 
 If the shared config declares namespace `shared` and instances named `doc-heading` and
 `legacy-check`, the entry config can use their full IDs.
@@ -119,6 +121,9 @@ expand globs before invoking xlinter, which treats each argument as a literal pa
 | `--rules <id,id>` | Run only the listed config instances, by comma-separated full IDs. Configured adapters still run, and exemptions are still audited. |
 | `--list-targets` | Print all discovered root-relative paths, one per line, and exit without running rules. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
 | `--help`, `-h` | Print usage and exit. |
+
+`--rules` skips unknown and disabled instance IDs. An empty selection can exit `0` if adapters
+and exemption checks pass.
 
 | Command | Effect |
 | --- | --- |
@@ -195,7 +200,7 @@ Save that config as `.xlinter.yaml` and create `note.txt` containing `pending`.
 This run exits `1` because the rule's warning meets the configured failure threshold.
 
 ```bash
-xlinter --config .xlinter.yaml --rules local/marker --fail-on warn --format json
+npm exec -- xlinter --config .xlinter.yaml --rules local/marker --fail-on warn --format json
 ```
 
 ### Fixture cases
