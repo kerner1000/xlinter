@@ -131,9 +131,19 @@ function makeNode(
     locator,
     path,
     get(key: string | number): DocNode | undefined {
-      const child = childValue(value, key);
+      if (value === null || typeof value !== "object") return undefined;
+      let child: unknown;
+      let childKey = key;
+      if (Array.isArray(value)) {
+        if (typeof key !== "number") return undefined;
+        childKey = key < 0 ? value.length + key : key;
+        child = value[childKey];
+      } else {
+        if (typeof key !== "string") return undefined;
+        child = (value as Record<string, unknown>)[key];
+      }
       if (child === undefined) return undefined;
-      return makeNode(child, [...path, key], ctx);
+      return makeNode(child, [...path, childKey], ctx);
     },
     select(selector: string): DocNode[] {
       const segments = parseSelector(selector);
@@ -177,17 +187,6 @@ function typeName(value: unknown): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
   return typeof value;
-}
-
-function childValue(value: unknown, key: string | number): unknown {
-  if (value === null || typeof value !== "object") return undefined;
-  if (Array.isArray(value)) {
-    if (typeof key !== "number") return undefined;
-    const idx = key < 0 ? value.length + key : key;
-    return value[idx];
-  }
-  if (typeof key === "number") return undefined;
-  return (value as Record<string, unknown>)[key];
 }
 
 function children(node: DocNode): DocNode[] {
