@@ -62,6 +62,11 @@ adapters:
     config: .markdownlint.yaml
 ```
 
+The schema checks each config file on its own. A typed built-in rule that supplies any options
+must supply a complete option set, even if a later layer replaces it or disables the rule. A
+control-only entry can omit options when inheritance is possible through `extends` or mixed bare
+and qualified rule names in one file. The linter checks the effective options after merging.
+
 Shared policy is distributed as a preset package consumed via `extends`. A `./` or `../` entry is
 relative to the config file that declares it. A bare name (`extends: ["@acme/preset"]`) resolves the
 package's exported `./xlinter.yaml` from the declaring file's location with Node's `import`, `node`,
