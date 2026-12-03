@@ -1,0 +1,29 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.items[-1]", eq: zzz }
+    - { path: "$.items[2]", eq: zzz }
+    - { path: "$.items[-3]", required: true, eq: a }
+    - { path: "$.items[-4]", absent: true }
+  order:
+    - { before: "$.items[0]", after: "$.items[-1]" }
+    - { before: "$.items[-1]", after: "$.items[0]" }
+expected:
+  outcome: error
+  findings:
+    - file: list.yaml
+      kind: mismatch
+      line: 4
+      docPath: "$.items[2]"
+      messageIncludes: "$.items[-1] has the wrong value"
+    - file: list.yaml
+      kind: mismatch
+      line: 4
+      docPath: "$.items[2]"
+      messageIncludes: "$.items[2] has the wrong value"
+    - file: list.yaml
+      kind: mismatch
+      line: 2
+      docPath: "$.items[0]"
+      messageIncludes: "$.items[-1] must precede $.items[0]"
