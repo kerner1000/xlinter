@@ -122,6 +122,10 @@ expand globs before invoking xlinter, which treats each argument as a literal pa
 | `--list-targets` | Print all discovered root-relative paths, one per line, and exit without running rules. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
 | `--help`, `-h` | Print usage and exit. |
 
+`--list-targets` sorts by path. Findings sort by file path, then numeric line (with missing lines
+treated as zero), then rule ID. Paths and rule IDs use UTF-16 code-unit order regardless of the
+process locale.
+
 `--rules` skips unknown and disabled instance IDs. An empty selection can exit `0` if adapters
 and exemption checks pass.
 

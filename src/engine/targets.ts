@@ -7,6 +7,7 @@ import ignoreFactory from "ignore";
 import type { ResolvedConfig } from "../config/types.js";
 import { XlinterConfigError } from "../config/types.js";
 import type { Target, TargetRoot } from "../rule/types.js";
+import { compareStrings } from "./compare-strings.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -74,7 +75,7 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
       targets.push({ absPath: abs, relPath: rel, root, nodeType });
     }
   }
-  targets.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  targets.sort((a, b) => compareStrings(a.relPath, b.relPath));
   return { roots, targets };
 }
 
