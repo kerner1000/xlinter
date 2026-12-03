@@ -163,8 +163,8 @@ A rule pack is an ESM module with a nonempty `rules` export or default array of 
 Use `defineRule` from `xlinter` to declare a kebab-case type, summary, doc path, default severity,
 remediation, Zod options schema, and `check(ctx)`. The context provides validated options, matched
 targets, and helpers to read files and report findings. Local `plugins` paths beginning with `./`
-or `../` resolve from the entry config's directory. A plugin can also be an absolute path or a
-package specifier, which Node resolves from xlinter's module.
+or `../` resolve from the directory of the config that first declares that specifier. A plugin
+can also be an absolute path or a package specifier, which Node resolves from xlinter's module.
 
 With xlinter and Zod 4 installed, save the following as `pack.mjs` beside the config. Create
 `marker-prefix.md` to describe the rule and its remediation.

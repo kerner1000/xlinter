@@ -71,7 +71,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
 
   const config = await resolveConfigForCwd(opts);
   const registry = builtinRegistry();
-  await loadPlugins(registry, config.plugins, config.file);
+  await loadPlugins(registry, config.plugins);
 
   const services = realServices();
   const { roots, targets } = await resolveTargets(config);
@@ -126,7 +126,6 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
           config.adapters.markdownlint,
           root,
           narrowed.filter((t) => t.root === root && t.relPath.endsWith(".md")),
-          path.dirname(config.file),
         ),
       );
     }

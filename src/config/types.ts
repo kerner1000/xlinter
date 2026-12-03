@@ -24,6 +24,15 @@ export interface MarkdownlintAdapterConfig {
   onUnavailable: "error" | "skipped";
 }
 
+export interface ResolvedMarkdownlintAdapterConfig extends Omit<MarkdownlintAdapterConfig, "config"> {
+  config?: { value: NonNullable<MarkdownlintAdapterConfig["config"]>; definedIn: string };
+}
+
+export interface ResolvedPlugin {
+  specifier: string;
+  definedIn: string;
+}
+
 /** A single config file after zod validation, before extends-merging. */
 export interface RawConfig {
   version: 1;
@@ -52,8 +61,8 @@ export interface ResolvedConfig {
   rules: Map<string, ResolvedRuleEntry>;
   notes: Note[];
   exemptions: RawExemption[];
-  adapters: { markdownlint?: MarkdownlintAdapterConfig };
-  plugins: string[];
+  adapters: { markdownlint?: ResolvedMarkdownlintAdapterConfig };
+  plugins: ResolvedPlugin[];
   /** The entry config file (for relative-path resolution of roots). */
   file: string;
 }

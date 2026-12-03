@@ -2,7 +2,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { parse as parseYaml } from "yaml";
 import type { Configuration } from "markdownlint";
-import type { MarkdownlintAdapterConfig } from "../../config/types.js";
+import type { ResolvedMarkdownlintAdapterConfig } from "../../config/types.js";
 import type { Finding, Note, Severity, Target, TargetRoot } from "../../rule/types.js";
 import type { InvocationResult } from "../../engine/aggregate.js";
 
@@ -25,10 +25,9 @@ type ReadConfig = typeof import("markdownlint/promise").readConfig;
  * overrides.
  */
 export async function runMarkdownlint(
-  cfg: MarkdownlintAdapterConfig,
+  cfg: ResolvedMarkdownlintAdapterConfig,
   root: TargetRoot,
   mdTargets: readonly Target[],
-  configBaseDir: string,
 ): Promise<InvocationResult> {
   const findings: Finding[] = [];
   const notes: Note[] = [];
@@ -67,8 +66,9 @@ export async function runMarkdownlint(
   }
 
   let mdConfig: Record<string, unknown> = {};
-  if (typeof cfg.config === "string") {
-    const cfgPath = path.resolve(configBaseDir, cfg.config);
+  const config = cfg.config;
+  if (typeof config?.value === "string") {
+    const cfgPath = path.resolve(path.dirname(config.definedIn), config.value);
     try {
       mdConfig = await readMarkdownlintConfig(markdownlint.readConfig, cfgPath);
     } catch (e) {
@@ -77,14 +77,14 @@ export async function runMarkdownlint(
         ruleType: "markdownlint",
         severity: "error",
         kind: "parse-error",
-        message: `cannot read markdownlint config ${cfg.config}: ${(e as Error).message}`,
-        locator: { file: cfg.config },
+        message: `cannot read markdownlint config ${config.value}: ${(e as Error).message}`,
+        locator: { file: config.value },
         remediation: "Check the adapters.markdownlint.config path, syntax, and extends references.",
       });
       return { ...base, findings, notes };
     }
-  } else if (cfg.config) {
-    mdConfig = { ...cfg.config };
+  } else if (config) {
+    mdConfig = { ...config.value };
   }
 
   // "off" overrides are pushed into the upstream config so disabled rules are
@@ -179,7 +179,7 @@ function parseMarkdownlintConfig(text: string): Configuration {
 /** Severity for an error: any override key matching any of the rule's names wins. */
 function severityFor(
   ruleNames: readonly string[],
-  cfg: MarkdownlintAdapterConfig,
+  cfg: ResolvedMarkdownlintAdapterConfig,
 ): Severity | undefined {
   for (const [key, sev] of Object.entries(cfg.rules)) {
     if (ruleNames.some((n) => n.toLowerCase() === key.toLowerCase())) {
