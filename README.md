@@ -67,19 +67,8 @@ must supply a complete option set, even if a later layer replaces it or disables
 control-only entry can omit options when inheritance is possible through `extends` or mixed bare
 and qualified rule names in one file. The linter checks the effective options after merging.
 
-Shared policy is distributed as a preset package consumed via `extends`. A `./` or `../` entry is
-relative to the config file that declares it. A bare name (`extends: ["@acme/preset"]`) resolves the
-package's exported `./xlinter.yaml` from the declaring file's location with Node's `import`, `node`,
-and `default` export conditions, so it also works from a global or `npx` install. Node's `--conditions`
-flag is not consulted: publish variants as subpath exports and select them explicitly
-(`extends: ["@acme/preset/strict"]` resolves `./strict/xlinter.yaml`). The full config schema is
-published as `xlinter/schema.json`.
-
-Set a rule instance to `"off"` under `rules` to disable it. Use the full instance ID for an
-inherited rule, such as `preset/docs`. If no config layer defines that ID, lint and
-`validate-config` report a note with the ID and the config file. The entry remains valid, so
-the same config can be used with or without the preset. JSON output includes these diagnostics
-in `notes` when present.
+See the [configuration and CLI reference](docs/config-and-cli.md) for all config keys, preset
+layering, exemptions, command-line flags, and rule-pack authoring.
 
 ## Rule types
 
