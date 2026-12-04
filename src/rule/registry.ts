@@ -55,6 +55,8 @@ export async function loadPlugins(
   registry: Registry,
   plugins: readonly ResolvedPlugin[],
 ): Promise<void> {
+  const modulesBySpecifier = new Map<string, Set<Record<string, unknown>>>();
+  const originsByType = new Map<string, string>();
   for (const { specifier: spec, definedIn: configFile } of plugins) {
     const isLocal = spec.startsWith("./") || spec.startsWith("../") || path.isAbsolute(spec);
     const importTarget = isLocal
@@ -69,6 +71,14 @@ export async function loadPlugins(
         { file: configFile },
       );
     }
+
+    // Node returns the same module namespace for imports of the same module.
+    // Keep distinct specifiers because they qualify the published rule type IDs.
+    const modules = modulesBySpecifier.get(spec) ?? new Set();
+    if (modules.has(mod)) continue;
+    modules.add(mod);
+    modulesBySpecifier.set(spec, modules);
+
     const exported = (mod["rules"] ?? mod["default"]) as unknown;
     if (!Array.isArray(exported) || exported.length === 0) {
       throw XlinterConfigError.single(
@@ -83,11 +93,16 @@ export async function loadPlugins(
           { file: configFile },
         );
       }
-      const qualified: RuleDescriptor<unknown> = {
-        ...rule,
-        type: `${spec}:${rule.type}`,
-      };
-      addRule(registry, qualified);
+      const type = `${spec}:${rule.type}`;
+      const previousConfig = originsByType.get(type);
+      if (previousConfig !== undefined) {
+        throw XlinterConfigError.single(
+          `duplicate rule type "${type}" (first registered by ${previousConfig})`,
+          { file: configFile },
+        );
+      }
+      addRule(registry, { ...rule, type });
+      originsByType.set(type, configFile);
     }
   }
 }

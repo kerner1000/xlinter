@@ -61,7 +61,7 @@ resolves the package's `./strict/xlinter.yaml` export.
 Presets load left to right, including each preset's own parents before that preset. The entry
 config loads last. The entry config supplies `discovery`, including its `auto` default when
 omitted. The last explicit `engine` range wins. Layers accumulate `ignore`, `plugins`, `roots`,
-and `exemptions`. Duplicate ignore patterns, plugin specifiers, and root paths keep their first
+and `exemptions`. Duplicate ignore patterns and root paths keep their first
 occurrence. Each config that omits `roots` contributes the default `.` root before merging.
 Set `roots: []` in a preset to keep that layer from adding a root.
 
@@ -163,8 +163,10 @@ A rule pack is an ESM module with a nonempty `rules` export or default array of 
 Use `defineRule` from `xlinter` to declare a kebab-case type, summary, doc path, default severity,
 remediation, Zod options schema, and `check(ctx)`. The context provides validated options, matched
 targets, and helpers to read files and report findings. Local `plugins` paths beginning with `./`
-or `../` resolve from the directory of the config that first declares that specifier. A plugin
+or `../` resolve from the directory of the config that declares the path. A plugin
 can also be an absolute path or a package specifier, which Node resolves from xlinter's module.
+A repeated specifier for the same module is registered once. Distinct modules can use the same
+relative specifier if their qualified rule type IDs differ.
 
 With xlinter and Zod 4 installed, save the following as `pack.mjs` beside the config. Create
 `marker-prefix.md` to describe the rule and its remediation.
