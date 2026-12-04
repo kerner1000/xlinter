@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,6 +98,9 @@ function runCli(
 }
 
 describe("relative paths from an extended xlinter config", () => {
+  const markdownlintLayer = "adapters:\n  markdownlint:\n    config: ./markdownlint.yaml\n";
+  const packFixture = path.join(repo("plugin-rule"), "rules/pack.js");
+
   async function createLocalPreset(presetConfig: string, consumerConfig = "") {
     const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-local-preset-")));
     fixtureDirs.push(dir);
@@ -122,7 +125,7 @@ describe("relative paths from an extended xlinter config", () => {
     { override: "config: { MD041: true }", exit: 1, findings: ["markdownlint/MD041"] },
   ])("uses the right markdownlint config with consumer $override", async ({ override, exit, findings }) => {
     const { preset, consumer } = await createLocalPreset(
-      "adapters:\n  markdownlint:\n    config: ./markdownlint.yaml\n",
+      markdownlintLayer,
       `adapters:\n  markdownlint:\n    ${override}\n`,
     );
     await Promise.all([
@@ -135,20 +138,76 @@ describe("relative paths from an extended xlinter config", () => {
     expect(result.findings.map((finding) => finding.ruleId)).toEqual(findings);
   });
 
-  it("loads a relative plugin from its first declaring layer and preserves its type ID", async () => {
+  it("locates a malformed inherited markdownlint config from the target root", async () => {
+    const { preset, consumer } = await createLocalPreset(markdownlintLayer);
+    await Promise.all([
+      writeFile(path.join(preset, "markdownlint.yaml"), "- invalid\n"),
+      writeFile(path.join(consumer, "markdownlint.yaml"), "MD041: false\n"),
+    ]);
+    const { code, stdout } = await runCli(["--format", "json"], consumer);
+    expect(code).toBe(1);
+    expect((JSON.parse(stdout) as RunResult).findings).toMatchObject([
+      {
+        ruleId: "markdownlint",
+        kind: "parse-error",
+        message: expect.stringContaining("markdownlint config must be an object"),
+        locator: { file: "../preset/markdownlint.yaml" },
+      },
+    ]);
+  });
+
+  it("loads distinct relative plugins with the same specifier and preserves their type IDs", async () => {
     const { preset, consumer } = await createLocalPreset(
+      "namespace: preset\nplugins: [./pack.mjs]\nrules:\n  probe:\n    type: preset-check\n",
       "plugins: [./pack.mjs]\nrules:\n  probe:\n    type: always-fails\n",
-      "plugins: [./pack.mjs]\n",
+    );
+    const pack = await readFile(packFixture, "utf8");
+    await Promise.all([
+      writeFile(path.join(preset, "pack.mjs"), pack.replaceAll('"always-fails"', '"preset-check"')),
+      writeFile(path.join(consumer, "pack.mjs"), pack),
+    ]);
+    const { code, stdout } = await runCli(["--format", "json"], consumer);
+    expect(code).toBe(1);
+    expect((JSON.parse(stdout) as RunResult).findings).toMatchObject([
+      { ruleId: "local/probe", ruleType: "./pack.mjs:always-fails", message: "plugin ran" },
+      { ruleId: "preset/probe", ruleType: "./pack.mjs:preset-check", message: "plugin ran" },
+    ]);
+  });
+
+  it("registers the same relative plugin once when two configs in one directory declare it", async () => {
+    const { preset, consumer } = await createLocalPreset(
+      "extends: [./parent.yaml]\nplugins: [./pack.mjs]\nrules:\n  probe:\n    type: always-fails\n",
     );
     await Promise.all([
-      copyFile(path.join(repo("plugin-rule"), "rules/pack.js"), path.join(preset, "pack.mjs")),
-      writeFile(path.join(consumer, "pack.mjs"), "export const rules = [];\n"),
+      writeFile(path.join(preset, "parent.yaml"), "version: 1\nplugins: [./pack.mjs]\n"),
+      copyFile(packFixture, path.join(preset, "pack.mjs")),
     ]);
     const { code, stdout } = await runCli(["--format", "json"], consumer);
     expect(code).toBe(1);
     expect((JSON.parse(stdout) as RunResult).findings).toMatchObject([
       { ruleId: "local/probe", ruleType: "./pack.mjs:always-fails", message: "plugin ran" },
     ]);
+  });
+
+  it("reports both declaring configs when different plugins register the same type ID", async () => {
+    const { preset, consumer, presetFile } = await createLocalPreset(
+      "plugins: [./pack.mjs]\n",
+      "plugins: [./pack.mjs]\n",
+    );
+    await Promise.all([
+      copyFile(packFixture, path.join(preset, "pack.mjs")),
+      copyFile(packFixture, path.join(consumer, "pack.mjs")),
+    ]);
+    const { code, stdout } = await runCli(["--format", "json"], consumer);
+    expect(code).toBe(2);
+    expect(JSON.parse(stdout)).toMatchObject({
+      configErrors: [{
+        message: expect.stringContaining(
+          `duplicate rule type "./pack.mjs:always-fails" (first registered by ${presetFile})`,
+        ),
+        file: path.join(consumer, ".xlinter.yaml"),
+      }],
+    });
   });
 
   it("reports a missing relative plugin at its declaring file", async () => {

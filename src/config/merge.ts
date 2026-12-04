@@ -10,7 +10,8 @@ import { XlinterConfigError } from "./types.js";
  * Merge semantics (ESLint-classic, precisely pinned):
  * - Layers arrive parents-first (DFS left-to-right); each later layer overrides.
  * - Scalars (discovery, engine): replace.
- * - ignore / plugins / roots: concatenate + dedupe.
+ * - ignore / roots: concatenate + dedupe.
+ * - plugins: keep declarations in layer order for module loading.
  * - exemptions: concatenate in layer order for the lint audit.
  * - rules: keyed by FULL instance id. A bare name is qualified with the defining
  *   file's namespace; a name containing "/" references (overrides) an existing
@@ -38,9 +39,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
     if (layer.engine !== undefined) engine = layer.engine;
     for (const p of layer.ignore) if (!ignore.includes(p)) ignore.push(p);
     for (const specifier of layer.plugins) {
-      if (!plugins.some((plugin) => plugin.specifier === specifier)) {
-        plugins.push({ specifier, definedIn: layer.file });
-      }
+      plugins.push({ specifier, definedIn: layer.file });
     }
     for (const r of layer.roots) {
       if (!roots.some((x) => x.path === r.path)) roots.push(r);

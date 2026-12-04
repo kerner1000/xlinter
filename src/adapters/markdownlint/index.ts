@@ -72,13 +72,14 @@ export async function runMarkdownlint(
     try {
       mdConfig = await readMarkdownlintConfig(markdownlint.readConfig, cfgPath);
     } catch (e) {
+      const file = path.relative(root.absPath, cfgPath).split(path.sep).join("/") || ".";
       findings.push({
         ruleId: "markdownlint",
         ruleType: "markdownlint",
         severity: "error",
         kind: "parse-error",
-        message: `cannot read markdownlint config ${config.value}: ${(e as Error).message}`,
-        locator: { file: config.value },
+        message: `cannot read markdownlint config ${file}: ${(e as Error).message}`,
+        locator: { file },
         remediation: "Check the adapters.markdownlint.config path, syntax, and extends references.",
       });
       return { ...base, findings, notes };

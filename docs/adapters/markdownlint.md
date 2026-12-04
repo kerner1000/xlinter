@@ -19,7 +19,7 @@ target discovery, severity policy, exemption-free aggregation, and uniform outpu
   JSON files and follows `extends` relative to the file containing it, with support for installed
   packages. Child values replace parent values for identically spelled keys. An empty file
   contributes no settings. An unreadable file, a malformed config, or an inheritance cycle yields
-  a `parse-error` finding.
+  a `parse-error` finding whose locator points to the selected config file relative to the target root.
 
 ## Configuration
 
