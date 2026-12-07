@@ -1,0 +1,5 @@
+rules:
+  - expr: |
+      sum(rate(http_requests_total[5m]))
+      code=~"5.."
+  - expr: "status\tcode=500"

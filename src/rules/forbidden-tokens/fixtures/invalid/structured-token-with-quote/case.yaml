@@ -1,0 +1,13 @@
+# The parsed value contains user=" but its JSON-escaped form has user=\", so
+# a scan of the escaped form never matched a token that contains a quote.
+options:
+  tokens: ['user="']
+  parse: json
+  select: "$"
+expected:
+  outcome: error
+  findings:
+    - file: query.json
+      kind: forbidden
+      docPath: "$"
+      messageIncludes: 'forbidden token "user=\""'

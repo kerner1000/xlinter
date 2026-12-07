@@ -53,7 +53,7 @@ export const forbiddenTokensRule = defineRule<Options>({
       if (o.parse !== undefined && o.select !== undefined) {
         const doc = await ctx.readDoc(target, o.parse);
         for (const node of doc.select(o.select)) {
-          const text = JSON.stringify(node.value) ?? "";
+          const text = layoutUnescaped(node.value);
           scanText(text, o, (token, _offset, excerpt) => {
             ctx.report({
               kind: "forbidden",
@@ -79,6 +79,28 @@ export const forbiddenTokensRule = defineRule<Options>({
     }
   },
 });
+
+/**
+ * JSON.stringify's layout, with keys and string values written as parsed
+ * rather than escaped, so tokens, boundaries, and stripAllowed see the
+ * document's characters: a newline stays one character, not `\` + `n` (#34).
+ */
+function layoutUnescaped(value: unknown): string {
+  if (typeof value === "string") return `"${value}"`;
+  if (Array.isArray(value)) return `[${value.map(layoutUnescaped).join(",")}]`;
+  if (isPlainObject(value)) {
+    const members = Object.entries(value).map(([k, v]) => `"${k}":${layoutUnescaped(v)}`);
+    return `{${members.join(",")}}`;
+  }
+  // Numbers, booleans, and null keep their JSON form.
+  return JSON.stringify(value) ?? "";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object") return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
 
 function scanText(
   original: string,

@@ -1,0 +1,18 @@
+# A newline and a tab precede the token. A scan of the JSON-escaped form saw
+# the letter of "\n" or "\t" there, and the word-left boundary dropped the hit.
+options:
+  tokens: ["code="]
+  boundary: word-left
+  parse: yaml
+  select: "$.rules[*]"
+expected:
+  outcome: error
+  findings:
+    - file: alerts.yaml
+      kind: forbidden
+      docPath: "$.rules[0]"
+      messageIncludes: forbidden token "code="
+    - file: alerts.yaml
+      kind: forbidden
+      docPath: "$.rules[1]"
+      messageIncludes: forbidden token "code="
