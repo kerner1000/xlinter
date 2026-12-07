@@ -1,0 +1,9 @@
+# The value is "first line", a newline, then "ame=x". Its JSON-escaped form
+# "first line\name=x" contains the token, which the document does not.
+options:
+  tokens: ["name="]
+  parse: yaml
+  select: "$"
+expected:
+  outcome: pass
+  findings: []
