@@ -29,6 +29,7 @@ const options = z
 type Options = z.infer<typeof options>;
 
 const WORD = /[A-Za-z0-9_]/;
+const MASK = "\u0000";
 
 export const forbiddenTokensRule = defineRule<Options>({
   type: "forbidden-tokens",
@@ -53,7 +54,8 @@ export const forbiddenTokensRule = defineRule<Options>({
       if (o.parse !== undefined && o.select !== undefined) {
         const doc = await ctx.readDoc(target, o.parse);
         for (const node of doc.select(o.select)) {
-          const text = layoutUnescaped(node.value);
+          const json = JSON.stringify(node.value) ?? "";
+          const text = decodeJsonEscapes(json, maskAllowed(json, o.stripAllowed));
           scanText(text, o, (token, _offset, excerpt) => {
             ctx.report({
               kind: "forbidden",
@@ -66,7 +68,7 @@ export const forbiddenTokensRule = defineRule<Options>({
         }
       } else {
         const raw = await ctx.readText(target);
-        scanText(raw, o, (token, offset, excerpt) => {
+        scanText(maskAllowed(raw, o.stripAllowed), o, (token, offset, excerpt) => {
           ctx.report({
             kind: "forbidden",
             message: `forbidden token ${JSON.stringify(token)} found`,
@@ -80,44 +82,40 @@ export const forbiddenTokensRule = defineRule<Options>({
   },
 });
 
-/**
- * JSON.stringify's layout, with keys and string values written as parsed
- * rather than escaped, so tokens, boundaries, and stripAllowed see the
- * document's characters: a newline stays one character, not `\` + `n` (#34).
- */
-function layoutUnescaped(value: unknown): string {
-  if (typeof value === "string") return `"${value}"`;
-  if (Array.isArray(value)) return `[${value.map(layoutUnescaped).join(",")}]`;
-  if (isPlainObject(value)) {
-    const members = Object.entries(value).map(([k, v]) => `"${k}":${layoutUnescaped(v)}`);
-    return `{${members.join(",")}}`;
+function maskAllowed(text: string, patterns: string[]): string {
+  for (const pattern of patterns) {
+    text = text.replace(new RegExp(pattern, "g"), (m) => MASK.repeat(m.length));
   }
-  // Numbers, booleans, and null keep their JSON form.
-  return JSON.stringify(value) ?? "";
+  return text;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object") return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+/** Decode from the original JSON so an allowlist cannot leave half of an escape to scan. */
+function decodeJsonEscapes(json: string, masked: string): string {
+  const parts: string[] = [];
+  let start = 0;
+  for (const escape of json.matchAll(/\\(?:u[0-9a-f]{4}|.)/g)) {
+    const encoded = escape[0];
+    const end = escape.index + encoded.length;
+    const covered = masked.slice(escape.index, end) === MASK.repeat(encoded.length);
+    parts.push(masked.slice(start, escape.index), covered ? MASK : JSON.parse(`"${encoded}"`) as string);
+    start = end;
+  }
+  parts.push(masked.slice(start));
+  return parts.join("");
 }
 
 function scanText(
-  original: string,
+  text: string,
   o: Options,
   report: (token: string, offset: number, excerpt: string) => void,
 ): void {
-  let text = original;
-  for (const pattern of o.stripAllowed) {
-    text = text.replace(new RegExp(pattern, "g"), (m) => "\u0000".repeat(m.length));
-  }
   for (const token of o.tokens) {
     let idx = text.indexOf(token);
     while (idx !== -1) {
       if (boundaryHolds(text, idx, token, o.boundary)) {
         const from = Math.max(0, idx - 20);
         const to = Math.min(text.length, idx + token.length + 20);
-        const excerpt = text.slice(from, to).replaceAll("\u0000", ""); // strip the NUL mask for readability
+        const excerpt = text.slice(from, to).replaceAll(MASK, "");
         report(token, idx, excerpt);
       }
       idx = text.indexOf(token, idx + token.length);

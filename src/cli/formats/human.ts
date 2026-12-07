@@ -10,7 +10,8 @@ export function formatHuman(result: RunResult): string {
       out.push(`    in embedded content at ${f.locator.embeddedIn}`);
     }
     if (f.expected !== undefined || f.found !== undefined) {
-      out.push(`    expected: ${f.expected ?? "-"}  found: ${f.found ?? "-"}`);
+      const found = escapeControls(f.found ?? "-");
+      out.push(`    expected: ${f.expected ?? "-"}  found: ${found}`);
     }
     out.push(`    fix: ${f.remediation}`);
     if (f.repairHint) out.push(`    run: ${f.repairHint}`);
@@ -36,4 +37,11 @@ export function formatHuman(result: RunResult): string {
       : `PASS: ${s.instances} rule instance(s) — ${s.pass} pass, ${s.na} n/a, ${s.skipped} skipped, ${s.warns} warning(s)${noteFindings}`,
   );
   return out.join("\n");
+}
+
+function escapeControls(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, (character) => {
+    const escaped = JSON.stringify(character).slice(1, -1);
+    return escaped === character ? `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}` : escaped;
+  });
 }

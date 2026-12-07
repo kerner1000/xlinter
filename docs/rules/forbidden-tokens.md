@@ -39,10 +39,11 @@ independently. `select: "$"` scans each whole parsed document. Findings point to
 node. Structured scans cover parsed values, which exclude comments and, with `parse: frontmatter`,
 the Markdown body. A target that fails to parse yields a `parse-error` finding.
 
-The serialization has the JSON layout of the subtree, keys included, but writes keys and strings
-as parsed, without JSON escapes. Tokens, boundaries, and `stripAllowed` see the parsed characters:
-a newline stays a newline, so a token at the start of a line in a block scalar is found, and a
-token that contains `"` matches the parsed quote.
+`stripAllowed` matches the JSON serialization with keys and strings escaped. The scan applies
+those masks to the decoded text and checks literal tokens and their boundaries there. A newline
+stays a newline, so a token at the start of a line in a block scalar is found. A token that
+contains `"` matches the parsed quote. The JSON report retains decoded characters in the excerpt,
+and human-readable output escapes control characters.
 
 Raw-text scans include comments and the Markdown body. Setting `parse` without `select` keeps the
 raw-text scan and emits an advisory note. Add `select: "$"` to scan the parsed documents, or remove

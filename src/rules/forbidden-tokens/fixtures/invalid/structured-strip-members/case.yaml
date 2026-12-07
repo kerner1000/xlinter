@@ -1,0 +1,22 @@
+options:
+  tokens: [obsolete]
+  parse: json
+  select: "$.items[*]"
+  stripAllowed:
+    - '"obsolete":false(?=[,}])'
+    - 'prefix\\nobsolete'
+expected:
+  outcome: error
+  findings:
+    - file: items.json
+      kind: forbidden
+      docPath: "$.items[1]"
+      messageIncludes: forbidden token "obsolete"
+    - file: items.json
+      kind: forbidden
+      docPath: "$.items[2]"
+      messageIncludes: forbidden token "obsolete"
+    - file: items.json
+      kind: forbidden
+      docPath: "$.items[4]"
+      messageIncludes: forbidden token "obsolete"

@@ -672,8 +672,7 @@ describe("the format of an error through the built CLI", () => {
   }
 });
 
-/** Exercise policy findings through the real CLI and its exit-code contract. */
-async function lintRuleFixture(rule: Record<string, unknown>, files: Record<string, string>) {
+async function createRuleFixture(rule: Record<string, unknown>, files: Record<string, string>) {
   const dir = await mkdtemp(path.join(tmpdir(), "xlinter-rule-"));
   fixtureDirs.push(dir);
   await writeFile(path.join(dir, ".xlinter.yaml"), JSON.stringify({
@@ -684,11 +683,35 @@ async function lintRuleFixture(rule: Record<string, unknown>, files: Record<stri
   for (const [name, text] of Object.entries(files)) {
     await writeFile(path.join(dir, name), text);
   }
+  return dir;
+}
+
+/** Exercise policy findings through the real CLI and its exit-code contract. */
+async function lintRuleFixture(rule: Record<string, unknown>, files: Record<string, string>) {
+  const dir = await createRuleFixture(rule, files);
   const result = await runCli(["--format", "json"], dir);
   return { ...result, envelope: JSON.parse(result.stdout) as RunResult };
 }
 
 describe("review regressions through the built CLI", () => {
+  it("forbidden-tokens escapes controls in human excerpts and keeps the decoded JSON value", async () => {
+    const dir = await createRuleFixture(
+      { type: "forbidden-tokens", parse: "json", select: "$", tokens: ["obsolete="] },
+      { "note.json": JSON.stringify({ note: "obsolete=1\rtext\tmore" }) },
+    );
+    const human = await runCli([], dir);
+    expect(human.code).toBe(1);
+    expect(human.stderr).toBe("");
+    expect(human.stdout).toContain('found: {"note":"obsolete=1\\rtext\\tmore"}');
+    expect(human.stdout).not.toMatch(/[\r\t]/);
+
+    const json = await runCli(["--format", "json"], dir);
+    expect(json.code).toBe(1);
+    expect((JSON.parse(json.stdout) as RunResult).findings).toMatchObject([
+      { found: '{"note":"obsolete=1\rtext\tmore"}' },
+    ]);
+  });
+
   for (const type of ["nodes", "node-table"]) {
     for (const severity of ["warn", "note"]) {
       it(`${type}: malformed embedded YAML is an error at severity ${severity} and later targets still run`, async () => {
