@@ -59,15 +59,22 @@ allows `npm stage publish` only. Renaming the workflow file stops releases until
 recreated. A new publisher expires unless its first publish succeeds within 2 days.
 
 1. Merge the version bump to `main` and wait for CI.
-2. Tag that commit:
+2. Tag the version bump as it landed on `main`. Rebase and merge gives a pull request's commits new SHAs,
+   so the pull request's head is not on `main` and `build` refuses it. Find the bump in the log, check
+   that it is on `main` (exit 0) and declares the version, then push the tag:
 
    ```bash
    git fetch origin main
+   git log --oneline -5 origin/main
+   git merge-base --is-ancestor <sha> origin/main
+   git show <sha>:package.json | jq -r .version
    git push origin <sha>:refs/tags/v<version>
    ```
 
 3. Wait for the `release` workflow. If `build` refuses the source, nothing reached npm. Delete a wrong tag
-   with `git push origin :refs/tags/v<version>` and tag the right commit. If `publish` fails with
+   with `git push origin :refs/tags/v<version>` and tag the right commit. A local copy of the deleted tag
+   stays until `git fetch --force origin refs/tags/v<version>:refs/tags/v<version>` replaces it, because
+   `git fetch` does not move an existing tag. If `publish` fails with
    `ENEEDAUTH`, npm got no OIDC token and nothing reached npm: check the trusted publisher on npmjs.com,
    then rerun only that job with `gh run rerun <run-id> --failed`. It reuses the tarball `build` packed,
    which is kept for 7 days.
