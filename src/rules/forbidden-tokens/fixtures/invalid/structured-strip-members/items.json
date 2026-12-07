@@ -1,0 +1,9 @@
+{
+  "items": [
+    {"obsolete": false},
+    {"obsolete\":false, notes": true},
+    {"note": "obsolete\":false, notes"},
+    {"note": "prefix\nobsolete"},
+    {"note": "prefix\nobsolete and then obsolete"}
+  ]
+}
