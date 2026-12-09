@@ -252,6 +252,27 @@ describe("mergeConfigs — keys a layer inherits", () => {
     ).toBe("walk");
   });
 
+  it("takes the adapter's config, severity and onUnavailable from a child that sets them", () => {
+    const adapter = (markdownlint: Record<string, unknown>) => ({ adapters: { markdownlint } });
+    const resolved = mergeConfigs([
+      parse(
+        adapter({ config: "parent.json", severity: "warn", onUnavailable: "skipped" }),
+        "/cfg/parent.yaml",
+      ),
+      // The child restates the defaults, so a merge that took them for omitted keys would fail.
+      parse(
+        adapter({ config: "child.json", severity: "error", onUnavailable: "error" }),
+        "/cfg/child.yaml",
+      ),
+    ]);
+    expect(resolved.adapters.markdownlint).toEqual({
+      config: { value: "child.json", definedIn: "/cfg/child.yaml" },
+      severity: "error",
+      rules: {},
+      onUnavailable: "error",
+    });
+  });
+
   it("adds no root for a layer that omits roots", () => {
     const resolved = mergeConfigs([
       parse({}, "/cfg/parent.yaml"),
