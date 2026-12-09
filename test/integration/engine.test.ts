@@ -229,6 +229,21 @@ describe("lintProject end-to-end", () => {
     const result = await lintProject({ cwd, rulesFilter: ["local/c"] });
     expect(result.instances.map(({ ruleId }) => ruleId)).toEqual(["local/c"]);
   });
+
+  it("names the config that set an inherited discovery in its error", async () => {
+    const cwd = await configDir({
+      "base.yaml": ["version: 1", "discovery: tracked"],
+      ".xlinter.yaml": ["version: 1", "extends: [./base.yaml]"],
+    });
+    const error: unknown = await lintProject({ cwd }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(XlinterConfigError);
+    expect((error as XlinterConfigError).details).toEqual([
+      {
+        message: `discovery "tracked" requires a git repository, but ${cwd} is not one`,
+        file: path.join(cwd, "base.yaml"),
+      },
+    ]);
+  });
 });
 
 describe("lintProject rules filter", () => {

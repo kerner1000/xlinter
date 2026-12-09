@@ -34,11 +34,15 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
   const roots: { path: string; kind: string }[] = [];
   const exemptions: ResolvedConfig["exemptions"] = [];
   let discovery: ResolvedConfig["discovery"] = "auto";
+  let discoveryDefinedIn: string | undefined;
   let engine: string | undefined;
   let markdownlint: ResolvedMarkdownlintAdapterConfig | undefined;
 
   for (const layer of layers) {
-    if (layer.discovery !== undefined) discovery = layer.discovery;
+    if (layer.discovery !== undefined) {
+      discovery = layer.discovery;
+      discoveryDefinedIn = layer.file;
+    }
     if (layer.engine !== undefined) engine = layer.engine;
     for (const p of layer.ignore) if (!ignore.includes(p)) ignore.push(p);
     for (const specifier of layer.plugins) {
@@ -141,6 +145,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
     namespace: last.namespace,
     roots,
     discovery,
+    ...(discoveryDefinedIn !== undefined ? { discoveryDefinedIn } : {}),
     ignore,
     rules,
     notes: [...unmatchedOff].map(([ruleId, file]) => ({
