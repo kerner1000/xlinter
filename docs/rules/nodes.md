@@ -66,8 +66,10 @@ Evaluation notes:
 - Document order is the order in which nodes are written in the file. Mapping keys compare by
   position, not by name, and integer-like keys stay where they are written. Sequence items compare
   by index. With `parse: yaml-multi`, an earlier document precedes a later one. Documents decoded
-  from several carriers follow the order of their carriers. A node precedes its own descendants,
-  and content reached through an alias is ordered as it is written at the anchor.
+  from several carriers follow the order of their carriers. A node precedes its own descendants.
+  Content reached through an alias is ordered where the alias is written and keeps the order
+  written at the anchor: with `copy: *defaults` written after `defaults: &defaults`, every node
+  under `$.copy` follows every node under `$.defaults`.
 - A matched node with no position of its own in the source cannot be ordered and produces an
   `other` finding. Such nodes are keys merged in by a YAML 1.1 `<<` key, or nodes under a key that
   is a collection or a YAML 1.1 timestamp.
