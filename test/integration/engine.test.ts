@@ -1,9 +1,10 @@
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { lintProject, XlinterConfigError } from "../../src/index.js";
+import { lintProject, XlinterConfigError, type RunResult } from "../../src/index.js";
 
 const reposDir = fileURLToPath(new URL("./repos/", import.meta.url));
 const configOf = (repo: string): string => path.join(reposDir, repo, ".xlinter.yaml");
@@ -292,5 +293,334 @@ describe("lintProject rules filter", () => {
     // Without the typo the same config fails on the plugin, so the order is what the test shows.
     const pluginError = await rejection(lintProject({ cwd }));
     expect(pluginError.message).toContain('cannot load plugin "./missing.js"');
+  });
+});
+
+describe("lintProject narrowed runs", () => {
+  const cwd = path.join(reposDir, "narrowed");
+  const reported = (result: RunResult): string[] =>
+    result.findings.map((f) => `${f.ruleId} ${f.locator.file}: ${f.message}`);
+  const outcomes = (result: RunResult): Record<string, string> =>
+    Object.fromEntries(
+      result.instances.map((i) => [i.ruleId, i.reason ? `${i.outcome} (${i.reason})` : i.outcome]),
+    );
+  const unindexed = "local/index docs/gamma.md: docs/gamma.md is not linked from docs/index.md";
+  const deadLink = "local/index docs/index.md: docs/index.md links to docs/gone.md, which does not exist";
+  const channel =
+    "local/channel app.yaml: left value does not equal the declared right value (relation: eq)";
+  const notInPaths = "na (no targets in the lint paths)";
+
+  it("a full run reports the fixture's three findings and honors its exemption", async () => {
+    const result = await lintProject({ cwd });
+    expect(reported(result)).toEqual([channel, unindexed, deadLink]);
+    expect(result.notes.map((n) => n.message)).toEqual([
+      expect.stringContaining("exempted: AGENTS.md has no sibling CLAUDE.md"),
+    ]);
+  });
+
+  it("an index sees its whole scope when one indexed file is named", async () => {
+    const result = await lintProject({ cwd, paths: ["docs/alpha.md"] });
+    expect(reported(result)).toEqual([]);
+    expect(result.failed).toBe(false);
+    // data-names has onEmpty: error, but it has targets outside the paths, so it is n/a.
+    expect(outcomes(result)).toEqual({
+      "local/pairing": notInPaths,
+      "local/names": "pass",
+      "local/index": "pass",
+      "local/version": notInPaths,
+      "local/channel": notInPaths,
+      "local/data-names": notInPaths,
+    });
+  });
+
+  it("a named file reports what the whole set finds wrong with it", async () => {
+    const result = await lintProject({ cwd, paths: ["docs/gamma.md"] });
+    expect(reported(result)).toEqual([unindexed]);
+  });
+
+  it("a named index reports only its dead links, not the files outside the paths", async () => {
+    const result = await lintProject({ cwd, paths: ["docs/index.md"] });
+    expect(reported(result)).toEqual([deadLink]);
+  });
+
+  it("a named directory neither reports nor audits the exemption outside it", async () => {
+    const result = await lintProject({ cwd, paths: ["docs"] });
+    expect(reported(result)).toEqual([unindexed, deadLink]);
+    expect(result.summary.exemptionErrors).toBe(0);
+    expect(result.notes).toEqual([]);
+  });
+
+  it("a cross-file relation reads its other side when one side is named", async () => {
+    const result = await lintProject({ cwd, paths: ["app.yaml"] });
+    expect(reported(result)).toEqual([channel]);
+    expect(outcomes(result)["local/version"]).toBe("pass");
+  });
+
+  it("a finding located outside the paths is left to a full run", async () => {
+    // The channel mismatch is reported on the left side, app.yaml, even when release.json changed.
+    const result = await lintProject({ cwd, paths: ["release.json"] });
+    expect(reported(result)).toEqual([]);
+    expect(outcomes(result)["local/channel"]).toBe("pass");
+  });
+
+  it("a rules filter audits only the exemptions of the rules it runs", async () => {
+    const result = await lintProject({ cwd, rulesFilter: ["local/names"] });
+    expect(result.findings).toEqual([]);
+    expect(result.failed).toBe(false);
+  });
+
+  it("still audits an exemption whose rule and file the run covers", async () => {
+    const stale = path.join(reposDir, "exemptions-stale");
+    for (const opts of [
+      { paths: ["AGENTS.md"] },
+      { rulesFilter: ["local/pairing"] },
+      { paths: ["."], rulesFilter: ["local/pairing"] },
+    ]) {
+      const result = await lintProject({ cwd: stale, ...opts });
+      expect(result.findings).toEqual([
+        expect.objectContaining({
+          ruleType: "exemptions",
+          locator: { file: "AGENTS.md" },
+          message: expect.stringContaining("suppressed nothing"),
+        }),
+      ]);
+    }
+  });
+
+  it("audits an exemption for a missing rule only when its file is named", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": [
+        "version: 1",
+        "discovery: walk",
+        "ignore: [.xlinter.yaml]",
+        "rules:",
+        "  names:",
+        "    type: file-name",
+        '    targets: { include: ["*.md"] }',
+        '    pattern: "^[a-z]+\\\\.md$"',
+        "exemptions:",
+        "  - { rule: local/gone, file: a.md, reason: the rule was removed }",
+      ],
+      "a.md": ["# a"],
+      "b.md": ["# b"],
+    });
+    const named = await lintProject({ cwd: dir, paths: ["a.md"] });
+    expect(reported(named)).toEqual([
+      'local/gone a.md: stale exemption: no rule instance "local/gone" ran',
+    ]);
+    const other = await lintProject({ cwd: dir, paths: ["b.md"] });
+    expect(other.findings).toEqual([]);
+  });
+
+  it("still reports an instance whose scope matches nothing at all", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": [
+        "version: 1",
+        "discovery: walk",
+        "ignore: [.xlinter.yaml]",
+        "rules:",
+        "  rotted:",
+        "    type: file-name",
+        "    onEmpty: error",
+        '    targets: { include: ["nowhere/*.md"] }',
+        '    pattern: "^x$"',
+      ],
+      "a.md": ["# a"],
+    });
+    const result = await lintProject({ cwd: dir, paths: ["a.md"] });
+    expect(reported(result)).toEqual([
+      "local/rotted .: no targets matched this rule instance — its scope may have rotted",
+    ]);
+  });
+
+  it("an exemption counts what it suppresses in a root outside the paths", async () => {
+    // Both roots have AGENTS.md; only root one lacks CLAUDE.md, and the paths name root two.
+    const roots = path.join(reposDir, "narrowed-roots");
+    expect((await lintProject({ cwd: roots })).findings).toEqual([]);
+    const result = await lintProject({ cwd: roots, paths: ["two"] });
+    expect(result.findings).toEqual([]);
+    expect(result.notes).toEqual([]);
+    expect(result.instances.map((i) => [i.outcome, i.reason])).toEqual([
+      ["na", "no targets in the lint paths"],
+      ["pass", undefined],
+    ]);
+  });
+
+  for (const [type, ruleOpts, badYaml, goodYaml] of [
+    ["nodes", { parse: "yaml", select: "$", assert: [{ path: "$.port", required: true, eq: 80 }] }, "port: 81", "port: 80"],
+    ["node-table", { parse: "yaml", select: "$.items[*]", key: "$.name", rows: { web: { port: { eq: 80 } } } }, "items:\n  - name: web\n    port: 81", "items:\n  - name: web\n    port: 80"],
+    ["forbidden-tokens", { parse: "yaml", select: "$", tokens: ["secret"] }, "value: secret", "value: public"],
+  ] as const) {
+    it(`${type}: out-of-path malformed file does not abort checking in-path targets`, async () => {
+      const dir = await configDir({
+        ".xlinter.yaml": [JSON.stringify({
+          version: 1, discovery: "walk", ignore: [".xlinter.yaml"],
+          rules: { probe: { type, severity: "warn", targets: { include: ["*.yaml"] }, ...ruleOpts } },
+        })],
+        "a-broken.yaml": ["port: [bad"],
+        "z-bad.yaml": [badYaml],
+        "z-good.yaml": [goodYaml],
+      });
+
+      const bad = await lintProject({ cwd: dir, paths: ["z-bad.yaml"], failOn: "warn" });
+      expect(bad.failed).toBe(true);
+      expect(bad.findings).toEqual([
+        expect.objectContaining({ ruleType: type, severity: "warn", locator: expect.objectContaining({ file: "z-bad.yaml" }) }),
+      ]);
+      expect(bad.instances[0]?.targetsMatched).toBe(1);
+
+      const good = await lintProject({ cwd: dir, paths: ["z-good.yaml"] });
+      expect(good.failed).toBe(false);
+      expect(good.findings).toEqual([]);
+
+      const full = await lintProject({ cwd: dir });
+      expect(full.failed).toBe(true);
+      expect(full.findings).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: "parse-error", severity: "error", locator: expect.objectContaining({ file: "a-broken.yaml" }) }),
+        expect.objectContaining({ severity: "warn", locator: expect.objectContaining({ file: "z-bad.yaml" }) }),
+      ]));
+    });
+  }
+
+  it("cross-file: out-of-path parse abort fails at root instead of false-passing in-path file", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": [JSON.stringify({
+        version: 1, discovery: "walk", ignore: [".xlinter.yaml"],
+        rules: {
+          ver: {
+            type: "cross-file", targets: { include: ["app.yaml", "release.json"] },
+            left: { file: "app.yaml", parse: "yaml", value: "$.version" },
+            right: { file: "release.json", parse: "json", value: "$.version" },
+            relation: "eq",
+          },
+        },
+      })],
+      "app.yaml": ["version: [also-broken"],
+      "release.json": ["{ bad json"],
+    });
+
+    const leftOnly = await lintProject({ cwd: dir, paths: ["app.yaml"] });
+    expect(leftOnly.failed).toBe(true);
+    expect(leftOnly.findings).toEqual([expect.objectContaining({
+      ruleId: "local/ver", kind: "parse-error", severity: "error",
+      locator: { file: "." }, message: expect.stringContaining("release.json"),
+    })]);
+
+    const rightOnly = await lintProject({ cwd: dir, paths: ["release.json"] });
+    expect(rightOnly.failed).toBe(true);
+    expect(rightOnly.findings).toEqual([expect.objectContaining({
+      ruleId: "local/ver", kind: "parse-error", severity: "error",
+      locator: expect.objectContaining({ file: "release.json" }),
+    })]);
+  });
+
+  it("plugin: uncaught out-of-path DocParseError fails at root instead of false-passing", async () => {
+    const dir = await configDir({
+      "pack.mjs": [
+        'export const rules = [{ type: "parse-all", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "error", remediation: "r", onUnobservable: "error", aliases: ["parse-all"], optionsSchema: { safeParse: (v) => ({ success: true, data: v }) } }, async check(ctx) { for (const t of ctx.targets) await ctx.readDoc(t, "yaml"); } }];',
+      ],
+      ".xlinter.yaml": [JSON.stringify({
+        version: 1, discovery: "walk", plugins: ["./pack.mjs"], ignore: [".xlinter.yaml", "pack.mjs"],
+        rules: { probe: { type: "parse-all", targets: { include: ["*.yaml"] } } },
+      })],
+      "a-broken.yaml": ["port: [bad"],
+      "z-good.yaml": ["port: 80"],
+    });
+
+    const result = await lintProject({ cwd: dir, paths: ["z-good.yaml"] });
+    expect(result.failed).toBe(true);
+    expect(result.findings).toEqual([expect.objectContaining({
+      ruleId: "local/probe", kind: "parse-error", severity: "error",
+      locator: { file: "." }, message: expect.stringContaining("a-broken.yaml"),
+    })]);
+  });
+
+  it("canonicalizes symlinked directory prefixes while keeping file/symlink basenames lexical", async () => {
+    const base = await mkdtemp(path.join(tmpdir(), "xlinter-symlink-"));
+    fixtureDirs.push(base);
+    const realRepo = path.join(base, "real-repo");
+    const linkRepo = path.join(base, "link-repo");
+    const externalFile = path.join(base, "external.md");
+    await mkdir(realRepo);
+    await writeFile(externalFile, "# external\n");
+    await writeFile(path.join(realRepo, ".xlinter.yaml"), JSON.stringify({
+      version: 1, discovery: "walk", ignore: [".xlinter.yaml"],
+      rules: { names: { type: "file-name", onEmpty: "error", targets: { include: ["*.md"] }, pattern: "^[a-z-]+\\.md$" } },
+    }));
+    await writeFile(path.join(realRepo, "BAD.md"), "# bad\n");
+    await symlink(externalFile, path.join(realRepo, "live-link.md"));
+    await symlink("no-such-target.md", path.join(realRepo, "dangling-link.md"));
+    await symlink(realRepo, linkRepo);
+
+    for (const dirArg of [realRepo, linkRepo]) {
+      const byDir = await lintProject({ cwd: dirArg, paths: [dirArg] });
+      expect(byDir.failed).toBe(true);
+      expect(reported(byDir)).toEqual(['local/names BAD.md: file name "BAD.md" does not match the required pattern']);
+      expect(byDir.instances[0]?.targetsMatched).toBe(3);
+    }
+
+    const byFile = await lintProject({ cwd: linkRepo, paths: [path.join(linkRepo, "BAD.md")] });
+    expect(byFile.failed).toBe(true);
+    expect(byFile.instances[0]?.targetsMatched).toBe(1);
+
+    for (const link of ["live-link.md", "dangling-link.md"]) {
+      const res = await lintProject({ cwd: linkRepo, paths: [link] });
+      expect(res.failed).toBe(false);
+      expect(res.instances[0]).toMatchObject({ outcome: "pass", targetsMatched: 1 });
+    }
+  });
+
+  it("filters out-of-path findings even when a rule instance matches zero targets", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": [JSON.stringify({
+        version: 1, discovery: "walk", ignore: [".xlinter.yaml"],
+        rules: {
+          index: { type: "index-completeness", targets: { include: ["docs/*.md"] }, index: "docs/index.md", scope: { include: ["docs/*.md"] } },
+          ver: {
+            type: "cross-file", targets: { include: ["app.yaml", "release.json"] },
+            left: { file: "app.yaml", parse: "yaml", value: "$.version" },
+            right: { file: "release.json", parse: "json", value: "$.version" },
+            relation: "eq",
+          },
+        },
+      })],
+      "README.md": ["# Readme"],
+    });
+    await mkdir(path.join(dir, "docs"));
+
+    const unrelated = await lintProject({ cwd: dir, paths: ["README.md"] });
+    expect(unrelated.failed).toBe(false);
+    expect(unrelated.findings).toEqual([]);
+    expect(outcomes(unrelated)).toEqual({ "local/index": "na (no targets matched)", "local/ver": "na (no targets matched)" });
+
+    const inDocs = await lintProject({ cwd: dir, paths: ["docs"] });
+    expect(inDocs.failed).toBe(true);
+    expect(reported(inDocs)).toEqual(["local/index docs/index.md: index file docs/index.md not found among the instance's targets"]);
+  });
+
+  it("skips running an instance with no targets in the lint paths when no audited exemption names it", async () => {
+    const dir = await configDir({
+      "pack.mjs": [
+        'import { writeFileSync } from "node:fs"; import path from "node:path";',
+        'export const rules = [{ type: "spy-rule", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "error", remediation: "r", onUnobservable: "error", aliases: ["spy-rule"], optionsSchema: { safeParse: (v) => ({ success: true, data: v }) } }, check(ctx) { writeFileSync(path.join(ctx.root.absPath, "ran.marker"), "1"); } }];',
+      ],
+      ".xlinter.yaml": [JSON.stringify({
+        version: 1, discovery: "walk", plugins: ["./pack.mjs"], ignore: [".xlinter.yaml", "pack.mjs", "ran.marker"],
+        rules: { spy: { type: "spy-rule", targets: { include: ["*.yaml"] } } },
+      })],
+      "a.yaml": ["ok: true"],
+      "README.md": ["# Readme"],
+    });
+    const marker = path.join(dir, "ran.marker");
+
+    const skipped = await lintProject({ cwd: dir, paths: ["README.md"] });
+    expect(skipped.failed).toBe(false);
+    expect(outcomes(skipped)).toEqual({ "local/spy": notInPaths });
+    expect(existsSync(marker)).toBe(false);
+
+    const ran = await lintProject({ cwd: dir, paths: ["a.yaml"] });
+    expect(ran.failed).toBe(false);
+    expect(outcomes(ran)).toEqual({ "local/spy": "pass" });
+    expect(existsSync(marker)).toBe(true);
   });
 });

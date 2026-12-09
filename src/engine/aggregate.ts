@@ -15,6 +15,11 @@ export interface InvocationResult {
   naReason?: string;
   onEmpty: "na" | "warn" | "error";
   remediation: string;
+  /**
+   * Findings outside a narrowed run's lint paths. They are not reported, but an exemption they
+   * match still counts as having suppressed something.
+   */
+  unreported?: Finding[];
 }
 
 export interface InstanceRollup {
@@ -63,12 +68,16 @@ function exemptionKey(ruleId: string, file: string): string {
  *   2. exemption filter + audit (zero-effect entries are ERRORS)
  *   3. per-instance onEmpty guard
  *   4. summary / failure derivation
+ *
+ * `audited` selects the entries a restricted run covers; the others are neither reported nor
+ * checked, though they still suppress.
  */
 export function aggregate(
   invocations: readonly InvocationResult[],
   exemptions: readonly RawExemption[],
   failOn: "error" | "warn",
   configNotes: readonly Note[] = [],
+  audited: (exemption: RawExemption) => boolean = () => true,
 ): RunResult {
   const notes = [...configNotes];
   const findings: Finding[] = [];
@@ -84,14 +93,21 @@ export function aggregate(
     return audit;
   });
 
+  const exemptionFor = (f: Finding) =>
+    f.kind === "absence"
+      ? firstExemptionByTarget.get(exemptionKey(f.ruleId, f.locator.file))
+      : undefined;
+
   const perInstanceFindings = new Map<string, Finding[]>();
 
   for (const inv of invocations) {
+    for (const f of inv.unreported ?? []) {
+      const match = exemptionFor(f);
+      if (match) match.suppressed = true;
+    }
     const kept: Finding[] = [];
     for (const f of inv.findings) {
-      const match = f.kind === "absence"
-        ? firstExemptionByTarget.get(exemptionKey(f.ruleId, f.locator.file))
-        : undefined;
+      const match = exemptionFor(f);
       if (match) {
         match.suppressed = true;
         const ex = match.entry;
@@ -118,7 +134,7 @@ export function aggregate(
     invByRule.set(inv.ruleId, [...(invByRule.get(inv.ruleId) ?? []), inv]);
   }
   for (const { entry: ex, duplicate, suppressed } of exemptionAudit) {
-    if (suppressed) continue;
+    if (suppressed || !audited(ex)) continue;
     const ruleInvs = invByRule.get(ex.rule);
     let message: string;
     if (duplicate) {

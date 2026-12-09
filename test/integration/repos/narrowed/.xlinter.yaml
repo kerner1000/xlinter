@@ -1,0 +1,43 @@
+# A full run has three findings: docs/gamma.md is not indexed, the index links to a missing
+# docs/gone.md, and app.yaml's channel disagrees with release.json. The pairing absence on
+# AGENTS.md is exempted.
+version: 1
+discovery: walk
+ignore:
+  - .xlinter.yaml
+rules:
+  pairing:
+    type: file-pairing
+    targets: { include: [AGENTS.md, CLAUDE.md] }
+    left: AGENTS.md
+    right: CLAUDE.md
+  names:
+    type: file-name
+    targets: { include: ["docs/*.md"] }
+    pattern: '^[a-z]+\.md$'
+  index:
+    type: index-completeness
+    targets: { include: ["docs/*.md"] }
+    index: docs/index.md
+    scope: { include: ["docs/*.md"] }
+  version:
+    type: cross-file
+    targets: { include: [app.yaml, release.json] }
+    left: { file: app.yaml, parse: yaml, value: "$.version" }
+    right: { file: release.json, parse: json, value: "$.version" }
+    relation: eq
+  channel:
+    type: cross-file
+    targets: { include: [app.yaml, release.json] }
+    left: { file: app.yaml, parse: yaml, value: "$.channel" }
+    right: { file: release.json, parse: json, value: "$.channel" }
+    relation: eq
+  data-names:
+    type: file-name
+    onEmpty: error
+    targets: { include: ["*.yaml", "*.json"] }
+    pattern: '^[a-z]+\.(yaml|json)$'
+exemptions:
+  - rule: local/pairing
+    file: AGENTS.md
+    reason: CLAUDE.md is intentionally absent in this fixture
