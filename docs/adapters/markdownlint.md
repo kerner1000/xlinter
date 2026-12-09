@@ -41,6 +41,9 @@ adapters:
 | `rules`         | map of rule → severity or `off` | `{}`    | Per-rule severity overrides.                       |
 | `onUnavailable` | `error` \| `skipped`            | `error` | What an unloadable markdownlint library becomes.   |
 
+A config that extends another keeps each field it omits from the configs it extends, and merges
+`rules` by rule key. A default applies only when no config sets the field.
+
 ## Severity overrides
 
 Keys of `rules` may be upstream rule ids (`MD013`) or any of their aliases (`line-length`), matched

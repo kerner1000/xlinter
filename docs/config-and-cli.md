@@ -13,7 +13,7 @@ working directory unless absolute. For editor assistance, the package exports `x
 | `namespace` | `local` | Prefix for bare rule instance names. Use lowercase letters, digits, and hyphens, starting with a letter or digit. |
 | `engine` | Unset | Range of xlinter versions that can load the config. |
 | `extends` | `[]` | Config files or npm presets to load before this config. |
-| `roots` | `[{ path: ".", kind: "repo" }]` | Directories to scan. Each entry requires `path` and has an optional `kind` label, available to rules. |
+| `roots` | `[{ path: ".", kind: "repo" }]` when no config adds a root | Directories to scan. Each entry requires `path` and has an optional `kind` label, available to rules. |
 | `discovery` | `auto` | File discovery mode for all roots. |
 | `ignore` | `[]` | Gitignore-style patterns that drop discovered files from all roots. |
 | `rules` | `{}` | Map of rule instance names to settings or `"off"`. |
@@ -59,11 +59,17 @@ conditions independently of Node's `--conditions` flag. A variant such as `@acme
 resolves the package's `./strict/xlinter.yaml` export.
 
 Presets load left to right, including each preset's own parents before that preset. The entry
-config loads last. The entry config supplies `discovery`, including its `auto` default when
-omitted. The last explicit `engine` range wins. Layers accumulate `ignore`, `plugins`, `roots`,
-and `exemptions`. Duplicate ignore patterns and root paths keep their first
-occurrence. Each config that omits `roots` contributes the default `.` root before merging.
-Set `roots: []` in a preset to keep that layer from adding a root.
+config loads last. For `discovery`, `engine`, and the markdownlint adapter's `config`,
+`severity`, and `onUnavailable`, the last config that sets a value wins. A config that omits one
+of these keys keeps the value from the configs it extends. Layers accumulate `ignore`,
+`plugins`, `roots`, and `exemptions`, and merge the adapter's `rules` by rule key. Duplicate
+ignore patterns and root paths keep their first occurrence.
+
+Defaults apply after merging. `discovery` is `auto`, and the adapter's `severity` and
+`onUnavailable` are `error`, when no config sets them. A config that omits `roots` or sets
+`roots: []` adds no root, and when no config adds one, the only root is `.`. `namespace` is
+the exception: it qualifies only its own config's bare instance names, and each config that
+omits it uses `local`.
 
 If the shared config declares namespace `shared` and instances named `doc-heading` and
 `legacy-check`, the entry config can use their full IDs.

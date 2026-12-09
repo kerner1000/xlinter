@@ -19,11 +19,14 @@ const ruleEntry = z
     onEmpty: z.enum(["na", "warn", "error"]).optional(),
   });
 
+// Keys a layer inherits when it omits them carry no default here: mergeConfigs
+// applies their defaults once, after merging, so an omitted key keeps the
+// value an extended layer set.
 const markdownlintAdapter = z.strictObject({
   config: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
-  severity: severity.default("error"),
+  severity: severity.optional(),
   rules: z.record(z.string(), z.union([severity, z.literal("off")])).default({}),
-  onUnavailable: z.enum(["error", "skipped"]).default("error"),
+  onUnavailable: z.enum(["error", "skipped"]).optional(),
 });
 
 export const rawConfigSchema = z.strictObject({
@@ -36,8 +39,8 @@ export const rawConfigSchema = z.strictObject({
   extends: z.array(z.string()).default([]),
   roots: z
     .array(z.strictObject({ path: z.string(), kind: z.string().default("repo") }))
-    .default([{ path: ".", kind: "repo" }]),
-  discovery: z.enum(["auto", "tracked", "walk"]).default("auto"),
+    .optional(),
+  discovery: z.enum(["auto", "tracked", "walk"]).optional(),
   ignore: z.array(z.string()).default([]),
   rules: z.record(z.string(), z.union([ruleEntry, z.literal("off")])).default({}),
   exemptions: z
@@ -89,12 +92,11 @@ export function validateRawConfig(data: unknown, file: string): RawConfig {
     if (entry.onEmpty !== undefined) raw.onEmpty = entry.onEmpty;
     rules[name] = raw;
   }
+  const markdownlint = v.adapters.markdownlint;
   const cfg: RawConfig = {
     version: v.version,
     namespace: v.namespace,
     extends: v.extends,
-    roots: v.roots,
-    discovery: v.discovery,
     ignore: v.ignore,
     rules,
     exemptions: v.exemptions.map((e) => ({
@@ -103,15 +105,15 @@ export function validateRawConfig(data: unknown, file: string): RawConfig {
       reason: e.reason,
       ...(e.issue !== undefined ? { issue: e.issue } : {}),
     })),
-    adapters: v.adapters.markdownlint
+    adapters: markdownlint
       ? {
           markdownlint: {
-            severity: v.adapters.markdownlint.severity,
-            rules: v.adapters.markdownlint.rules,
-            onUnavailable: v.adapters.markdownlint.onUnavailable,
-            ...(v.adapters.markdownlint.config !== undefined
-              ? { config: v.adapters.markdownlint.config }
+            rules: markdownlint.rules,
+            ...(markdownlint.severity !== undefined ? { severity: markdownlint.severity } : {}),
+            ...(markdownlint.onUnavailable !== undefined
+              ? { onUnavailable: markdownlint.onUnavailable }
               : {}),
+            ...(markdownlint.config !== undefined ? { config: markdownlint.config } : {}),
           },
         }
       : {},
@@ -119,5 +121,7 @@ export function validateRawConfig(data: unknown, file: string): RawConfig {
     file,
   };
   if (v.engine !== undefined) cfg.engine = v.engine;
+  if (v.roots !== undefined) cfg.roots = v.roots;
+  if (v.discovery !== undefined) cfg.discovery = v.discovery;
   return cfg;
 }

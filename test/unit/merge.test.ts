@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mergeConfigs } from "../../src/config/merge.js";
+import { validateRawConfig } from "../../src/config/schema.js";
 import { XlinterConfigError, type RawConfig } from "../../src/config/types.js";
 
 function layer(partial: Partial<RawConfig> & { file: string }): RawConfig {
@@ -7,8 +8,6 @@ function layer(partial: Partial<RawConfig> & { file: string }): RawConfig {
     version: 1,
     namespace: "local",
     extends: [],
-    roots: [{ path: ".", kind: "repo" }],
-    discovery: "auto",
     ignore: [],
     rules: {},
     exemptions: [],
@@ -201,24 +200,71 @@ describe("mergeConfigs — list and adapter merging", () => {
   });
 
   it("shallow-merges the markdownlint adapter rules record across layers", () => {
-    const a = layer({
-      file: "/cfg/a.yaml",
-      adapters: {
-        markdownlint: {
-          severity: "error",
-          rules: { MD013: "warn", MD001: "error" },
-          onUnavailable: "error",
+    // Built through the schema, so defaults it would fill per layer show up here.
+    const a = validateRawConfig(
+      {
+        version: 1,
+        adapters: {
+          markdownlint: {
+            severity: "warn",
+            rules: { MD013: "warn", MD001: "error" },
+            onUnavailable: "skipped",
+          },
         },
       },
-    });
-    const b = layer({
-      file: "/cfg/b.yaml",
-      adapters: { markdownlint: { rules: { MD013: "off" } } },
-    });
+      "/cfg/a.yaml",
+    );
+    const b = validateRawConfig(
+      { version: 1, adapters: { markdownlint: { rules: { MD013: "off" } } } },
+      "/cfg/b.yaml",
+    );
     const md = mergeConfigs([a, b]).adapters.markdownlint;
     expect(md?.rules).toEqual({ MD001: "error", MD013: "off" });
     // Fields the child did not supply fall back to the parent's values.
-    expect(md?.severity).toBe("error");
-    expect(md?.onUnavailable).toBe("error");
+    expect(md?.severity).toBe("warn");
+    expect(md?.onUnavailable).toBe("skipped");
+  });
+});
+
+describe("mergeConfigs — keys a layer inherits", () => {
+  const parse = (data: Record<string, unknown>, file: string): RawConfig =>
+    validateRawConfig({ version: 1, ...data }, file);
+
+  it("applies defaults once, after merging, when no layer sets a key", () => {
+    const resolved = mergeConfigs([
+      parse({ adapters: { markdownlint: {} } }, "/cfg/parent.yaml"),
+      parse({}, "/cfg/child.yaml"),
+    ]);
+    expect(resolved.discovery).toBe("auto");
+    expect(resolved.roots).toEqual([{ path: ".", kind: "repo" }]);
+    expect(resolved.adapters.markdownlint).toEqual({
+      severity: "error",
+      rules: {},
+      onUnavailable: "error",
+    });
+  });
+
+  it("keeps the parent's discovery when the child omits it, and the child's when it sets one", () => {
+    const parent = parse({ discovery: "tracked" }, "/cfg/parent.yaml");
+    expect(mergeConfigs([parent, parse({}, "/cfg/child.yaml")]).discovery).toBe("tracked");
+    expect(
+      mergeConfigs([parent, parse({ discovery: "walk" }, "/cfg/child.yaml")]).discovery,
+    ).toBe("walk");
+  });
+
+  it("adds no root for a layer that omits roots", () => {
+    const resolved = mergeConfigs([
+      parse({}, "/cfg/parent.yaml"),
+      parse({ roots: [{ path: "docs" }] }, "/cfg/child.yaml"),
+    ]);
+    expect(resolved.roots).toEqual([{ path: "docs", kind: "repo" }]);
+  });
+
+  it("falls back to the default root when every layer adds none", () => {
+    const resolved = mergeConfigs([
+      parse({ roots: [] }, "/cfg/parent.yaml"),
+      parse({}, "/cfg/child.yaml"),
+    ]);
+    expect(resolved.roots).toEqual([{ path: ".", kind: "repo" }]);
   });
 });

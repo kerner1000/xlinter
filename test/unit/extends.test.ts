@@ -132,6 +132,57 @@ describe("loadConfig — extends resolution over real files", () => {
   });
 });
 
+describe("loadConfig — a child keeps what its parent set and it omits", () => {
+  it("keeps discovery and the markdownlint adapter's severity and onUnavailable", async () => {
+    const dir = await tempDir();
+    await writeFile(
+      path.join(dir, "base.yaml"),
+      [
+        "version: 1",
+        "discovery: tracked",
+        "adapters:",
+        "  markdownlint:",
+        "    severity: warn",
+        "    onUnavailable: skipped",
+      ].join("\n"),
+    );
+    await writeFile(
+      path.join(dir, ".xlinter.yaml"),
+      [
+        "version: 1",
+        "extends: [./base.yaml]",
+        "ignore: [.xlinter.yaml, base.yaml]",
+        "adapters:",
+        "  markdownlint:",
+        '    rules: { MD047: "off" }',
+      ].join("\n"),
+    );
+
+    const resolved = await loadConfig(path.join(dir, ".xlinter.yaml"), ENGINE_VERSION);
+    expect(resolved.discovery).toBe("tracked");
+    expect(resolved.adapters.markdownlint).toEqual({
+      severity: "warn",
+      rules: { MD047: "off" },
+      onUnavailable: "skipped",
+    });
+  });
+
+  it("keeps the parent's roots without adding the default root", async () => {
+    const dir = await tempDir();
+    await writeFile(
+      path.join(dir, "base.yaml"),
+      ["version: 1", "discovery: walk", "roots:", "  - path: sub"].join("\n"),
+    );
+    await writeFile(
+      path.join(dir, ".xlinter.yaml"),
+      ["version: 1", "extends: [./base.yaml]", "ignore: [.xlinter.yaml, base.yaml]"].join("\n"),
+    );
+
+    const resolved = await loadConfig(path.join(dir, ".xlinter.yaml"), ENGINE_VERSION);
+    expect(resolved.roots).toEqual([{ path: "sub", kind: "repo" }]);
+  });
+});
+
 describe("satisfies", () => {
   it("matches exact versions, with and without the '=' operator", () => {
     expect(satisfies("1.2.3", "1.2.3")).toBe(true);
