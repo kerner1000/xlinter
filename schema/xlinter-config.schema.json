@@ -22,12 +22,6 @@
       }
     },
     "roots": {
-      "default": [
-        {
-          "path": ".",
-          "kind": "repo"
-        }
-      ],
       "type": "array",
       "items": {
         "type": "object",
@@ -47,7 +41,6 @@
       }
     },
     "discovery": {
-      "default": "auto",
       "type": "string",
       "enum": [
         "auto",
@@ -171,7 +164,6 @@
               ]
             },
             "severity": {
-              "default": "error",
               "type": "string",
               "enum": [
                 "error",
@@ -203,7 +195,6 @@
               }
             },
             "onUnavailable": {
-              "default": "error",
               "type": "string",
               "enum": [
                 "error",

@@ -33,14 +33,18 @@ export interface ResolvedPlugin {
   definedIn: string;
 }
 
-/** A single config file after zod validation, before extends-merging. */
+/**
+ * A single config file after zod validation, before extends-merging. Keys a
+ * layer inherits stay absent when the file omits them; mergeConfigs applies
+ * their defaults after merging.
+ */
 export interface RawConfig {
   version: 1;
   engine?: string;
   namespace: string;
   extends: string[];
-  roots: { path: string; kind: string }[];
-  discovery: "auto" | "tracked" | "walk";
+  roots?: { path: string; kind: string }[];
+  discovery?: "auto" | "tracked" | "walk";
   ignore: string[];
   /** Keys are instance names as written (bare or full-ID). */
   rules: Record<string, RawRuleEntry | "off">;

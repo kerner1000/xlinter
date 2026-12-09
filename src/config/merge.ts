@@ -9,7 +9,10 @@ import { XlinterConfigError } from "./types.js";
 /**
  * Merge semantics (ESLint-classic, precisely pinned):
  * - Layers arrive parents-first (DFS left-to-right); each later layer overrides.
- * - Scalars (discovery, engine): replace.
+ * - Scalars (discovery, engine, markdownlint config/severity/onUnavailable): the
+ *   last layer that sets one wins; a layer that omits it keeps the inherited value.
+ * - Defaults apply once, after merging: discovery `auto`, adapter severity and
+ *   onUnavailable `error`, and the root `.` when no layer adds a root.
  * - ignore / roots: concatenate + dedupe.
  * - plugins: keep declarations in layer order for module loading.
  * - exemptions: concatenate in layer order for the lint audit.
@@ -35,13 +38,13 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
   let markdownlint: ResolvedMarkdownlintAdapterConfig | undefined;
 
   for (const layer of layers) {
-    discovery = layer.discovery;
+    if (layer.discovery !== undefined) discovery = layer.discovery;
     if (layer.engine !== undefined) engine = layer.engine;
     for (const p of layer.ignore) if (!ignore.includes(p)) ignore.push(p);
     for (const specifier of layer.plugins) {
       plugins.push({ specifier, definedIn: layer.file });
     }
-    for (const r of layer.roots) {
+    for (const r of layer.roots ?? []) {
       if (!roots.some((x) => x.path === r.path)) roots.push(r);
     }
     exemptions.push(...layer.exemptions);
@@ -132,6 +135,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
     }
     if (!entry.enabled) rules.delete(id);
   }
+  if (roots.length === 0) roots.push({ path: ".", kind: "repo" });
 
   return {
     namespace: last.namespace,
