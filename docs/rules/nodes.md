@@ -71,8 +71,9 @@ Evaluation notes:
   written at the anchor: with `copy: *defaults` written after `defaults: &defaults`, every node
   under `$.copy` follows every node under `$.defaults`.
 - A matched node with no position of its own in the source cannot be ordered and produces an
-  `other` finding. Such nodes are keys merged in by a YAML 1.1 `<<` key, or nodes under a key that
-  is a collection or a YAML 1.1 timestamp.
+  `other` finding. Such nodes are keys merged in by a YAML 1.1 `<<` key and everything under
+  them, nodes under a key that is a collection or a YAML 1.1 timestamp or binary value, and the
+  content of a decoded document whose carrier is one of these nodes.
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
 - A failing `required` or `absent` check short-circuits the remaining checks of that assertion;
   the value checks (`eq`, `regex`, `enum`, `contains`, `notContains`) each run against every value

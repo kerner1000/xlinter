@@ -1,5 +1,6 @@
-# A key merged in by << has no place of its own in the source, so its order
-# cannot be checked. That is reported rather than passed.
+# A key merged in by << has no place of its own in the source, and neither has
+# anything under it, so their order cannot be checked. That is reported rather
+# than passed.
 options:
   parse: yaml
   select: "$"
@@ -7,10 +8,15 @@ options:
     - { path: "$.service.zeta", required: true }
   order:
     - { before: "$.service.zeta", after: "$.service.alpha" }
+    - { before: "$.service.alpha", after: "$.service.limits.cpu" }
 expected:
   outcome: error
   findings:
     - file: data.yaml
       kind: other
       docPath: "$.service.zeta"
+      messageIncludes: "has no place of its own in the source"
+    - file: data.yaml
+      kind: other
+      docPath: "$.service.limits.cpu"
       messageIncludes: "has no place of its own in the source"

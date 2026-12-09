@@ -1,0 +1,8 @@
+%YAML 1.1
+---
+base: &base
+  config: |
+    zeta: 1
+    alpha: 2
+service:
+  <<: *base

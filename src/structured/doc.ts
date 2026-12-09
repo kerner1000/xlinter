@@ -23,9 +23,10 @@ export interface DocNode {
    * compares element-wise: the document's index, then the index of the mapping
    * pair or sequence item each step of `path` goes through in the source. A
    * decoded document's keys start with its carrier's key. Undefined when the
-   * node has no place of its own in the source: a key merged in by `<<` under
-   * YAML 1.1, or a step through a mapping key that `toJS` turns into an object
-   * (a collection, a YAML 1.1 timestamp).
+   * node has no place of its own in the source: some step of `path` goes
+   * through a key merged in by `<<` under YAML 1.1 or a mapping key that `toJS`
+   * turns into an object (a collection, a YAML 1.1 timestamp or binary value),
+   * or the node is in a decoded document whose carrier has no `order`.
    */
   readonly order: readonly number[] | undefined;
   get(key: string | number): DocNode | undefined;

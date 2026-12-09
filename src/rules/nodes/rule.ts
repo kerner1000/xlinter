@@ -99,9 +99,11 @@ export const nodesRule = defineRule<Options>({
               expected: "a node written at its own place in the file",
               found: "no source position for this node",
               remediation:
-                "Select nodes written in the file itself: order cannot be checked for keys " +
-                "merged in by a YAML 1.1 << key, or under a key that is a collection or a " +
-                "YAML 1.1 timestamp.",
+                "Select nodes written at their own place in the file. Order cannot be checked " +
+                "for keys merged in by a YAML 1.1 << key or anything under them, for nodes " +
+                "under a key that is a collection or a YAML 1.1 timestamp or binary value, or " +
+                "for decoded content whose carrier is one of these. Write such content out " +
+                "where it is used, or change the order constraint.",
             });
           }
         }
