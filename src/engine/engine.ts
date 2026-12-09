@@ -37,7 +37,10 @@ export interface LintOptions {
    * not exist rejects with XlinterConfigError; one that exists but matches no target is a normal run.
    */
   paths?: string[];
-  /** Run only these rule instance ids. */
+  /**
+   * Run only these rule instance ids. An id that names no enabled instance, including a disabled
+   * one, rejects with XlinterConfigError.
+   */
   rulesFilter?: string[];
   failOn?: "error" | "warn";
 }
@@ -70,6 +73,8 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   await assertPathsExist(opts.paths, cwd);
 
   const config = await resolveConfigForCwd(opts);
+  // Ahead of the plugins, so a mistyped id runs no plugin code.
+  assertRulesExist(opts.rulesFilter, config);
   const selected = [...config.rules.values()].filter(
     (entry) => !opts.rulesFilter || opts.rulesFilter.includes(entry.id),
   );
@@ -195,6 +200,22 @@ export async function assertPathsExist(
     }
   }
   if (missing.length > 0) throw new XlinterConfigError(missing);
+}
+
+/**
+ * An id in the rules filter must name an enabled instance, or a typo filters every instance out and
+ * reads as a clean run. A disabled instance is not in the resolved config, so it is rejected too.
+ */
+function assertRulesExist(ids: readonly string[] | undefined, config: ResolvedConfig): void {
+  const missing = [...new Set(ids)].filter((id) => !config.rules.has(id));
+  if (missing.length > 0) {
+    throw new XlinterConfigError(
+      missing.map((id) => ({
+        message: `no enabled rule instance "${id}" in the resolved config`,
+        file: config.file,
+      })),
+    );
+  }
 }
 
 function narrowTargets(

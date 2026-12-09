@@ -128,8 +128,8 @@ expand globs before invoking xlinter, which treats each argument as a literal pa
 treated as zero), then rule ID. Paths and rule IDs use UTF-16 code-unit order regardless of the
 process locale.
 
-`--rules` skips unknown and disabled instance IDs. An empty selection can exit `0` if adapters
-and exemption checks pass.
+`--rules` rejects an ID that names no enabled instance, including a disabled one, as a usage
+error (exit `2`). It reports every such ID together, before any plugin loads.
 
 | Command | Effect |
 | --- | --- |
