@@ -1,0 +1,8 @@
+include: ["docs/*.md"]
+options:
+  index: docs/README.md
+  scope:
+    include: ["docs/*.md"]
+expected:
+  outcome: pass
+  findings: []

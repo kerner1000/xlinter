@@ -1,6 +1,8 @@
 import path from "node:path";
 import { z } from "zod";
 import ignoreFactory from "ignore";
+import { lint as lintMarkdown } from "markdownlint/sync";
+import type { MicromarkToken } from "markdownlint";
 import { defineRule } from "../../rule/define.js";
 
 const options = z.strictObject({
@@ -14,7 +16,12 @@ const options = z.strictObject({
   direction: z.enum(["both", "files-to-index", "index-to-files"]).default("both"),
 });
 
-const LINK = /\[[^\]]*\]\(<?([^)>\s]+)>?\)/g;
+const URI_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+interface ExtractedLink {
+  destination: string;
+  line: number;
+}
 
 export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
   type: "index-completeness",
@@ -44,17 +51,17 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
     const text = await ctx.readText(indexTarget);
     const linked = new Set<string>();
     const linkLines = new Map<string, number>();
-    const lines = text.split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      for (const m of (lines[i] ?? "").matchAll(LINK)) {
-        const raw = (m[1] ?? "").split("#")[0] ?? "";
-        if (raw === "" || /^[a-z]+:/i.test(raw)) continue; // URLs, mailto, anchors
-        const resolved = path.posix.normalize(
-          indexDir === "." ? raw : `${indexDir}/${raw}`,
-        );
-        linked.add(resolved);
-        if (!linkLines.has(resolved)) linkLines.set(resolved, i + 1);
-      }
+    for (const { destination, line } of extractMarkdownLinks(index, text)) {
+      const raw = destination.split("#")[0] ?? "";
+      // Ignore pure #anchor, URI schemes (https:, mailto:, ...), and absolute/protocol-relative paths.
+      if (raw === "" || URI_SCHEME.test(raw) || raw.startsWith("/")) continue;
+      const resolved = path.posix.normalize(
+        indexDir === "." ? raw : `${indexDir}/${raw}`,
+      );
+      // Skip paths outside or at the root (".", "./", "..", "../...") that ignore() rejects.
+      if (!ignoreFactory.isPathValid(resolved)) continue;
+      linked.add(resolved);
+      if (!linkLines.has(resolved)) linkLines.set(resolved, line);
     }
 
     const inScope = ignoreFactory().add(scope.include);
@@ -96,3 +103,143 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
     }
   },
 });
+
+function extractMarkdownLinks(name: string, text: string): ExtractedLink[] {
+  const results: ExtractedLink[] = [];
+  lintMarkdown({
+    strings: { [name]: text },
+    config: { default: false, "xlinter-extract-links": true },
+    noInlineConfig: true,
+    customRules: [
+      {
+        names: ["xlinter-extract-links"],
+        description: "Extract Markdown links for index-completeness",
+        tags: ["links"],
+        parser: "micromark",
+        function: (params) => {
+          const lineOffset = params.frontMatterLines.length;
+          const definitions = new Map<string, string>();
+          const links: MicromarkToken[] = [];
+          collectTokens(params.parsers.micromark.tokens, definitions, links);
+          for (const link of links) {
+            const destination = resolveLinkDestination(link, definitions);
+            if (destination !== undefined) {
+              results.push({ destination, line: link.startLine + lineOffset });
+            }
+          }
+        },
+      },
+    ],
+  });
+  return results;
+}
+
+function collectTokens(
+  tokens: readonly MicromarkToken[],
+  definitions: Map<string, string>,
+  links: MicromarkToken[],
+): void {
+  for (const token of tokens) {
+    // Raw HTML blocks (and block comments) are not Markdown links; markdownlint reparses
+    // non-comment htmlFlow blocks into child tokens, so stop before descending.
+    if (token.type === "htmlFlow") continue;
+    if (token.type === "definition") {
+      const labelToken = findDescendant(token, ["definitionLabel", "definitionLabelString"]);
+      const destToken = findDescendant(token, [
+        "definitionDestination",
+        ["definitionDestinationLiteral", "definitionDestinationRaw"],
+        "definitionDestinationString",
+      ]);
+      if (labelToken) {
+        const key = normalizeLabel(readLabelText(labelToken));
+        if (!definitions.has(key)) {
+          definitions.set(key, destToken ? readDestinationString(destToken) : "");
+        }
+      }
+      continue;
+    }
+    if (token.type === "link") {
+      links.push(token);
+      continue;
+    }
+    if (token.children.length > 0) {
+      collectTokens(token.children, definitions, links);
+    }
+  }
+}
+
+function resolveLinkDestination(
+  link: MicromarkToken,
+  definitions: ReadonlyMap<string, string>,
+): string | undefined {
+  // Inspect only direct children so an inner image inside a linked-image label does not shadow
+  // the outer link's own destination or reference.
+  const resource = link.children.find((c) => c.type === "resource");
+  if (resource) {
+    const destToken = findDescendant(resource, [
+      "resourceDestination",
+      ["resourceDestinationLiteral", "resourceDestinationRaw"],
+      "resourceDestinationString",
+    ]);
+    return destToken ? readDestinationString(destToken) : "";
+  }
+  const reference = link.children.find((c) => c.type === "reference");
+  if (reference) {
+    const refString = reference.children.find((c) => c.type === "referenceString");
+    if (refString) {
+      return definitions.get(normalizeLabel(readLabelText(refString)));
+    }
+  }
+  const labelText = findDescendant(link, ["label", "labelText"]);
+  if (!labelText) return undefined;
+  return definitions.get(normalizeLabel(readLabelText(labelText)));
+}
+
+function findDescendant(
+  parent: MicromarkToken,
+  steps: readonly (string | readonly string[])[],
+): MicromarkToken | undefined {
+  let current: MicromarkToken | undefined = parent;
+  for (const step of steps) {
+    if (!current) return undefined;
+    current = current.children.find((child) =>
+      typeof step === "string" ? child.type === step : step.includes(child.type),
+    );
+  }
+  return current;
+}
+
+function readLabelText(token: MicromarkToken): string {
+  if (token.children.length === 0) {
+    return token.type === "blockQuotePrefix" ? "" : token.text;
+  }
+  let out = "";
+  for (const child of token.children) {
+    if (child.type === "blockQuotePrefix") continue;
+    out += readLabelText(child);
+  }
+  return out;
+}
+
+function readDestinationString(token: MicromarkToken): string {
+  if (token.children.length === 0) return token.text;
+  let out = "";
+  for (const child of token.children) {
+    if (child.type === "characterEscape") {
+      const value = child.children.find((c) => c.type === "characterEscapeValue");
+      out += value ? value.text : child.text;
+    } else {
+      out += child.text;
+    }
+  }
+  return out;
+}
+
+/** CommonMark label normalization (mirrors micromark-util-normalize-identifier). */
+function normalizeLabel(value: string): string {
+  return value
+    .replace(/[\t\n\r ]+/g, " ")
+    .replace(/^ | $/g, "")
+    .toLowerCase()
+    .toUpperCase();
+}
