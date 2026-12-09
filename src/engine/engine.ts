@@ -1,19 +1,23 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { discoverConfigFile, loadConfig } from "../config/extends.js";
 import {
   XlinterConfigError,
   type ConfigErrorDetail,
+  type RawExemption,
   type ResolvedConfig,
   type ResolvedRuleEntry,
 } from "../config/types.js";
 import { builtinRegistry, loadPlugins, resolveType } from "../rule/registry.js";
+import { parseErrorReport } from "../rule/parse-error.js";
 import {
   DocParseError,
   UnavailableError,
   type DocFormat,
   type Finding,
+  type Locator,
   type Note,
   type ReportInput,
   type RuleContext,
@@ -33,13 +37,15 @@ export interface LintOptions {
   /** Explicit config file (absolute or relative to cwd). Overrides discovery. */
   configFile?: string;
   /**
-   * Narrow targets to these paths (files or directory prefixes, relative to cwd). A path that does
-   * not exist rejects with XlinterConfigError; one that exists but matches no target is a normal run.
+   * Report only findings in these paths (files or directory prefixes, relative to cwd). Rules still
+   * read their whole configured scope, and only exemptions for files in these paths are audited. A
+   * path that does not exist rejects with XlinterConfigError; one that exists but matches no target
+   * is a normal run.
    */
   paths?: string[];
   /**
-   * Run only these rule instance ids. An id that names no enabled instance, including a disabled
-   * one, rejects with XlinterConfigError.
+   * Run only these rule instance ids, and audit only their exemptions. An id that names no enabled
+   * instance, including a disabled one, rejects with XlinterConfigError.
    */
   rulesFilter?: string[];
   failOn?: "error" | "warn";
@@ -83,38 +89,145 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   const services = realServices();
   const { roots, targets } = await resolveTargets(config);
 
-  const narrowed = narrowTargets(targets, opts.paths, cwd);
+  // Lint paths narrow the report, not what rules read: a rule that judges a set of files, such as
+  // an index or a cross-file relation, still needs the files outside the paths.
+  const inPaths = await lintPathMatcher(opts.paths, cwd, roots);
+
+  // A run restricted by paths or --rules audits only the exemptions it covers; a full run audits
+  // every entry.
+  const audited = (ex: RawExemption): boolean =>
+    (!opts.rulesFilter || opts.rulesFilter.includes(ex.rule)) &&
+    (!inPaths || roots.some((root) => inPaths(path.join(root.absPath, ex.file))));
+
   const invocations: InvocationResult[] = [];
 
   for (const instance of instances) {
+    const matches = scopeMatcher(instance.entry.include, instance.entry.exclude);
+    const hasAuditedExemption =
+      inPaths !== undefined &&
+      config.exemptions.some((ex) => ex.rule === instance.entry.id && audited(ex));
     for (const root of roots) {
-      const inv = await runInstance(
-        instance.rule,
-        instance.canonical,
-        instance.entry,
-        instance.options,
-        root,
-        narrowed.filter((t) => t.root === root),
-        services,
-      );
+      const matched = targets.filter((t) => t.root === root && matches(t.relPath));
+      const targetsInPaths = inPaths ? matched.filter((t) => inPaths(t.absPath)) : matched;
+      let inv: InvocationResult;
+      if (inPaths && matched.length > 0 && targetsInPaths.length === 0 && !hasAuditedExemption) {
+        inv = {
+          ruleId: instance.entry.id,
+          ruleType: instance.canonical,
+          findings: [],
+          unreported: [],
+          notes: [],
+          targetsMatched: 0,
+          onEmpty: instance.entry.onEmpty,
+          remediation: instance.rule.meta.remediation,
+          naReason: NOT_IN_PATHS,
+        };
+      } else {
+        const ran = await runInstance(
+          instance.rule,
+          instance.canonical,
+          instance.entry,
+          instance.options,
+          root,
+          matched,
+          services,
+        );
+        inv = inPaths
+          ? narrowReport(ran.inv, root, targetsInPaths.length, inPaths, ran.abortedParse)
+          : ran.inv;
+      }
       if (instance.viaAlias) inv.notes.push(aliasNote(instance));
       invocations.push(inv);
     }
   }
 
   if (config.adapters.markdownlint) {
+    // markdownlint judges each file on its own, so it reads only the files in the paths.
     for (const root of roots) {
       invocations.push(
         await runMarkdownlint(
           config.adapters.markdownlint,
           root,
-          narrowed.filter((t) => t.root === root && t.relPath.endsWith(".md")),
+          targets.filter(
+            (t) =>
+              t.root === root && t.relPath.endsWith(".md") && (!inPaths || inPaths(t.absPath)),
+          ),
         ),
       );
     }
   }
 
-  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", config.notes);
+  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", config.notes, audited);
+}
+
+const NOT_IN_PATHS = "no targets in the lint paths";
+
+/**
+ * Restrict one invocation's report to the lint paths. Findings outside them stay in `unreported`,
+ * where they can still satisfy an exemption. A finding or note at the root (`.`) or without a
+ * locator concerns the instance rather than a file, so it is reported. An instance with targets
+ * but none in the paths is n/a; one with no targets at all still filters file-scoped findings
+ * while leaving the onEmpty guard and root-level findings intact. If an uncaught DocParseError on
+ * an out-of-path file aborted checking while in-path targets exist, report a root-level
+ * parse-error finding so unchecked targets never silently pass.
+ */
+function narrowReport(
+  inv: InvocationResult,
+  root: TargetRoot,
+  targetsInPathsCount: number,
+  inPaths: (absPath: string) => boolean,
+  abortedParse: Finding | undefined,
+): InvocationResult {
+  const reported = (locator: Locator | undefined): boolean =>
+    locator === undefined ||
+    locator.file === "." ||
+    inPaths(path.join(root.absPath, locator.file));
+
+  if (inv.targetsMatched === 0) {
+    return {
+      ...inv,
+      findings: inv.findings.filter((f) => reported(f.locator)),
+      unreported: inv.findings.filter((f) => !reported(f.locator)),
+      notes: inv.notes.filter((n) => reported(n.locator)),
+    };
+  }
+  if (targetsInPathsCount === 0) {
+    return {
+      ruleId: inv.ruleId,
+      ruleType: inv.ruleType,
+      findings: [],
+      unreported: inv.findings,
+      notes: [],
+      targetsMatched: 0,
+      onEmpty: inv.onEmpty,
+      remediation: inv.remediation,
+      naReason: NOT_IN_PATHS,
+    };
+  }
+  const findings = inv.findings.filter((f) => reported(f.locator));
+  const unreported = inv.findings.filter((f) => !reported(f.locator));
+  if (abortedParse !== undefined && !reported(abortedParse.locator)) {
+    const where =
+      abortedParse.locator.line !== undefined
+        ? `${abortedParse.locator.file}:${abortedParse.locator.line}`
+        : abortedParse.locator.file;
+    findings.push({
+      ruleId: inv.ruleId,
+      ruleType: inv.ruleType,
+      severity: "error",
+      kind: "parse-error",
+      message: `aborted before checking targets in the lint paths: ${where} (${abortedParse.message})`,
+      locator: { file: "." },
+      remediation: abortedParse.remediation,
+    });
+  }
+  return {
+    ...inv,
+    findings,
+    unreported,
+    notes: inv.notes.filter((n) => reported(n.locator)),
+    targetsMatched: targetsInPathsCount,
+  };
 }
 
 /** A configured rule instance whose type resolved and whose options passed the type's schema. */
@@ -218,16 +331,62 @@ function assertRulesExist(ids: readonly string[] | undefined, config: ResolvedCo
   }
 }
 
-function narrowTargets(
-  targets: Target[],
-  paths: string[] | undefined,
+/**
+ * Whether an absolute path is a lint path or lies inside one, or undefined when no paths restrict
+ * the run. Targets, finding locators, and exemption files all go through this one test.
+ * Canonicalizes symlinked directory prefixes so paths match `resolveTargets` (whose base dir
+ * comes from `loadLayer`'s `realpath`), while keeping file/symlink target basenames lexical.
+ */
+async function lintPathMatcher(
+  paths: readonly string[] | undefined,
   cwd: string,
-): Target[] {
-  if (!paths || paths.length === 0) return targets;
-  const absPaths = paths.map((p) => path.resolve(cwd, p));
-  return targets.filter((t) =>
-    absPaths.some((p) => t.absPath === p || t.absPath.startsWith(p + path.sep)),
+  roots: readonly TargetRoot[],
+): Promise<((absPath: string) => boolean) | undefined> {
+  if (!paths || paths.length === 0) return undefined;
+  const absPaths = await Promise.all(
+    paths.map((p) => canonicalizeLintPath(path.resolve(cwd, p), roots)),
   );
+  return (absPath) =>
+    absPaths.some((p) => absPath === p || absPath.startsWith(withTrailingSep(p)));
+}
+
+function withTrailingSep(p: string): string {
+  return p.endsWith(path.sep) ? p : p + path.sep;
+}
+
+async function canonicalizeLintPath(
+  resolved: string,
+  roots: readonly TargetRoot[],
+): Promise<string> {
+  try {
+    const lst = await lstat(resolved);
+    if (lst.isDirectory()) {
+      return await realpath(resolved);
+    }
+    const parent = path.dirname(resolved);
+    const lexical =
+      parent === resolved
+        ? resolved
+        : path.join(await realpath(parent), path.basename(resolved));
+    if (lst.isSymbolicLink()) {
+      try {
+        if ((await stat(resolved)).isDirectory()) {
+          // A symlink to a directory outside every root (e.g. a symlinked repo path) narrows that
+          // physical tree; one at or inside a root stays lexical so it matches the target or
+          // symlinked root as resolveTargets built it.
+          const insideRoot = roots.some(
+            (r) => lexical === r.absPath || lexical.startsWith(withTrailingSep(r.absPath)),
+          );
+          if (!insideRoot) return await realpath(resolved);
+        }
+      } catch {
+        // Dangling symlink or unreadable target: keep lexical basename under real parent.
+      }
+    }
+    return lexical;
+  } catch {
+    return resolved;
+  }
 }
 
 async function runInstance(
@@ -236,17 +395,16 @@ async function runInstance(
   entry: ResolvedRuleEntry,
   options: unknown,
   root: TargetRoot,
-  rootTargets: readonly Target[],
+  matched: readonly Target[],
   services: Services,
-): Promise<InvocationResult> {
-  const matches = scopeMatcher(entry.include, entry.exclude);
-  const matched = rootTargets.filter((t) => matches(t.relPath));
+): Promise<{ inv: InvocationResult; abortedParse?: Finding }> {
   const severity = entry.severity ?? rule.meta.defaultSeverity;
 
   const findings: Finding[] = [];
   const notes: Note[] = [];
   let skippedReason: string | undefined;
   let naReason: string | undefined;
+  let abortedParse: Finding | undefined;
 
   const ctx: RuleContext = {
     instanceId: entry.id,
@@ -294,15 +452,8 @@ async function runInstance(
     if (e instanceof DocParseError) {
       // Target content the rule asked for is malformed: always a deterministic
       // ERROR — the content is the thing under test, never an observability gap.
-      findings.push({
-        ruleId: entry.id,
-        ruleType: canonicalType,
-        severity: "error",
-        kind: "parse-error",
-        message: `cannot parse target: ${e.message}`,
-        locator: { file: e.file, ...(e.line !== undefined ? { line: e.line } : {}) },
-        remediation: "Fix the file's syntax; the rule cannot evaluate malformed content.",
-      });
+      ctx.report(parseErrorReport(e));
+      abortedParse = findings[findings.length - 1];
     } else if (e instanceof UnavailableError) {
       if (rule.meta.onUnobservable === "skipped") {
         skippedReason = `capability unavailable: ${e.capability}`;
@@ -342,15 +493,18 @@ async function runInstance(
   }
 
   return {
-    ruleId: entry.id,
-    ruleType: canonicalType,
-    findings,
-    notes,
-    targetsMatched: matched.length,
-    onEmpty: entry.onEmpty,
-    remediation: rule.meta.remediation,
-    ...(skippedReason !== undefined ? { skippedReason } : {}),
-    ...(naReason !== undefined ? { naReason } : {}),
+    inv: {
+      ruleId: entry.id,
+      ruleType: canonicalType,
+      findings,
+      notes,
+      targetsMatched: matched.length,
+      onEmpty: entry.onEmpty,
+      remediation: rule.meta.remediation,
+      ...(skippedReason !== undefined ? { skippedReason } : {}),
+      ...(naReason !== undefined ? { naReason } : {}),
+    },
+    ...(abortedParse !== undefined ? { abortedParse } : {}),
   };
 }
 
@@ -363,7 +517,9 @@ export async function runInstanceForTesting(
   targets: readonly Target[],
   services: Services,
 ): Promise<InvocationResult> {
-  return runInstance(rule, rule.type, entry, options, root, targets, services);
+  const matches = scopeMatcher(entry.include, entry.exclude);
+  const matched = targets.filter((t) => matches(t.relPath));
+  return (await runInstance(rule, rule.type, entry, options, root, matched, services)).inv;
 }
 
 export type { RunResult } from "./aggregate.js";

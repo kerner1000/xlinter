@@ -1,0 +1,17 @@
+# Two roots share the path AGENTS.md. Only root "one" lacks CLAUDE.md, and the exemption, which
+# names a file but no root, covers that absence.
+version: 1
+discovery: walk
+roots:
+  - { path: one }
+  - { path: two }
+rules:
+  pairing:
+    type: file-pairing
+    targets: { include: [AGENTS.md, CLAUDE.md] }
+    left: AGENTS.md
+    right: CLAUDE.md
+exemptions:
+  - rule: local/pairing
+    file: AGENTS.md
+    reason: root one intentionally has no CLAUDE.md

@@ -11,6 +11,7 @@ import {
   type ValueChecks,
 } from "../shared/asserts.js";
 import { applyDecode, decodeOption } from "../shared/decode.js";
+import { readDocOrReport } from "../shared/read-doc.js";
 import type { DocNode } from "../../structured/doc.js";
 
 const options = z
@@ -64,7 +65,8 @@ export const nodeTableRule = defineRule<Options>({
     for (const target of ctx.targets) {
       const report = (f: Parameters<typeof ctx.report>[0]): void => ctx.report(f);
       const file = target.relPath;
-      const outer = await ctx.readDoc(target, o.parse);
+      const outer = await readDocOrReport(ctx, target, o.parse);
+      if (!outer) continue;
       const doc = o.decode
         ? applyDecode(outer, o.decode, file, report, (m, l) => ctx.note(m, l))
         : outer;

@@ -27,13 +27,18 @@ npx xlinter .
 
 Requires Node >= 22.
 
-Paths narrow the run to those files or directories. A path that does not exist is a usage error
-(exit `2`), and a path that exists but matches no target is a normal run whose rule instances report
-`n/a`. xlinter does not expand globs. When passing a file list from git, leave deletions out:
+Paths narrow the report to findings in those files or directories. Rules still read their whole
+configured scope, so an index or a cross-file relation sees the files it needs. A rule instance
+with no target in the paths reports `n/a`, and a path that does not exist is a usage error (exit
+`2`). xlinter does not expand globs. When passing a file list from git, leave deletions out:
 
 ```bash
 npx xlinter $(git diff --name-only --diff-filter=d origin/main...)
 ```
+
+A narrowed run does not replace a full one. A finding a change causes in a file it did not touch,
+such as an index row removed for an existing page, is reported on that file, so only a run that
+includes it reports it.
 
 ## Configuration
 

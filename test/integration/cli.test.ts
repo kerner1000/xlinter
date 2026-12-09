@@ -915,8 +915,8 @@ describe("lint paths through the built CLI", () => {
     });
   }
 
-  // On this repository's config, index-completeness reports that its index file is not among the
-  // narrowed targets, so this run used to exit 1 with a finding unrelated to the typo.
+  // Before lint paths had to exist, this run exited 1 on this repository's config, with an
+  // index-completeness finding unrelated to the typo.
   for (const [label, cwd] of [
     ["a config whose rules can all be n/a", repo("clean")],
     ["this repository's own config", projectRoot],
@@ -928,6 +928,14 @@ describe("lint paths through the built CLI", () => {
       expect(stderr).toMatch(/^config error: lint path not found: valdiate-config \([^\n]+\)\n$/);
     });
   }
+
+  it("a path on this repository's own config reports nothing outside it", async () => {
+    // The README's `git diff` command passes changed files like this one.
+    const { code, stdout, stderr } = await runCli(["README.md"], projectRoot);
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(stdout).toContain("n/a: xlinter/rule-doc-index (no targets in the lint paths)");
+  });
 
   it("reports a missing path ahead of a broken config", async () => {
     const { code, stderr } = await runCli(["no-such-path"], repo("bad-config"));
@@ -1017,5 +1025,39 @@ describe("lint paths through the built CLI", () => {
     expect(code).toBe(0);
     const envelope = JSON.parse(stdout) as RunResult;
     expect(envelope.instances).toMatchObject([{ targetsMatched: 1 }]);
+  });
+
+  it("canonicalizes symlinked directory arguments on the CLI", async () => {
+    const base = await mkdtemp(path.join(tmpdir(), "xlinter-cli-symlink-"));
+    fixtureDirs.push(base);
+    const realDir = path.join(base, "real");
+    const linkDir = path.join(base, "link");
+    await mkdir(realDir);
+    await writeFile(path.join(realDir, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery: "walk",
+      ignore: [".xlinter.yaml"],
+      rules: {
+        names: {
+          type: "file-name",
+          onEmpty: "error",
+          targets: { include: ["*.md"] },
+          pattern: "^[a-z-]+\\.md$",
+        },
+      },
+    }));
+    await writeFile(path.join(realDir, "BAD.md"), "# bad\n");
+    await symlink(realDir, linkDir);
+
+    const { code, stdout, stderr } = await runCli(
+      [linkDir, "--config", path.join(linkDir, ".xlinter.yaml"), "--format", "json"],
+      base,
+    );
+    expect(stderr).toBe("");
+    expect(code).toBe(1);
+    const envelope = JSON.parse(stdout) as RunResult;
+    expect(envelope.findings).toEqual([
+      expect.objectContaining({ ruleId: "local/names", locator: { file: "BAD.md" } }),
+    ]);
   });
 });

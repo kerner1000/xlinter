@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
 import { regexString, selectorString } from "../../selector/schema.js";
 import type { Locator } from "../../rule/types.js";
+import { readDocOrReport } from "../shared/read-doc.js";
 
 const options = z
   .strictObject({
@@ -52,7 +53,8 @@ export const forbiddenTokensRule = defineRule<Options>({
     for (const target of ctx.targets) {
       const file = target.relPath;
       if (o.parse !== undefined && o.select !== undefined) {
-        const doc = await ctx.readDoc(target, o.parse);
+        const doc = await readDocOrReport(ctx, target, o.parse);
+        if (!doc) continue;
         for (const node of doc.select(o.select)) {
           const json = JSON.stringify(node.value) ?? "";
           const text = decodeJsonEscapes(json, maskAllowed(json, o.stripAllowed));

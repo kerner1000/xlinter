@@ -4,6 +4,7 @@ import { comparePaths } from "../../structured/doc.js";
 import { selectorString } from "../../selector/schema.js";
 import { assertion, runAssertion } from "../shared/asserts.js";
 import { applyDecode, decodeOption } from "../shared/decode.js";
+import { readDocOrReport } from "../shared/read-doc.js";
 
 const options = z.strictObject({
   parse: z.enum(["yaml", "yaml-multi", "json", "frontmatter"]),
@@ -36,7 +37,8 @@ export const nodesRule = defineRule<Options>({
   },
   async check(ctx) {
     for (const target of ctx.targets) {
-      const outer = await ctx.readDoc(target, ctx.options.parse);
+      const outer = await readDocOrReport(ctx, target, ctx.options.parse);
+      if (!outer) continue;
       const doc = ctx.options.decode
         ? applyDecode(
             outer,

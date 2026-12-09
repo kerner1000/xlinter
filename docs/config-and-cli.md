@@ -112,8 +112,9 @@ exemptions:
 Exemptions suppress only `absence` findings reported by a rule. A matching absence becomes a note.
 A later entry for the same rule and file is a lint error, even if its reason or issue differs.
 The first entry in config layer order supplies the reason and issue for the suppression note.
-An exemption that suppresses nothing is an error, including when a restricted lint run leaves the
-rule or file out of scope. Run the full configured scope when auditing exemptions.
+An exemption that suppresses nothing is an error. A lint run restricted by paths or `--rules`
+audits only the exemptions whose rule it runs and whose file is in its paths. Run the full
+configured scope when auditing exemptions.
 
 ## CLI
 
@@ -121,12 +122,20 @@ Use `xlinter [paths...]` to lint. Paths are existing files or directories relati
 directory, or absolute paths. With no paths, lint uses the full configured scope. The shell can
 expand globs before invoking xlinter, which treats each argument as a literal path.
 
+Paths narrow the report, not what rules read. Each rule instance with a target in the paths (or
+whose scope matches no targets at all) reads its whole configured scope, and the run reports its
+findings located in the paths, plus findings at the root (`.`), which concern the instance
+itself. An instance whose targets all lie outside the paths is `n/a` with reason `no targets in
+the lint paths`, and its `targetsMatched` counts only targets in the paths. The markdownlint
+adapter reads only the Markdown files in the paths. A finding located outside the paths is left
+to a run that includes its file, even when a change in the paths caused it.
+
 | Lint flag | Effect |
 | --- | --- |
 | `--config <file>` | Use an explicit config file instead of searching from the working directory. |
 | `--format human\|json` | Choose human-readable output (default) or a JSON envelope with `schemaVersion`, including for config and usage errors. |
 | `--fail-on error\|warn` | Fail on errors by default. Use `warn` to fail on both warnings and errors. |
-| `--rules <id,id>` | Run only the listed config instances, by comma-separated full IDs. Configured adapters still run, and exemptions are still audited. |
+| `--rules <id,id>` | Run only the listed config instances, by comma-separated full IDs. Configured adapters still run. Only exemptions for the listed instances are audited. |
 | `--list-targets` | Print all discovered root-relative paths, one per line, and exit without running rules. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
 | `--help`, `-h` | Print usage and exit. |
 
