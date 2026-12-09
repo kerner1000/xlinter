@@ -1060,4 +1060,46 @@ describe("lint paths through the built CLI", () => {
       expect.objectContaining({ ruleId: "local/names", locator: { file: "BAD.md" } }),
     ]);
   });
+
+  it("narrows to files and directories beneath a configured symlink root", async () => {
+    const fixture = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-cli-symlink-root-")));
+    fixtureDirs.push(fixture);
+    const cwd = path.join(fixture, "workspace");
+    await mkdir(path.join(cwd, "real", "sub"), { recursive: true });
+    await mkdir(path.join(cwd, "real", "sub-extra"));
+    await symlink("real", path.join(cwd, "linked"));
+    await symlink("workspace", path.join(fixture, "parent-alias"));
+    await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery: "walk",
+      roots: [{ path: "linked" }],
+      rules: {
+        names: { type: "file-name", targets: { include: ["*.md"] }, pattern: "^[a-z-]+\\.md$" },
+      },
+    }));
+    await writeFile(path.join(cwd, "real", "sub", "BAD.md"), "# bad\n");
+    await writeFile(path.join(cwd, "real", "sub", "good.md"), "# good\n");
+    await writeFile(path.join(cwd, "real", "sub-extra", "OTHER.md"), "# other\n");
+
+    const cases = [
+      { arg: "linked", code: 1, targetsMatched: 3, files: ["sub-extra/OTHER.md", "sub/BAD.md"] },
+      { arg: "linked/sub", code: 1, targetsMatched: 2, files: ["sub/BAD.md"] },
+      { arg: "linked/sub/BAD.md", code: 1, targetsMatched: 1, files: ["sub/BAD.md"] },
+      { arg: "../parent-alias/linked/sub", code: 1, targetsMatched: 2, files: ["sub/BAD.md"] },
+      { arg: "../parent-alias/linked/sub/BAD.md", code: 1, targetsMatched: 1, files: ["sub/BAD.md"] },
+      { arg: "linked/sub/good.md", code: 0, targetsMatched: 1, files: [] },
+    ];
+    const actual = await Promise.all(cases.map(async ({ arg }) => {
+      const { code, stdout, stderr } = await runCli([arg, "--format", "json"], cwd);
+      expect(stderr).toBe("");
+      const result = JSON.parse(stdout) as RunResult;
+      return {
+        arg,
+        code,
+        targetsMatched: result.instances[0]?.targetsMatched,
+        files: result.findings.map((finding) => finding.locator.file),
+      };
+    }));
+    expect(actual).toEqual(cases);
+  });
 });
