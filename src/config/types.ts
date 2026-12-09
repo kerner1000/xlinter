@@ -61,6 +61,8 @@ export interface ResolvedConfig {
   namespace: string;
   roots: { path: string; kind: string }[];
   discovery: "auto" | "tracked" | "walk";
+  /** File of the last layer that set `discovery`; absent when the `auto` default applies. */
+  discoveryDefinedIn?: string;
   ignore: string[];
   rules: Map<string, ResolvedRuleEntry>;
   notes: Note[];

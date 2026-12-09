@@ -48,7 +48,7 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
     if (mode === "tracked" && !isGit) {
       throw XlinterConfigError.single(
         `discovery "tracked" requires a git repository, but ${absPath} is not one`,
-        { file: config.file },
+        { file: config.discoveryDefinedIn ?? config.file },
       );
     }
     const relPaths = mode === "tracked" ? await gitLsFiles(absPath) : await walk(absPath);
