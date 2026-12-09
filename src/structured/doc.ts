@@ -10,15 +10,24 @@ import { parseStructured } from "./parse.js";
  * A node in a parsed structured document. Wraps the plain JS value plus enough
  * position data to produce a precise Locator. `select()` is node-relative
  * (re-roots `$` at this node) — the semantics the node-table rule type
- * depends on. `path` is the structural address within its document; comparing
- * two nodes' paths element-wise decides document order without relying on
- * parser positions.
+ * depends on. `path` is the structural address within its document; it names
+ * mapping keys, so it says nothing about where they are written. `order` does.
  */
 export interface DocNode {
   readonly value: unknown;
   readonly locator: Locator;
   /** Structural address within the document, e.g. ["groups", 0, "rules", 2]. */
   readonly path: readonly (string | number)[];
+  /**
+   * Where the node is written in its file, as a key that `compareDocOrder`
+   * compares element-wise: the document's index, then the index of the mapping
+   * pair or sequence item each step of `path` goes through in the source. A
+   * decoded document's keys start with its carrier's key. Undefined when the
+   * node has no place of its own in the source: a key merged in by `<<` under
+   * YAML 1.1, or a step through a mapping key that `toJS` turns into an object
+   * (a collection, a YAML 1.1 timestamp).
+   */
+  readonly order: readonly number[] | undefined;
   get(key: string | number): DocNode | undefined;
   select(path: string): DocNode[];
   /**
@@ -75,10 +84,31 @@ export type PositionOf = (path: readonly (string | number)[]) => {
   column?: number;
 } | undefined;
 
+/**
+ * Source-order lookup the parser provides per document: the index of the
+ * mapping pair or sequence item each step of `path` goes through, or undefined
+ * when some step has no pair or item of its own in the source.
+ */
+export type OrderOf = (path: readonly (string | number)[]) => readonly number[] | undefined;
+
+/** Where a decoded document sits in the file it was decoded out of. */
+export interface Embedding {
+  /** Outer docPath of the carrier scalar. */
+  embeddedIn: string;
+  /** The carrier's `DocNode.order`; undefined when the carrier has none. */
+  orderPrefix: readonly number[] | undefined;
+}
+
 /** Per-document context shared by every node built from it. */
 interface DocContext {
   file: string;
   positionOf: PositionOf;
+  orderOf: OrderOf;
+  /**
+   * Order key of whatever holds this document: empty for a file's own
+   * documents, the carrier's key for a decoded one, undefined when unknown.
+   */
+  orderPrefix: readonly number[] | undefined;
   sourceOf?: SourceOf | undefined;
   docIndex?: number | undefined;
   /**
@@ -93,18 +123,21 @@ export function makeDoc(
   docs: readonly {
     value: unknown;
     positionOf: PositionOf;
+    orderOf: OrderOf;
     sourceOf?: SourceOf;
     docIndex?: number;
   }[],
-  embeddedIn?: string,
+  embedding?: Embedding,
 ): StructuredDoc {
   const roots = docs.map((d) =>
     makeNode(d.value, [], {
       file,
       positionOf: d.positionOf,
+      orderOf: d.orderOf,
+      orderPrefix: embedding ? embedding.orderPrefix : [],
       sourceOf: d.sourceOf,
       docIndex: d.docIndex,
-      embeddedIn,
+      embeddedIn: embedding?.embeddedIn,
     }),
   );
   return {
@@ -126,10 +159,17 @@ function makeNode(
   if (pos?.column !== undefined) locator.column = pos.column;
   if (ctx.docIndex !== undefined) locator.docIndex = ctx.docIndex;
   if (ctx.embeddedIn !== undefined) locator.embeddedIn = ctx.embeddedIn;
+  // Computed on first read: only nodes an order constraint compares pay for
+  // the walk through the parser's tree.
+  let order: { key: readonly number[] | undefined } | undefined;
   const node: DocNode = {
     value,
     locator,
     path,
+    get order(): readonly number[] | undefined {
+      order ??= { key: orderKey(path, ctx) };
+      return order.key;
+    },
     get(key: string | number): DocNode | undefined {
       if (value === null || typeof value !== "object") return undefined;
       let child: unknown;
@@ -158,6 +198,7 @@ function makeNode(
         const inner = parseStructured(ctx.file, value, format, {
           ...(source ? { offset: source } : {}),
           embeddedIn: locator.docPath ?? "$",
+          orderPrefix: node.order,
           // A degraded decode must still land somewhere real: pin every inner
           // finding to the containing scalar rather than to line 1 of a file
           // whose line 1 is something else entirely.
@@ -254,25 +295,31 @@ function evaluate(root: DocNode, segments: readonly Segment[]): DocNode[] {
   return current;
 }
 
+function orderKey(
+  path: readonly (string | number)[],
+  ctx: DocContext,
+): readonly number[] | undefined {
+  if (ctx.orderPrefix === undefined) return undefined;
+  const steps = ctx.orderOf(path);
+  if (steps === undefined) return undefined;
+  return [...ctx.orderPrefix, ctx.docIndex ?? 0, ...steps];
+}
+
 /**
- * Document-order comparison via structural paths: negative when a precedes b.
- * Numeric indices compare numerically; string keys compare by insertion order
- * only through their numeric positions being equal — mixed segments compare
- * as strings, which is stable and deterministic.
+ * Document order of two nodes from the same file: negative when `a` is
+ * written first, zero for the same node, positive otherwise. A node precedes
+ * its own descendants. Undefined when either node has no `order`.
  */
-export function comparePaths(
-  a: readonly (string | number)[],
-  b: readonly (string | number)[],
-): number {
-  const len = Math.min(a.length, b.length);
+export function compareDocOrder(a: DocNode, b: DocNode): number | undefined {
+  const x = a.order;
+  const y = b.order;
+  if (x === undefined || y === undefined) return undefined;
+  const len = Math.min(x.length, y.length);
   for (let i = 0; i < len; i++) {
-    const x = a[i] as string | number;
-    const y = b[i] as string | number;
-    if (x === y) continue;
-    if (typeof x === "number" && typeof y === "number") return x - y;
-    return String(x) < String(y) ? -1 : 1;
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
   }
-  return a.length - b.length;
+  return x.length - y.length;
 }
 
 function renderDocPath(path: readonly (string | number)[]): string {

@@ -1,0 +1,11 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.steps", required: true }
+  order:
+    - { before: "$.steps[?@.name == 'build']", after: "$.steps[?@.name == 'pack']" }
+    - { before: "$.steps[0]", after: "$.steps[1].name" }
+expected:
+  outcome: pass
+  findings: []

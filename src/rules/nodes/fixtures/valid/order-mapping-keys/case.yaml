@@ -1,0 +1,18 @@
+# Mapping keys compare by where they are written, not by name. Integer-like
+# keys stay in place although JS objects list them first; an alias is ordered
+# as its anchored node; a node precedes its own descendants.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.zeta", required: true }
+  order:
+    - { before: "$.zeta", after: "$.alpha" }
+    - { before: "$.alpha", after: "$['200']" }
+    - { before: "$['200']", after: "$['10']" }
+    - { before: "$.nested.b", after: "$.nested.a" }
+    - { before: "$.nested", after: "$.nested.a" }
+    - { before: "$.copy.late", after: "$.copy.early" }
+expected:
+  outcome: pass
+  findings: []

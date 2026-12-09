@@ -1,0 +1,11 @@
+zeta: 1
+alpha: 2
+200: ok
+"10": ok
+nested:
+  b: 1
+  a: 2
+defaults: &defaults
+  late: 1
+  early: 2
+copy: *defaults

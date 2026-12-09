@@ -1,0 +1,10 @@
+{
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc"
+  },
+  "responses": {
+    "default": { "description": "error" },
+    "200": { "description": "ok" }
+  }
+}

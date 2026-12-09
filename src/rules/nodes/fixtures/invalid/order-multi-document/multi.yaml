@@ -1,0 +1,6 @@
+list:
+  - n: pad
+  - n: after
+---
+list:
+  - n: before

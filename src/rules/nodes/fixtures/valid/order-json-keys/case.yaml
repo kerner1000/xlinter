@@ -1,0 +1,13 @@
+# JSON object keys compare by where they are written, including integer-like
+# keys such as status codes.
+options:
+  parse: json
+  select: "$"
+  assert:
+    - { path: "$.scripts", required: true }
+  order:
+    - { before: "$.scripts.test", after: "$.scripts.build" }
+    - { before: "$.responses.default", after: "$.responses['200']" }
+expected:
+  outcome: pass
+  findings: []

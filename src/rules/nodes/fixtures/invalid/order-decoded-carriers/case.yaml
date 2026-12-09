@@ -1,0 +1,17 @@
+options:
+  parse: yaml
+  decode: { path: "$.items[*].config", as: yaml }
+  select: "$"
+  assert:
+    - { path: "$", required: true }
+  order:
+    - { before: "$.alpha", after: "$.zeta" }
+expected:
+  outcome: error
+  findings:
+    - file: values.yaml
+      kind: mismatch
+      line: 3
+      docPath: "$.zeta"
+      embeddedIn: "$.items[0].config"
+      messageIncludes: "$.alpha must precede $.zeta"

@@ -1,0 +1,39 @@
+# Each constraint asks for the reverse of the written order. Integer-like keys
+# and keys reached through an alias get no line from the parser's lookup.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.zeta", required: true }
+  order:
+    - { before: "$.alpha", after: "$.zeta" }
+    - { before: "$['10']", after: "$['200']" }
+    - { before: "$.nested.a", after: "$.nested.b" }
+    - { before: "$.nested.a", after: "$.nested" }
+    - { before: "$.copy.early", after: "$.copy.late" }
+expected:
+  outcome: error
+  findings:
+    - file: doc.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.zeta"
+      messageIncludes: "$.alpha must precede $.zeta"
+    - file: doc.yaml
+      kind: mismatch
+      docPath: "$['200']"
+      messageIncludes: "$['10'] must precede $['200']"
+    - file: doc.yaml
+      kind: mismatch
+      line: 6
+      docPath: "$.nested.b"
+      messageIncludes: "$.nested.a must precede $.nested.b"
+    - file: doc.yaml
+      kind: mismatch
+      line: 6
+      docPath: "$.nested"
+      messageIncludes: "$.nested.a must precede $.nested"
+    - file: doc.yaml
+      kind: mismatch
+      docPath: "$.copy.late"
+      messageIncludes: "$.copy.early must precede $.copy.late"
