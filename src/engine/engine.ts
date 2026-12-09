@@ -12,6 +12,7 @@ import {
 } from "../config/types.js";
 import { builtinRegistry, loadPlugins, resolveType } from "../rule/registry.js";
 import { parseErrorReport } from "../rule/parse-error.js";
+import { prerequisiteFor, reportPrerequisite } from "../rule/prerequisite.js";
 import {
   DocParseError,
   UnavailableError,
@@ -133,7 +134,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
           services,
         );
         inv = inPaths
-          ? narrowReport(ran.inv, root, targetsInPaths.length, inPaths, ran.abortedParse)
+          ? narrowReport(ran.inv, root, targetsInPaths, inPaths, ran.prerequisites)
           : ran.inv;
       }
       if (instance.viaAlias) inv.notes.push(aliasNote(instance));
@@ -167,16 +168,15 @@ const NOT_IN_PATHS = "no targets in the lint paths";
  * where they can still satisfy an exemption. A finding or note at the root (`.`) or without a
  * locator concerns the instance rather than a file, so it is reported. An instance with targets
  * but none in the paths is n/a; one with no targets at all still filters file-scoped findings
- * while leaving the onEmpty guard and root-level findings intact. If an uncaught DocParseError on
- * an out-of-path file aborted checking while in-path targets exist, report a root-level
- * parse-error finding so unchecked targets never silently pass.
+ * while leaving the onEmpty guard and root-level findings intact. An out-of-path prerequisite
+ * that stopped checking a selected target is reported at the root unless exempted.
  */
 function narrowReport(
   inv: InvocationResult,
   root: TargetRoot,
-  targetsInPathsCount: number,
+  targetsInPaths: readonly Target[],
   inPaths: (absPath: string) => boolean,
-  abortedParse: Finding | undefined,
+  prerequisites: ReadonlyMap<Finding, string | undefined>,
 ): InvocationResult {
   const reported = (locator: Locator | undefined): boolean =>
     locator === undefined ||
@@ -191,7 +191,7 @@ function narrowReport(
       notes: inv.notes.filter((n) => reported(n.locator)),
     };
   }
-  if (targetsInPathsCount === 0) {
+  if (targetsInPaths.length === 0) {
     return {
       ruleId: inv.ruleId,
       ruleType: inv.ruleType,
@@ -206,27 +206,22 @@ function narrowReport(
   }
   const findings = inv.findings.filter((f) => reported(f.locator));
   const unreported = inv.findings.filter((f) => !reported(f.locator));
-  if (abortedParse !== undefined && !reported(abortedParse.locator)) {
-    const where =
-      abortedParse.locator.line !== undefined
-        ? `${abortedParse.locator.file}:${abortedParse.locator.line}`
-        : abortedParse.locator.file;
-    findings.push({
-      ruleId: inv.ruleId,
-      ruleType: inv.ruleType,
-      severity: "error",
-      kind: "parse-error",
-      message: `aborted before checking targets in the lint paths: ${where} (${abortedParse.message})`,
-      locator: { file: "." },
-      remediation: abortedParse.remediation,
-    });
+  const blockedBy = new Set<Finding>();
+  for (const [finding, dependentFile] of prerequisites) {
+    if (
+      !reported(finding.locator) &&
+      (dependentFile === undefined || targetsInPaths.some((t) => t.relPath === dependentFile))
+    ) {
+      blockedBy.add(finding);
+    }
   }
   return {
     ...inv,
     findings,
     unreported,
+    blockedBy,
     notes: inv.notes.filter((n) => reported(n.locator)),
-    targetsMatched: targetsInPathsCount,
+    targetsMatched: targetsInPaths.length,
   };
 }
 
@@ -412,14 +407,14 @@ async function runInstance(
   root: TargetRoot,
   matched: readonly Target[],
   services: Services,
-): Promise<{ inv: InvocationResult; abortedParse?: Finding }> {
+): Promise<{ inv: InvocationResult; prerequisites: ReadonlyMap<Finding, string | undefined> }> {
   const severity = entry.severity ?? rule.meta.defaultSeverity;
 
   const findings: Finding[] = [];
   const notes: Note[] = [];
   let skippedReason: string | undefined;
   let naReason: string | undefined;
-  let abortedParse: Finding | undefined;
+  const prerequisites = new Map<Finding, string | undefined>();
 
   const ctx: RuleContext = {
     instanceId: entry.id,
@@ -432,7 +427,7 @@ async function runInstance(
       parseStructured(t.relPath, await services.fs.readText(t.absPath), format),
     stat: (t) => services.fs.stat(t.absPath),
     report: (input: ReportInput) => {
-      findings.push({
+      const finding: Finding = {
         ruleId: entry.id,
         ruleType: canonicalType,
         severity: input.severity ?? severity,
@@ -448,7 +443,14 @@ async function runInstance(
         ...(input.sourceRuleAliases !== undefined
           ? { sourceRuleAliases: input.sourceRuleAliases }
           : {}),
-      });
+      };
+      findings.push(finding);
+      if (prerequisiteFor in input) {
+        const dependentFile = input[prerequisiteFor];
+        if (dependentFile === undefined || typeof dependentFile === "string") {
+          prerequisites.set(finding, dependentFile);
+        }
+      }
     },
     note: (message, locator) => {
       notes.push({ message, ruleId: entry.id, ...(locator ? { locator } : {}) });
@@ -467,8 +469,7 @@ async function runInstance(
     if (e instanceof DocParseError) {
       // Target content the rule asked for is malformed: always a deterministic
       // ERROR — the content is the thing under test, never an observability gap.
-      ctx.report(parseErrorReport(e));
-      abortedParse = findings[findings.length - 1];
+      reportPrerequisite(ctx, undefined, parseErrorReport(e));
     } else if (e instanceof UnavailableError) {
       if (rule.meta.onUnobservable === "skipped") {
         skippedReason = `capability unavailable: ${e.capability}`;
@@ -519,7 +520,7 @@ async function runInstance(
       ...(skippedReason !== undefined ? { skippedReason } : {}),
       ...(naReason !== undefined ? { naReason } : {}),
     },
-    ...(abortedParse !== undefined ? { abortedParse } : {}),
+    prerequisites,
   };
 }
 

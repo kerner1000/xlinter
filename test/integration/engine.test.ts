@@ -514,6 +514,65 @@ describe("lintProject narrowed runs", () => {
     })]);
   });
 
+  it.each([
+    ["missing", undefined, "is not among this instance's targets", false],
+    ["empty", '{"different":"1"}', "right value matched nothing", false],
+    ["ambiguous", '{"version":["1","2"]}', "right value ambiguous", false],
+    ["valid", '{"version":"1"}', undefined, false],
+    ["exempted", '{"different":"1"}', undefined, true],
+  ] as const)("cross-file: narrowed run, %s declaration", async (_case, right, problem, exempt) => {
+    const config = JSON.stringify({
+      version: 1, discovery: "walk", ignore: [".xlinter.yaml"],
+      rules: {
+        ver: {
+          type: "cross-file",
+          left: { file: "app.yaml", parse: "yaml", value: "$.version" },
+          right: { file: "release.json", parse: "json", value: "$.version" },
+          relation: "eq",
+        },
+      },
+      ...(exempt ? { exemptions: [{ rule: "local/ver", file: "release.json", reason: "legacy" }] } : {}),
+    });
+    const dir = await configDir({
+      ".xlinter.yaml": [config],
+      "app.yaml": [problem ? "version: [" : 'version: "1"'],
+      "README.md": ["# Unrelated"],
+      ...(right === undefined ? {} : { "release.json": [right] }),
+    });
+
+    const full = await lintProject({ cwd: dir });
+    const leftOnly = await lintProject({ cwd: dir, paths: ["app.yaml"] });
+    const unrelated = await lintProject({ cwd: dir, paths: ["README.md"] });
+    expect(leftOnly.failed).toBe(problem !== undefined);
+    expect(unrelated.findings).toEqual([]);
+    expect(unrelated.instances[0]).toMatchObject({ outcome: "pass", targetsMatched: 1 });
+    if (problem) {
+      expect(leftOnly.findings).toEqual([expect.objectContaining({
+        locator: { file: "." }, message: expect.stringContaining(problem),
+      })]);
+      expect(leftOnly.findings[0]?.message).toContain("release.json");
+      expect(full.findings).toEqual([expect.objectContaining({
+        locator: expect.objectContaining({ file: "release.json" }),
+        message: expect.stringContaining(problem),
+      })]);
+    } else {
+      expect(leftOnly.findings).toEqual([]);
+      expect(full.failed).toBe(false);
+      if (exempt) expect(full.notes[0]?.locator?.file).toBe("release.json");
+    }
+    if (right === undefined) {
+      const rightOnlyDir = await configDir({
+        ".xlinter.yaml": [config],
+        "release.json": ['{"version":"1"}'],
+      });
+      const rightOnly = await lintProject({ cwd: rightOnlyDir, paths: ["release.json"] });
+      expect(rightOnly.failed).toBe(true);
+      expect(rightOnly.findings).toEqual([expect.objectContaining({
+        locator: { file: "." }, message: expect.stringContaining("app.yaml"),
+      })]);
+    }
+  });
+
   it("plugin: uncaught out-of-path DocParseError fails at root instead of false-passing", async () => {
     const dir = await configDir({
       "pack.mjs": [

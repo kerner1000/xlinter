@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
+import { reportPrerequisite } from "../../rule/prerequisite.js";
 import type { DocNode } from "../../structured/doc.js";
 import type { Locator } from "../../rule/types.js";
 import { selectorString } from "../../selector/schema.js";
@@ -80,11 +81,11 @@ export const crossFileRule = defineRule<Options>({
 
     const leftTarget = ctx.targets.find((t) => t.relPath === left.file);
     const rightTarget = ctx.targets.find((t) => t.relPath === right.file);
-    const missing = new Set<string>();
-    if (!leftTarget) missing.add(left.file);
-    if (!rightTarget) missing.add(right.file);
-    for (const file of missing) {
-      ctx.report({
+    const missing = new Map<string, string>();
+    if (!leftTarget) missing.set(left.file, right.file);
+    if (!rightTarget) missing.set(right.file, left.file);
+    for (const [file, dependentFile] of missing) {
+      reportPrerequisite(ctx, dependentFile, {
         kind: "absence",
         message: `declared file ${JSON.stringify(file)} is not among this instance's targets`,
         locator: { file },
@@ -105,7 +106,7 @@ export const crossFileRule = defineRule<Options>({
     const rightAnchor: Locator = rightSelected[0]?.locator ?? { file: right.file };
 
     if (rightScalars.length === 0) {
-      ctx.report({
+      reportPrerequisite(ctx, left.file, {
         kind: "absence",
         message: `right value matched nothing (${right.select} then ${right.value} in ${right.file})`,
         locator: { ...rightAnchor, file: right.file },
@@ -120,7 +121,7 @@ export const crossFileRule = defineRule<Options>({
     const firstRight = rightScalars[0];
     if (firstRight === undefined) return; // unreachable: length checked above
     if (relation !== "memberOf" && rightScalars.length > 1) {
-      ctx.report({
+      reportPrerequisite(ctx, left.file, {
         kind: "other",
         message:
           `right value ambiguous (${rightScalars.length}): ` +
