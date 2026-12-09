@@ -9,7 +9,13 @@ const CONTROL_KEYS = new Set(["type", "severity", "targets", "onEmpty"]);
 
 const ruleEntry = z
   .looseObject({
-    type: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "rule type must be kebab-case").optional(),
+    type: z
+      .string()
+      .regex(
+        /^(?:\S(?:.*\S)?:)?[a-z0-9][a-z0-9-]*$/,
+        "rule type must be kebab-case or <specifier>:<kebab-case>",
+      )
+      .optional(),
     severity: severity.optional(),
     targets: z
       .strictObject({

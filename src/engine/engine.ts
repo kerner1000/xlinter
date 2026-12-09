@@ -10,7 +10,12 @@ import {
   type ResolvedConfig,
   type ResolvedRuleEntry,
 } from "../config/types.js";
-import { builtinRegistry, loadPlugins, resolveType } from "../rule/registry.js";
+import {
+  builtinRegistry,
+  loadPlugins,
+  qualifiedTypesNamed,
+  resolveType,
+} from "../rule/registry.js";
 import { parseErrorReport } from "../rule/parse-error.js";
 import { prerequisiteFor, reportPrerequisite } from "../rule/prerequisite.js";
 import {
@@ -258,10 +263,16 @@ export async function resolveInstances(
   for (const entry of entries) {
     const resolved = resolveType(registry, entry.type);
     if (!resolved) {
+      const candidates = qualifiedTypesNamed(registry, entry.type).map((c) => `"${c}"`);
+      const hint =
+        config.plugins.length === 0
+          ? " (no plugins configured)"
+          : candidates.length > 0
+            ? "; plugin rule types are qualified by their plugin specifier:" +
+              ` did you mean ${candidates.join(" or ")}?`
+            : "";
       errors.push({
-        message:
-          `unknown rule type "${entry.type}" for instance "${entry.id}"` +
-          (config.plugins.length === 0 ? " (no plugins configured)" : ""),
+        message: `unknown rule type "${entry.type}" for instance "${entry.id}"${hint}`,
         file: entry.definedIn,
       });
       continue;

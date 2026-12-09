@@ -142,6 +142,7 @@ describe("lintProject end-to-end", () => {
       kind: "other",
       severity: "error",
     });
+    expect(result.notes).toEqual([]);
     expect(result.failed).toBe(true);
 
     const rollup = result.instances.find((i) => i.ruleId === "local/always");

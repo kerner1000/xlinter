@@ -162,8 +162,8 @@ error (exit `2`). It reports every such ID together, before any plugin loads.
 | Command | Effect |
 | --- | --- |
 | `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Then load its plugins and check every enabled instance's rule type and options, reporting the config errors lint would. An explicit positional file takes precedence over `--config`. |
-| `xlinter rules` | List built-in rule types. Add `--check-docs` to verify their packaged doc pages. |
-| `xlinter explain <id>` | Show built-in rule docs, resolved instance settings, or a markdownlint rule reference. For an instance ID, use `--config` to select its config. |
+| `xlinter rules` | List built-in rule types and any rule types from configured plugins (uses `--config` or the nearest `.xlinter.yaml`). Add `--check-docs` to verify built-in packaged doc pages. |
+| `xlinter explain <id>` | Show built-in or plugin rule docs, resolved instance settings, or a markdownlint rule reference. Use `--config` to select a config for plugin types or instance IDs. |
 
 | Exit code | Meaning |
 | --- | --- |
@@ -218,7 +218,6 @@ export const rules = [
       defaultSeverity: "warn",
       remediation: "Add the configured marker at the start of the file.",
       optionsSchema: z.strictObject({ prefix: z.string().min(1) }),
-      aliases: ["marker-prefix"],
     },
     async check(ctx) {
       for (const target of ctx.targets) {
@@ -234,10 +233,14 @@ export const rules = [
 ];
 ```
 
-The registry qualifies the type as `./pack.mjs:marker-prefix`. YAML currently accepts only
-kebab-case type names, so use the alias below. Lint reports the alias as deprecated and uses
-the qualified type in findings. Choose an alias that does not collide with other loaded rules.
-See [the plugin type issue](https://github.com/kerner1000/xlinter/issues/38).
+The registry qualifies each plugin rule type with its plugin specifier as `<specifier>:<type>`,
+so this rule registers as `./pack.mjs:marker-prefix`. Reference that qualified type in `rules:`;
+findings carry the same `ruleType`. Quote scoped package specifiers such as
+`"@acme/rules:marker-prefix"` in YAML.
+
+`meta.aliases` lists former names of a rule type. A config that uses an alias still runs, with a
+note that names the qualified type to use instead. Aliases are not qualified: rule types and
+aliases share one namespace, and loading two that claim the same name is a config error.
 
 ```yaml
 version: 1
@@ -246,7 +249,7 @@ plugins: [./pack.mjs]
 ignore: ["node_modules/", "fixtures/"]
 rules:
   marker:
-    type: marker-prefix
+    type: ./pack.mjs:marker-prefix
     targets: { include: [note.txt] }
     prefix: "READY: "
 ```
