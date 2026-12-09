@@ -227,10 +227,11 @@ function positionLookup(doc: Document, lineCounter: LineCounter): PositionOf {
  * come from the parser's own pairs. A pair is matched by the key `toJS` gives
  * it, which for a scalar key is "" for null and `String(value)` otherwise
  * (`stringifyKey` in yaml's addPairToJSMap). An alias resolves to its anchored
- * node, so content reached through it is ordered as written there. Keys merged
- * in by `<<` under YAML 1.1 have no pair of their own, and keys `toJS` turns
- * into objects (collections, YAML 1.1 timestamps) stringify through the
- * library's internals: both give undefined.
+ * node only for the steps below it, so content reached through an alias is
+ * ordered where the alias is written and keeps the order written at the
+ * anchor. Keys merged in by `<<` under YAML 1.1 have no pair of their own, and
+ * keys `toJS` turns into objects (collections, YAML 1.1 timestamps) stringify
+ * through the library's internals: both give undefined.
  */
 function orderLookup(doc: Document): OrderOf {
   return (path) => {

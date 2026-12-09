@@ -1,6 +1,8 @@
 # Mapping keys compare by where they are written, not by name. Integer-like
-# keys stay in place although JS objects list them first; an alias is ordered
-# as its anchored node; a node precedes its own descendants.
+# keys stay in place although JS objects list them first; a node precedes its
+# own descendants. Content reached through an alias is ordered where the alias
+# is written and keeps the order written at the anchor, so $.copy.late follows
+# $.defaults.early although late is written above early.
 options:
   parse: yaml
   select: "$"
@@ -13,6 +15,7 @@ options:
     - { before: "$.nested.b", after: "$.nested.a" }
     - { before: "$.nested", after: "$.nested.a" }
     - { before: "$.copy.late", after: "$.copy.early" }
+    - { before: "$.defaults.early", after: "$.copy.late" }
 expected:
   outcome: pass
   findings: []
