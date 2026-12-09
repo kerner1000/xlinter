@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunResult } from "../../src/index.js";
+import { builtinRules } from "../../src/rule/registry.js";
 
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const cliPath = path.join(projectRoot, "dist", "cli", "main.js");
@@ -158,8 +159,8 @@ describe("relative paths from an extended xlinter config", () => {
 
   it("loads distinct relative plugins with the same specifier and preserves their type IDs", async () => {
     const { preset, consumer } = await createLocalPreset(
-      "namespace: preset\nplugins: [./pack.mjs]\nrules:\n  probe:\n    type: preset-check\n",
-      "plugins: [./pack.mjs]\nrules:\n  probe:\n    type: always-fails\n",
+      "namespace: preset\nplugins: [./pack.mjs]\nrules:\n  probe:\n    type: ./pack.mjs:preset-check\n",
+      "plugins: [./pack.mjs]\nrules:\n  probe:\n    type: ./pack.mjs:always-fails\n",
     );
     const pack = await readFile(packFixture, "utf8");
     await Promise.all([
@@ -176,7 +177,7 @@ describe("relative paths from an extended xlinter config", () => {
 
   it("registers the same relative plugin once when two configs in one directory declare it", async () => {
     const { preset, consumer } = await createLocalPreset(
-      "extends: [./parent.yaml]\nplugins: [./pack.mjs]\nrules:\n  probe:\n    type: always-fails\n",
+      "extends: [./parent.yaml]\nplugins: [./pack.mjs]\nrules:\n  probe:\n    type: ./pack.mjs:always-fails\n",
     );
     await Promise.all([
       writeFile(path.join(preset, "parent.yaml"), "version: 1\nplugins: [./pack.mjs]\n"),
@@ -591,14 +592,19 @@ describe("built CLI (dist/cli/main.js)", () => {
       expect(lint.stdout).toContain("3 pass");
     });
 
-    it("loads plugins and notes a deprecated type alias", async () => {
-      const { code, stdout, stderr } = await runCli(["validate-config"], repo("plugin-rule"));
-      expect(code).toBe(0);
-      expect(stderr).toBe("");
-      expect(stdout).toContain("(1 rule instance(s))");
-      expect(stdout).toContain(
-        'NOTE: rule type "always-fails" is a deprecated alias of "./rules/pack.js:always-fails"',
-      );
+    it("loads plugins without deprecation notes for qualified types and notes deprecated aliases", async () => {
+      const clean = await runCli(["validate-config"], repo("plugin-rule"));
+      expect(clean).toMatchObject({ code: 0, stderr: "" });
+      expect(clean.stdout).toContain("(1 rule instance(s))");
+      expect(clean.stdout).not.toContain("NOTE:");
+
+      const dir = await mkdtemp(path.join(tmpdir(), "xlinter-validate-alias-"));
+      fixtureDirs.push(dir);
+      await writeFile(path.join(dir, "pack.mjs"), pluginPackSource("current-name", { aliases: ["old-name"] }));
+      await writeFile(path.join(dir, ".xlinter.yaml"), "version: 1\ndiscovery: walk\nplugins: [./pack.mjs]\nrules:\n  a:\n    type: old-name\n");
+      const aliased = await runCli(["validate-config"], dir);
+      expect(aliased).toMatchObject({ code: 0, stderr: "" });
+      expect(aliased.stdout).toContain('NOTE: rule type "old-name" is a deprecated alias of "./pack.mjs:current-name"');
     });
 
     it("reports an unsupported engine range as a syntax error rather than a version mismatch", async () => {
@@ -772,6 +778,143 @@ describe("built CLI (dist/cli/main.js)", () => {
       expect(stdout.trim().length).toBeGreaterThan(0);
     },
   );
+});
+
+function pluginPackSource(
+  name: string,
+  opts: { aliases?: string[]; message?: string; docFile?: string } = {},
+): string {
+  const docs = opts.docFile
+    ? `fileURLToPath(new URL(${JSON.stringify(opts.docFile)}, import.meta.url))`
+    : '"/dev/null"';
+  const report = opts.message
+    ? `ctx.report({ kind: "other", message: ${JSON.stringify(opts.message)}, locator: { file: "." } });`
+    : "";
+  return `import { fileURLToPath } from "node:url";
+export const rules = [{ type: ${JSON.stringify(name)}, meta: { summary: "Plugin rule ${name}", docsFile: ${docs}, defaultSeverity: "warn", remediation: "Example remediation.", onUnobservable: "error", ${opts.aliases ? `aliases: ${JSON.stringify(opts.aliases)},` : ""} optionsSchema: { safeParse: (v) => ({ success: true, data: v }) } }, check(ctx) { ${report} } }];\n`;
+}
+
+describe("plugin rule types through the built CLI", () => {
+  async function createPluginDir(files: Record<string, string>): Promise<string> {
+    const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-plugin-cli-")));
+    fixtureDirs.push(dir);
+    await Promise.all(Object.entries(files).map(([n, c]) => writeFile(path.join(dir, n), c)));
+    return dir;
+  }
+
+  it("runs a plugin rule by qualified type without deprecation notes and exposes it via rules and explain", async () => {
+    const dir = await createPluginDir({
+      "my-rule.md": "# my-rule\n\nPlugin documentation body.\n",
+      "pack.js": pluginPackSource("my-rule", { docFile: "./my-rule.md" }),
+      "x.md": "x\n",
+      ".xlinter.yaml": "version: 1\ndiscovery: walk\nignore: [.xlinter.yaml, pack.js, my-rule.md]\nplugins: [./pack.js]\nrules:\n  probe:\n    type: ./pack.js:my-rule\n",
+    });
+
+    const lint = await runCli(["--format", "json"], dir);
+    expect(lint).toMatchObject({ code: 0, stderr: "" });
+    const result = JSON.parse(lint.stdout) as RunResult;
+    expect(result.notes).toEqual([]);
+    expect(result.instances).toMatchObject([{ ruleId: "local/probe", ruleType: "./pack.js:my-rule", outcome: "pass" }]);
+
+    const rulesJson = await runCli(["rules", "--format", "json"], dir);
+    expect(rulesJson).toMatchObject({ code: 0, stderr: "" });
+    expect((JSON.parse(rulesJson.stdout) as { ruleTypes: { type: string; summary: string }[] }).ruleTypes)
+      .toContainEqual(expect.objectContaining({ type: "./pack.js:my-rule", summary: "Plugin rule my-rule" }));
+
+    const rulesHuman = await runCli(["rules", "--check-docs"], dir);
+    expect(rulesHuman).toMatchObject({ code: 0, stderr: "" });
+    expect(rulesHuman.stdout).toContain("./pack.js:my-rule");
+
+    expect(await runCli(["explain", "./pack.js:my-rule"], dir))
+      .toEqual({ code: 0, stderr: "", stdout: "# my-rule\n\nPlugin documentation body.\n" });
+
+    const explainedInstance = await runCli(["explain", "local/probe"], dir);
+    expect(explainedInstance).toMatchObject({ code: 0, stderr: "" });
+    expect(explainedInstance.stdout).toContain("type: ./pack.js:my-rule");
+    expect(explainedInstance.stdout).toContain("severity: warn");
+    expect(explainedInstance.stdout).toContain("Plugin documentation body.");
+
+    const missingType = await runCli(["explain", "./pack.js:no-such"], dir);
+    expect(missingType.code).toBe(2);
+    expect(missingType.stderr).toContain('unknown rule "./pack.js:no-such"');
+
+    // Explicit --config works from a directory with no .xlinter.yaml.
+    const emptyDir = await createPluginDir({});
+    const cfg = path.join(dir, ".xlinter.yaml");
+    expect((await runCli(["rules", "--config", cfg], emptyDir)).stdout).toContain("./pack.js:my-rule");
+    expect(await runCli(["explain", "--config", cfg, "./pack.js:my-rule"], emptyDir))
+      .toEqual({ code: 0, stderr: "", stdout: "# my-rule\n\nPlugin documentation body.\n" });
+  });
+
+  it("allows two plugins with the same rule name by qualified type and rejects colliding aliases", async () => {
+    const dir = await createPluginDir({
+      "pack-a.js": pluginPackSource("my-rule", { message: "from a" }),
+      "pack-b.js": pluginPackSource("my-rule", { message: "from b" }),
+      "dup-a.js": pluginPackSource("my-rule", { aliases: ["shared"] }),
+      "dup-b.js": pluginPackSource("my-rule", { aliases: ["shared"] }),
+      "x.md": "x\n",
+      ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./pack-a.js, ./pack-b.js]\nrules:\n  a: { type: ./pack-a.js:my-rule }\n  b: { type: ./pack-b.js:my-rule }\n",
+      "dup.yaml": "version: 1\ndiscovery: walk\nplugins: [./dup-a.js, ./dup-b.js]\n",
+    });
+
+    const ok = await runCli(["--format", "json"], dir);
+    expect(ok).toMatchObject({ code: 0, stderr: "" });
+    expect((JSON.parse(ok.stdout) as RunResult).findings).toMatchObject([
+      { ruleId: "local/a", ruleType: "./pack-a.js:my-rule", message: "from a" },
+      { ruleId: "local/b", ruleType: "./pack-b.js:my-rule", message: "from b" },
+    ]);
+
+    const dup = await runCli(["--config", "dup.yaml"], dir);
+    expect(dup.code).toBe(2);
+    expect(dup.stderr).toContain('duplicate rule alias "shared" for "./dup-b.js:my-rule"');
+  });
+
+  it("points an unqualified plugin rule name at its qualified types", async () => {
+    const dir = await createPluginDir({
+      "pack-a.js": pluginPackSource("my-rule"),
+      "pack-b.js": pluginPackSource("my-rule"),
+      "x.md": "x\n",
+      ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./pack-a.js, ./pack-b.js]\nrules:\n  probe:\n    type: my-rule\n",
+    });
+    const candidates = '"./pack-a.js:my-rule" or "./pack-b.js:my-rule"';
+
+    for (const args of [[], ["validate-config"]]) {
+      const run = await runCli(args, dir);
+      expect(run.code, args.join(" ")).toBe(2);
+      expect(run.stderr, args.join(" ")).toContain(
+        `unknown rule type "my-rule" for instance "local/probe"; plugin rule types are qualified by their plugin specifier: did you mean ${candidates}?`,
+      );
+    }
+
+    const explained = await runCli(["explain", "my-rule"], dir);
+    expect(explained.code).toBe(2);
+    expect(explained.stderr).toContain(`unknown rule "my-rule" — did you mean ${candidates}?`);
+  });
+
+  it("reports an unreadable plugin doc page as a config error", async () => {
+    const dir = await createPluginDir({
+      "pack.js": pluginPackSource("my-rule", { docFile: "./missing.md" }),
+      ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./pack.js]\n",
+    });
+    const explained = await runCli(["explain", "./pack.js:my-rule"], dir);
+    expect(explained.code).toBe(2);
+    expect(explained.stderr).toContain(
+      `cannot read docs for rule "./pack.js:my-rule" (${path.join(dir, "missing.md")})`,
+    );
+  });
+
+  it("lists built-ins with no config present and exits 2 when a configured plugin fails to load", async () => {
+    const emptyDir = await createPluginDir({});
+    const builtins = await runCli(["rules", "--format", "json"], emptyDir);
+    expect(builtins).toMatchObject({ code: 0, stderr: "" });
+    expect((JSON.parse(builtins.stdout) as { ruleTypes: unknown[] }).ruleTypes)
+      .toHaveLength(builtinRules.length);
+
+    const brokenDir = await createPluginDir({ ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./missing.js]\n" });
+    const failed = await runCli(["rules"], brokenDir);
+    expect(failed.code).toBe(2);
+    expect(failed.stderr).toContain('cannot load plugin "./missing.js"');
+  });
 });
 
 describe("invalid command-line arguments through the built CLI", () => {

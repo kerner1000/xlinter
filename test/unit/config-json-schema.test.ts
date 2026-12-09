@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { builtinRules } from "../../src/rule/registry.js";
+import { validateRawConfig } from "../../src/config/schema.js";
 
 const schema = JSON.parse(
   readFileSync(new URL("../../schema/xlinter-config.schema.json", import.meta.url), "utf8"),
@@ -76,6 +77,33 @@ describe("published config schema", () => {
     }
     for (const invalid of ["", "   ", ">= 0.1.0", "~0.4.0", "0.4.x", "*", ">=0.1.0 || >=1"]) {
       expect(pattern.test(invalid), invalid).toBe(false);
+    }
+  });
+
+  it("accepts kebab-case and qualified plugin rule types and rejects malformed ones", () => {
+    const rules = schema.properties?.["rules"] as z.core.JSONSchema.BaseSchema | undefined;
+    const ruleEntry = (rules?.additionalProperties as z.core.JSONSchema.BaseSchema | undefined)
+      ?.anyOf?.find((e) => e.type === "object");
+    const pattern = new RegExp((ruleEntry?.properties?.["type"] as { pattern: string }).pattern);
+
+    for (const valid of [
+      "file-name",
+      "./pack.js:my-rule",
+      "../shared/pack.mjs:my-rule",
+      "./my dir/pack.js:my-rule",
+      "@acme/rules:my-rule",
+      "acme-rules:my-rule",
+    ]) {
+      expect(pattern.test(valid), valid).toBe(true);
+      expect(
+        validateRawConfig({ version: 1, rules: { probe: { type: valid } } }, "c.yaml").rules["probe"],
+      ).toMatchObject({ type: valid });
+    }
+    for (const invalid of [":my-rule", "./pack.js:", " ./pack.js:my-rule", "./pack.js :my-rule", "./pack.js:MyRule", "MyRule", "my_rule", "./pack.js"]) {
+      expect(pattern.test(invalid), invalid).toBe(false);
+      expect(() =>
+        validateRawConfig({ version: 1, rules: { probe: { type: invalid } } }, "c.yaml"),
+      ).toThrow(/rule type must be kebab-case or <specifier>:<kebab-case>/);
     }
   });
 });

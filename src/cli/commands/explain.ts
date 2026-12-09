@@ -1,11 +1,38 @@
 import { readFile } from "node:fs/promises";
-import { XlinterConfigError } from "../../config/types.js";
-import { builtinRegistry, resolveType } from "../../rule/registry.js";
+import { discoverConfigFile } from "../../config/extends.js";
+import { XlinterConfigError, type ResolvedConfig } from "../../config/types.js";
+import {
+  builtinRegistry,
+  loadPlugins,
+  qualifiedTypesNamed,
+  resolveType,
+  type Registry,
+} from "../../rule/registry.js";
+import type { RuleDescriptor } from "../../rule/types.js";
 import { resolveConfigForCwd } from "../../engine/engine.js";
 
 export interface ExplainCliOptions {
   format: "human" | "json";
   configFile?: string | undefined;
+}
+
+/**
+ * A built-in's missing doc page is a packaging defect and stays an internal error. A plugin's
+ * is for the plugin author to fix, so it is reported as a config error naming the rule and path.
+ */
+async function readDocs(
+  registry: Registry,
+  type: { canonical: string; rule: RuleDescriptor<unknown> },
+): Promise<string> {
+  const { docsFile } = type.rule.meta;
+  if (!registry.origins.has(type.canonical)) return readFile(docsFile, "utf8");
+  try {
+    return await readFile(docsFile, "utf8");
+  } catch (e) {
+    throw XlinterConfigError.single(
+      `cannot read docs for rule "${type.canonical}" (${docsFile}): ${(e as Error).message}`,
+    );
+  }
 }
 
 export async function runExplain(positionals: string[], opts: ExplainCliOptions): Promise<number> {
@@ -31,21 +58,34 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
     return 0;
   }
 
-  const asType = resolveType(registry, id);
-  if (asType) {
-    process.stdout.write(await readFile(asType.rule.meta.docsFile, "utf8"));
+  // Built-in types need no config, so a broken or missing config cannot hide their docs.
+  const asBuiltin = resolveType(registry, id);
+  if (asBuiltin) {
+    process.stdout.write(await readDocs(registry, asBuiltin));
     return 0;
   }
 
-  if (id.includes("/")) {
-    // Instance id: resolve through the nearest config for provenance + params.
-    const config = await resolveConfigForCwd({
+  // Plugin types and instances come from a config. An instance id requires one, so its absence
+  // is reported; any other id uses a config only when one is selected or discovered.
+  const isInstanceId = id.includes("/") && !id.includes(":");
+  let config: ResolvedConfig | undefined;
+  const useConfig =
+    isInstanceId || opts.configFile !== undefined || discoverConfigFile(process.cwd()) !== undefined;
+  if (useConfig) {
+    config = await resolveConfigForCwd({
       ...(opts.configFile !== undefined ? { configFile: opts.configFile } : {}),
     });
-    const instance = config.rules.get(id);
-    if (!instance) {
-      throw XlinterConfigError.single(`no rule instance "${id}" in the resolved config`);
-    }
+    await loadPlugins(registry, config.plugins);
+  }
+
+  const asType = resolveType(registry, id);
+  if (asType) {
+    process.stdout.write(await readDocs(registry, asType));
+    return 0;
+  }
+
+  const instance = config?.rules.get(id);
+  if (instance) {
     const type = resolveType(registry, instance.type);
     process.stdout.write(
       [
@@ -59,10 +99,19 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
       ].join("\n"),
     );
     if (type) {
-      process.stdout.write("---\n\n" + (await readFile(type.rule.meta.docsFile, "utf8")));
+      process.stdout.write("---\n\n" + (await readDocs(registry, type)));
     }
     return 0;
   }
 
-  throw XlinterConfigError.single(`unknown rule "${id}" — try \`xlinter rules\``);
+  if (isInstanceId) {
+    throw XlinterConfigError.single(`no rule instance "${id}" in the resolved config`);
+  }
+
+  const candidates = qualifiedTypesNamed(registry, id);
+  const hint =
+    candidates.length > 0
+      ? `did you mean ${candidates.map((c) => `"${c}"`).join(" or ")}?`
+      : "try `xlinter rules`";
+  throw XlinterConfigError.single(`unknown rule "${id}" — ${hint}`);
 }
