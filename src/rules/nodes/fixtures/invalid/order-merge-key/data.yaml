@@ -2,6 +2,8 @@
 ---
 base: &base
   zeta: 1
+  limits:
+    cpu: 2
 service:
   alpha: 2
   <<: *base

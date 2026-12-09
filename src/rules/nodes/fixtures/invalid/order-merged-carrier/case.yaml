@@ -1,0 +1,24 @@
+# A carrier merged in by << has no place of its own in the source, so the
+# document decoded from it cannot be ordered either. That is reported rather
+# than passed.
+options:
+  parse: yaml
+  decode: { path: "$.service.config", as: yaml }
+  select: "$"
+  assert:
+    - { path: "$.zeta", required: true }
+  order:
+    - { before: "$.zeta", after: "$.alpha" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: other
+      docPath: "$.zeta"
+      embeddedIn: "$.service.config"
+      messageIncludes: "has no place of its own in the source"
+    - file: data.yaml
+      kind: other
+      docPath: "$.alpha"
+      embeddedIn: "$.service.config"
+      messageIncludes: "has no place of its own in the source"
