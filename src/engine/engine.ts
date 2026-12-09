@@ -334,8 +334,8 @@ function assertRulesExist(ids: readonly string[] | undefined, config: ResolvedCo
 /**
  * Whether an absolute path is a lint path or lies inside one, or undefined when no paths restrict
  * the run. Targets, finding locators, and exemption files all go through this one test.
- * Canonicalizes symlinked directory prefixes so paths match `resolveTargets` (whose base dir
- * comes from `loadLayer`'s `realpath`), while keeping file/symlink target basenames lexical.
+ * `resolveTargets` keeps the configured root spelling. Match both that spelling and arguments
+ * that arrive through directory aliases, while keeping file and symlink target basenames lexical.
  */
 async function lintPathMatcher(
   paths: readonly string[] | undefined,
@@ -343,20 +343,37 @@ async function lintPathMatcher(
   roots: readonly TargetRoot[],
 ): Promise<((absPath: string) => boolean) | undefined> {
   if (!paths || paths.length === 0) return undefined;
-  const absPaths = await Promise.all(
-    paths.map((p) => canonicalizeLintPath(path.resolve(cwd, p), roots)),
-  );
-  return (absPath) =>
-    absPaths.some((p) => absPath === p || absPath.startsWith(withTrailingSep(p)));
+  const rootPaths = roots.map((root) => root.absPath);
+  const rootAliases = (await Promise.all(rootPaths.map(async (lexical) => ({
+    lexical,
+    physical: await realpath(lexical).catch(() => lexical),
+  })))).filter(({ lexical, physical }) => lexical !== physical);
+  const rootSpellings = [...rootPaths, ...rootAliases.map(({ physical }) => physical)];
+
+  const absPaths = (await Promise.all(paths.map(async (p) => {
+    const resolved = path.resolve(cwd, p);
+    const canonical = await canonicalizeLintPath(resolved, rootSpellings);
+    const candidates = [resolved, canonical];
+    for (const { lexical, physical } of rootAliases) {
+      if (withinPath(canonical, physical)) {
+        candidates.push(path.join(lexical, path.relative(physical, canonical)));
+      } else if (withinPath(physical, canonical)) {
+        candidates.push(lexical);
+      }
+    }
+    return candidates;
+  }))).flat();
+  return (absPath) => absPaths.some((p) => withinPath(absPath, p));
 }
 
-function withTrailingSep(p: string): string {
-  return p.endsWith(path.sep) ? p : p + path.sep;
+function withinPath(candidate: string, boundary: string): boolean {
+  const prefix = boundary.endsWith(path.sep) ? boundary : boundary + path.sep;
+  return candidate === boundary || candidate.startsWith(prefix);
 }
 
 async function canonicalizeLintPath(
   resolved: string,
-  roots: readonly TargetRoot[],
+  rootPaths: readonly string[],
 ): Promise<string> {
   try {
     const lst = await lstat(resolved);
@@ -374,9 +391,7 @@ async function canonicalizeLintPath(
           // A symlink to a directory outside every root (e.g. a symlinked repo path) narrows that
           // physical tree; one at or inside a root stays lexical so it matches the target or
           // symlinked root as resolveTargets built it.
-          const insideRoot = roots.some(
-            (r) => lexical === r.absPath || lexical.startsWith(withTrailingSep(r.absPath)),
-          );
+          const insideRoot = rootPaths.some((root) => withinPath(lexical, root));
           if (!insideRoot) return await realpath(resolved);
         }
       } catch {
