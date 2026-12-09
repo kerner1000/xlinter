@@ -1,0 +1,12 @@
+# Documents decoded from several carriers are ordered by their carriers.
+options:
+  parse: yaml
+  decode: { path: "$.items[*].config", as: yaml }
+  select: "$"
+  assert:
+    - { path: "$", required: true }
+  order:
+    - { before: "$.zeta", after: "$.alpha" }
+expected:
+  outcome: pass
+  findings: []

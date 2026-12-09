@@ -1,0 +1,28 @@
+# Every node matched by before must precede every node matched by after:
+# steps 1 and 2 are not before step 1.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.steps", required: true }
+  order:
+    - { before: "$.steps[?@.name == 'pack']", after: "$.steps[?@.name == 'build']" }
+    - { before: "$.steps[*]", after: "$.steps[1]" }
+expected:
+  outcome: error
+  findings:
+    - file: list.yaml
+      kind: mismatch
+      line: 2
+      docPath: "$.steps[0]"
+      messageIncludes: "must precede $.steps[?@.name == 'build']"
+    - file: list.yaml
+      kind: mismatch
+      line: 3
+      docPath: "$.steps[1]"
+      messageIncludes: "$.steps[*] must precede $.steps[1]"
+    - file: list.yaml
+      kind: mismatch
+      line: 3
+      docPath: "$.steps[1]"
+      messageIncludes: "$.steps[*] must precede $.steps[1]"

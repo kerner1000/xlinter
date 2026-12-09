@@ -1,0 +1,21 @@
+options:
+  parse: json
+  select: "$"
+  assert:
+    - { path: "$.scripts", required: true }
+  order:
+    - { before: "$.scripts.build", after: "$.scripts.test" }
+    - { before: "$.responses['200']", after: "$.responses.default" }
+expected:
+  outcome: error
+  findings:
+    - file: data.json
+      kind: mismatch
+      line: 3
+      docPath: "$.scripts.test"
+      messageIncludes: "$.scripts.build must precede $.scripts.test"
+    - file: data.json
+      kind: mismatch
+      line: 7
+      docPath: "$.responses.default"
+      messageIncludes: "$.responses['200'] must precede $.responses.default"

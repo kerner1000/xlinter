@@ -1,0 +1,16 @@
+options:
+  parse: frontmatter
+  select: "$"
+  assert:
+    - { path: "$.title", required: true }
+  order:
+    - { before: "$.description", after: "$.title" }
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: doc.md
+      kind: mismatch
+      line: 2
+      docPath: "$.title"
+      messageIncludes: "$.description must precede $.title"

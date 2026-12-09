@@ -1,0 +1,16 @@
+# A key merged in by << has no place of its own in the source, so its order
+# cannot be checked. That is reported rather than passed.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.service.zeta", required: true }
+  order:
+    - { before: "$.service.zeta", after: "$.service.alpha" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: other
+      docPath: "$.service.zeta"
+      messageIncludes: "has no place of its own in the source"

@@ -1,0 +1,11 @@
+# An earlier document precedes a later one, whatever the indices inside them.
+options:
+  parse: yaml-multi
+  select: "$"
+  assert:
+    - { path: "$.list", required: true }
+  order:
+    - { before: "$.list[?@.n == 'before']", after: "$.list[?@.n == 'after']" }
+expected:
+  outcome: pass
+  findings: []

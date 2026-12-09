@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
-import { comparePaths } from "../../structured/doc.js";
+import { compareDocOrder, type DocNode } from "../../structured/doc.js";
 import { selectorString } from "../../selector/schema.js";
 import { assertion, runAssertion } from "../shared/asserts.js";
 import { applyDecode, decodeOption } from "../shared/decode.js";
@@ -17,7 +17,8 @@ const options = z.strictObject({
   assert: z.array(assertion).min(1),
   /**
    * Document-order constraints, evaluated against the document root: every
-   * node matched by `before` must precede every node matched by `after`.
+   * node matched by `before` must be written before every node matched by
+   * `after`.
    */
   order: z
     .array(z.strictObject({ before: selectorString, after: selectorString }))
@@ -81,15 +82,40 @@ export const nodesRule = defineRule<Options>({
           });
           continue;
         }
+        // A node without a place of its own in the source cannot be checked;
+        // report it rather than let the constraint pass unenforced.
+        for (const [selector, nodes] of [
+          [o.before, befores],
+          [o.after, afters],
+        ] as const) {
+          for (const n of nodes) {
+            if (n.order !== undefined) continue;
+            ctx.report({
+              kind: "other",
+              message:
+                `order constraint: ${selector} matched ${n.locator.docPath ?? "$"}, ` +
+                "which has no place of its own in the source",
+              locator: { ...n.locator, file: target.relPath },
+              expected: "a node written at its own place in the file",
+              found: "no source position for this node",
+              remediation:
+                "Select nodes written in the file itself: order cannot be checked for keys " +
+                "merged in by a YAML 1.1 << key, or under a key that is a collection or a " +
+                "YAML 1.1 timestamp.",
+            });
+          }
+        }
         for (const b of befores) {
           for (const a of afters) {
-            if (comparePaths(b.path, a.path) >= 0) {
+            const cmp = compareDocOrder(b, a);
+            if (cmp !== undefined && cmp >= 0) {
               ctx.report({
                 kind: "mismatch",
                 message: `order violation: ${o.before} must precede ${o.after}`,
                 locator: { ...a.locator, file: target.relPath },
                 expected: `${o.before} before ${o.after}`,
-                found: `${b.locator.docPath ?? "?"} at or after ${a.locator.docPath ?? "?"}`,
+                found: `${where(b)} at or after ${where(a)}`,
+                remediation: `Move ${where(b)} above ${where(a)}, or change the order constraint.`,
               });
             }
           }
@@ -98,3 +124,9 @@ export const nodesRule = defineRule<Options>({
     }
   },
 });
+
+/** A node's docPath plus its line, which tells documents of one file apart. */
+function where(n: DocNode): string {
+  const docPath = n.locator.docPath ?? "$";
+  return n.locator.line === undefined ? docPath : `${docPath} (line ${n.locator.line})`;
+}

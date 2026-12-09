@@ -1,0 +1,15 @@
+options:
+  parse: yaml-multi
+  select: "$"
+  assert:
+    - { path: "$.list", required: true }
+  order:
+    - { before: "$.list[?@.n == 'before']", after: "$.list[?@.n == 'after']" }
+expected:
+  outcome: error
+  findings:
+    - file: multi.yaml
+      kind: mismatch
+      line: 3
+      docPath: "$.list[1]"
+      messageIncludes: "order violation"

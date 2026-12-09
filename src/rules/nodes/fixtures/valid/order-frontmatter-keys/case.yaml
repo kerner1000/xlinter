@@ -1,0 +1,11 @@
+options:
+  parse: frontmatter
+  select: "$"
+  assert:
+    - { path: "$.title", required: true }
+  order:
+    - { before: "$.title", after: "$.description" }
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

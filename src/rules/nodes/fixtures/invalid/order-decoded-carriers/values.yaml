@@ -1,0 +1,5 @@
+items:
+  - config: |
+      zeta: 1
+  - config: |
+      alpha: 2

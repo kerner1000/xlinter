@@ -1,5 +1,6 @@
 import {
   LineCounter,
+  isAlias,
   isCollection,
   isScalar,
   isMap,
@@ -12,6 +13,8 @@ import { DocParseError, type DocFormat } from "../rule/types.js";
 import {
   makeDoc,
   type EmbeddedSource,
+  type Embedding,
+  type OrderOf,
   type PositionOf,
   type SourceOf,
   type StructuredDoc,
@@ -23,11 +26,9 @@ import {
  * file exactly; `pin` is the fallback that puts every inner finding on the
  * containing scalar when exact mapping is impossible.
  */
-export interface EmbeddedOptions {
+export interface EmbeddedOptions extends Embedding {
   offset?: EmbeddedSource;
   pin?: { line?: number; column?: number };
-  /** Outer docPath of the scalar this content came from. */
-  embeddedIn: string;
 }
 
 /**
@@ -48,7 +49,6 @@ export function parseStructured(
   embedded?: EmbeddedOptions,
 ): StructuredDoc {
   const relocate: (base: PositionOf) => PositionOf = relocator(embedded);
-  const embeddedIn = embedded?.embeddedIn;
   switch (format) {
     case "json":
     case "yaml": {
@@ -72,10 +72,11 @@ export function parseStructured(
           {
             value: doc.toJS(),
             positionOf: relocate(positionLookup(doc, lineCounter)),
+            orderOf: orderLookup(doc),
             ...(format === "yaml" ? { sourceOf: sourceLookup(doc, lineCounter) } : {}),
           },
         ],
-        embeddedIn,
+        embedded,
       );
     }
     case "yaml-multi": {
@@ -87,10 +88,11 @@ export function parseStructured(
         docs.map((d, i) => ({
           value: d.toJS(),
           positionOf: relocate(positionLookup(d, lineCounter)),
+          orderOf: orderLookup(d),
           sourceOf: sourceLookup(d, lineCounter),
           docIndex: i,
         })),
-        embeddedIn,
+        embedded,
       );
     }
     case "frontmatter": {
@@ -107,7 +109,11 @@ export function parseStructured(
         if (!p || p.line === undefined) return p;
         return { ...p, line: p.line + fm.lineOffset };
       };
-      return makeDoc(file, [{ value: doc.toJS(), positionOf: relocate(offset) }], embeddedIn);
+      return makeDoc(
+        file,
+        [{ value: doc.toJS(), positionOf: relocate(offset), orderOf: orderLookup(doc) }],
+        embedded,
+      );
     }
   }
 }
@@ -213,6 +219,53 @@ function positionLookup(doc: Document, lineCounter: LineCounter): PositionOf {
     }
     return undefined;
   };
+}
+
+/**
+ * Where each step of a path sits in the source. `toJS` builds the plain values
+ * nodes wrap, and JS objects list integer-like keys first, so the order has to
+ * come from the parser's own pairs. A pair is matched by the key `toJS` gives
+ * it, which for a scalar key is "" for null and `String(value)` otherwise
+ * (`stringifyKey` in yaml's addPairToJSMap). An alias resolves to its anchored
+ * node, so content reached through it is ordered as written there. Keys merged
+ * in by `<<` under YAML 1.1 have no pair of their own, and keys `toJS` turns
+ * into objects (collections, YAML 1.1 timestamps) stringify through the
+ * library's internals: both give undefined.
+ */
+function orderLookup(doc: Document): OrderOf {
+  return (path) => {
+    const steps: number[] = [];
+    let node: unknown = doc.contents;
+    for (const key of path) {
+      if (isAlias(node)) node = node.resolve(doc);
+      if (isMap(node)) {
+        if (typeof key !== "string") return undefined;
+        // `toJS` keeps the value of the last pair whose key stringifies alike,
+        // so the node holds that pair's value.
+        const i = node.items.findLastIndex((pair) => jsKey(doc, pair.key) === key);
+        if (i < 0) return undefined;
+        steps.push(i);
+        node = node.items[i]?.value;
+      } else if (isSeq(node)) {
+        if (typeof key !== "number" || key < 0 || key >= node.items.length) return undefined;
+        steps.push(key);
+        node = node.items[key];
+      } else {
+        return undefined;
+      }
+    }
+    return steps;
+  };
+}
+
+function jsKey(doc: Document, key: unknown): string | undefined {
+  const resolved = isAlias(key) ? key.resolve(doc) : key;
+  if (resolved === null) return "";
+  if (!isScalar(resolved)) return undefined;
+  const value: unknown = resolved.value;
+  if (value === null) return "";
+  // An object is a YAML 1.1 timestamp or binary; a symbol is the 1.1 merge key.
+  return typeof value === "object" || typeof value === "symbol" ? undefined : String(value);
 }
 
 function extractFrontmatter(

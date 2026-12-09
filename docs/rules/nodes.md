@@ -63,6 +63,14 @@ Evaluation notes:
 - `order` entries are evaluated against the document root of each file: every node matched by
   `before` must precede every node matched by `after` in document order. Either selector
   matching nothing is an `absence` finding.
+- Document order is the order in which nodes are written in the file. Mapping keys compare by
+  position, not by name, and integer-like keys stay where they are written. Sequence items compare
+  by index. With `parse: yaml-multi`, an earlier document precedes a later one. Documents decoded
+  from several carriers follow the order of their carriers. A node precedes its own descendants,
+  and content reached through an alias is ordered as it is written at the anchor.
+- A matched node with no position of its own in the source cannot be ordered and produces an
+  `other` finding. Such nodes are keys merged in by a YAML 1.1 `<<` key, or nodes under a key that
+  is a collection or a YAML 1.1 timestamp.
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
 - A failing `required` or `absent` check short-circuits the remaining checks of that assertion;
   the value checks (`eq`, `regex`, `enum`, `contains`, `notContains`) each run against every value
@@ -161,5 +169,6 @@ docs/rules/nodes.md:1  error  xlinter/doc-frontmatter
 Set the named field on the named node to a value satisfying the assertion — the finding's
 `expected`/`found` pair states the exact gap, and its locator carries the document path (and line,
 when the parser can supply one) of the offending node. For `forbidden` findings, remove the field.
+For an order violation, move the `before` node above the `after` node, or correct the constraint.
 For `parse-error` findings, fix the file's syntax first; assertions run only on content that
 parses.
