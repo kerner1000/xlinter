@@ -31,9 +31,15 @@ Mechanics:
 
 - The index file must itself be matched by the instance's `targets` patterns; if it is not found
   among them, the rule reports an `absence` finding and stops.
-- Markdown links (`[text](path)`) are collected from the index; links with a URL scheme
-  (`https:`, `mailto:`, ...) and pure `#anchor` links are ignored, and fragment suffixes are
-  stripped. Relative paths resolve from the index file's directory.
+- CommonMark links are collected from the index, including inline links with optional titles and
+  angle-bracket destinations (`[text](path "title")`, `[text](<path>)`) as well as full, collapsed,
+  and shortcut reference links (`[text][ref]`, `[ref][]`, `[ref]`). Unreferenced link definitions,
+  images (`![alt](path)`), code blocks, inline code spans, HTML comments, and leading frontmatter
+  are ignored.
+- Links with a URL scheme (`https:`, `mailto:`, ...), pure `#anchor` links, and `/`-prefixed
+  absolute or protocol-relative paths are ignored, and `#fragment` suffixes are stripped. Relative
+  paths resolve from the index file's directory; links resolving at or outside the target root
+  (such as `.`, `./`, or `../...`) are outside scope and are never judged.
 - The scope is evaluated over the instance's matched targets; the index file itself is always
   excluded from the scope. Links resolving outside the scope are out of the rule's jurisdiction and
   are never judged.

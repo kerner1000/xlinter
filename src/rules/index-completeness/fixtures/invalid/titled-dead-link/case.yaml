@@ -1,0 +1,12 @@
+include: ["docs/*.md"]
+options:
+  index: docs/README.md
+  scope:
+    include: ["docs/*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: docs/README.md
+      kind: mismatch
+      line: 4
+      messageIncludes: docs/ghost.md
