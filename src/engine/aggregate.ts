@@ -20,6 +20,8 @@ export interface InvocationResult {
    * match still counts as having suppressed something.
    */
   unreported?: Finding[];
+  /** Out-of-path findings that prevented checking a selected target. */
+  blockedBy?: ReadonlySet<Finding>;
 }
 
 export interface InstanceRollup {
@@ -101,11 +103,21 @@ export function aggregate(
   const perInstanceFindings = new Map<string, Finding[]>();
 
   for (const inv of invocations) {
+    const kept: Finding[] = [];
     for (const f of inv.unreported ?? []) {
       const match = exemptionFor(f);
-      if (match) match.suppressed = true;
+      if (match) {
+        match.suppressed = true;
+      } else if (inv.blockedBy?.has(f)) {
+        const { file, line } = f.locator;
+        const where = line === undefined ? file : `${file}:${line}`;
+        kept.push({
+          ...f,
+          message: `aborted before checking targets in the lint paths: ${where} (${f.message})`,
+          locator: { file: "." },
+        });
+      }
     }
-    const kept: Finding[] = [];
     for (const f of inv.findings) {
       const match = exemptionFor(f);
       if (match) {

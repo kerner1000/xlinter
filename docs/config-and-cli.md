@@ -128,7 +128,9 @@ findings located in the paths, plus findings at the root (`.`), which concern th
 itself. An instance whose targets all lie outside the paths is `n/a` with reason `no targets in
 the lint paths`, and its `targetsMatched` counts only targets in the paths. The markdownlint
 adapter reads only the Markdown files in the paths. A finding located outside the paths is left
-to a run that includes its file, even when a change in the paths caused it.
+to a run that includes its file, even when a change in the paths caused it. If an out-of-path
+parse error or an unexempted cross-file prerequisite prevents checking a selected target,
+the run reports that failure at the root (`.`).
 
 | Lint flag | Effect |
 | --- | --- |
