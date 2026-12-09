@@ -522,6 +522,29 @@ describe("built CLI (dist/cli/main.js)", () => {
     });
   });
 
+  it("exits 2 for a --rules id with no enabled instance, in human and JSON output", async () => {
+    const cwd = repo("clean");
+    const message = 'no enabled rule instance "no-such-rule" in the resolved config';
+    const human = await runCli(["--rules", "no-such-rule"], cwd);
+    expect(human).toEqual({
+      code: 2,
+      stdout: "",
+      stderr: `config error: ${message} (${path.join(cwd, ".xlinter.yaml")})\n`,
+    });
+    const json = await runCli(["--rules", "no-such-rule", "--format", "json"], cwd);
+    expect(json.code).toBe(2);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      schemaVersion: 1,
+      configErrors: [{ message }],
+    });
+  });
+
+  it("runs the instances a valid --rules list names", async () => {
+    const { code, stdout } = await runCli(["--rules", "local/doc-names"], repo("clean"));
+    expect(code).toBe(0);
+    expect(stdout).toContain("PASS: 1 rule instance(s)");
+  });
+
   it("resolves a bare preset from the extending config's node_modules", async () => {
     const dir = await createPresetFixture({ exports: { "./xlinter.yaml": "./xlinter.yaml" } });
     const { code, stdout, stderr } = await runCli(["--config", "config/.xlinter.yaml"], dir);

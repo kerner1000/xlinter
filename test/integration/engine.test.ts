@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,8 @@ afterAll(async () => {
 
 /** A temp directory holding `.xlinter.yaml` and, optionally, more config files. */
 async function configDir(files: Record<string, string[]>): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), "xlinter-engine-"));
+  // Real path: the config loader resolves symlinks, such as macOS's /var -> /private/var.
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-engine-")));
   fixtureDirs.push(dir);
   for (const [name, lines] of Object.entries(files)) {
     await writeFile(path.join(dir, name), [...lines, ""].join("\n"));
@@ -227,5 +228,54 @@ describe("lintProject end-to-end", () => {
     // Under a rules filter, only the selected instances are checked.
     const result = await lintProject({ cwd, rulesFilter: ["local/c"] });
     expect(result.instances.map(({ ruleId }) => ruleId)).toEqual(["local/c"]);
+  });
+});
+
+describe("lintProject rules filter", () => {
+  const notFound = (id: string, file: string) => ({
+    message: `no enabled rule instance "${id}" in the resolved config`,
+    file,
+  });
+
+  async function rejection(promise: Promise<unknown>): Promise<XlinterConfigError> {
+    const error: unknown = await promise.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(XlinterConfigError);
+    return error as XlinterConfigError;
+  }
+
+  it("rejects ids with no instance, one detail each, in order and once", async () => {
+    const cwd = path.join(reposDir, "clean");
+    const file = configOf("clean");
+    const error = await rejection(
+      lintProject({ cwd, rulesFilter: ["no-such-a", "local/doc-names", "no-such-b", "no-such-a"] }),
+    );
+    expect(error.details).toEqual([notFound("no-such-a", file), notFound("no-such-b", file)]);
+  });
+
+  it("rejects an id whose instance a later layer turned off", async () => {
+    const cwd = await configDir({
+      "base.yaml": [
+        "version: 1",
+        "discovery: walk",
+        "rules:",
+        "  docs:",
+        "    type: file-name",
+        '    pattern: "^x$"',
+      ],
+      ".xlinter.yaml": ["version: 1", "discovery: walk", "extends: [./base.yaml]", "rules:", "  docs: off"],
+    });
+    const error = await rejection(lintProject({ cwd, rulesFilter: ["local/docs"] }));
+    expect(error.details).toEqual([notFound("local/docs", path.join(cwd, ".xlinter.yaml"))]);
+  });
+
+  it("checks the ids before loading plugins", async () => {
+    const cwd = await configDir({
+      ".xlinter.yaml": ["version: 1", "discovery: walk", "plugins: [./missing.js]"],
+    });
+    const error = await rejection(lintProject({ cwd, rulesFilter: ["local/x"] }));
+    expect(error.details).toEqual([notFound("local/x", path.join(cwd, ".xlinter.yaml"))]);
+    // Without the typo the same config fails on the plugin, so the order is what the test shows.
+    const pluginError = await rejection(lintProject({ cwd }));
+    expect(pluginError.message).toContain('cannot load plugin "./missing.js"');
   });
 });
