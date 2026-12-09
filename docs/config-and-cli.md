@@ -133,7 +133,7 @@ and exemption checks pass.
 
 | Command | Effect |
 | --- | --- |
-| `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Use lint to check rule options and load plugins. An explicit positional file takes precedence over `--config`. |
+| `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Then load its plugins and check every enabled instance's rule type and options, reporting the config errors lint would. An explicit positional file takes precedence over `--config`. |
 | `xlinter rules` | List built-in rule types. Add `--check-docs` to verify their packaged doc pages. |
 | `xlinter explain <id>` | Show built-in rule docs, resolved instance settings, or a markdownlint rule reference. For an instance ID, use `--config` to select its config. |
 

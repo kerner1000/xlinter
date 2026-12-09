@@ -112,7 +112,7 @@ Usage:
     --list-targets              print resolved targets and exit
   xlinter explain <id>          print a rule type's, instance's, or adapter rule's docs
   xlinter rules [--check-docs]  list rule types (--check-docs verifies doc pages)
-  xlinter validate-config [f]   schema-check a config; exit 0/2
+  xlinter validate-config [f]   check config, rule types, options; exit 0/2
 `;
 
 main().then(
