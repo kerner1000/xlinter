@@ -459,6 +459,69 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(envelope.configErrors.length).toBeGreaterThan(0);
   });
 
+  describe("validate-config checks rule types and options as lint does", () => {
+    const invalidConfigs = [
+      {
+        name: "an unknown rule type",
+        rules: ["  a:", "    type: no-such-type"],
+        error: 'unknown rule type "no-such-type" for instance "local/a" (no plugins configured)',
+      },
+      {
+        name: "a missing required option",
+        rules: ["  b:", "    type: file-name"],
+        error: 'invalid options for "local/b" (file-name): Invalid input: expected string',
+      },
+      {
+        name: "a reserved selector",
+        rules: [
+          "  c:",
+          "    type: nodes",
+          "    parse: yaml",
+          '    select: "$..x"',
+          '    assert: [{ path: "$.a" }]',
+        ],
+        error: "recursive descent '..' is reserved",
+      },
+    ];
+
+    async function writeConfig(rules: string[]): Promise<string> {
+      const dir = await mkdtemp(path.join(tmpdir(), "xlinter-validate-"));
+      fixtureDirs.push(dir);
+      const config = ["version: 1", "discovery: walk", "rules:", ...rules, ""].join("\n");
+      await writeFile(path.join(dir, ".xlinter.yaml"), config);
+      return dir;
+    }
+
+    it.each(invalidConfigs)("exits 2 for $name with lint's error", async ({ rules, error }) => {
+      const dir = await writeConfig(rules);
+      const validation = await runCli(["validate-config"], dir);
+      const lint = await runCli([], dir);
+      expect(lint.code).toBe(2);
+      expect(lint.stderr).toContain(error);
+      expect(validation).toEqual({ code: 2, stdout: "", stderr: lint.stderr });
+    });
+
+    it("reports every invalid instance in one configErrors envelope", async () => {
+      const dir = await writeConfig(invalidConfigs.flatMap((c) => c.rules));
+      const { code, stdout } = await runCli(["validate-config", "--format", "json"], dir);
+      expect(code).toBe(2);
+      const envelope = JSON.parse(stdout) as { configErrors: { message: string }[] };
+      expect(envelope.configErrors.map((e) => e.message)).toEqual(
+        invalidConfigs.map((c) => expect.stringContaining(c.error) as unknown),
+      );
+    });
+
+    it("loads plugins and notes a deprecated type alias", async () => {
+      const { code, stdout, stderr } = await runCli(["validate-config"], repo("plugin-rule"));
+      expect(code).toBe(0);
+      expect(stderr).toBe("");
+      expect(stdout).toContain("(1 rule instance(s))");
+      expect(stdout).toContain(
+        'NOTE: rule type "always-fails" is a deprecated alias of "./rules/pack.js:always-fails"',
+      );
+    });
+  });
+
   it("resolves a bare preset from the extending config's node_modules", async () => {
     const dir = await createPresetFixture({ exports: { "./xlinter.yaml": "./xlinter.yaml" } });
     const { code, stdout, stderr } = await runCli(["--config", "config/.xlinter.yaml"], dir);

@@ -1,10 +1,27 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { lintProject, XlinterConfigError } from "../../src/index.js";
 
 const reposDir = fileURLToPath(new URL("./repos/", import.meta.url));
 const configOf = (repo: string): string => path.join(reposDir, repo, ".xlinter.yaml");
+const fixtureDirs: string[] = [];
+
+afterAll(async () => {
+  for (const dir of fixtureDirs) await rm(dir, { recursive: true, force: true });
+});
+
+/** A temp directory holding `.xlinter.yaml` and, optionally, more config files. */
+async function configDir(files: Record<string, string[]>): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), "xlinter-engine-"));
+  fixtureDirs.push(dir);
+  for (const [name, lines] of Object.entries(files)) {
+    await writeFile(path.join(dir, name), [...lines, ""].join("\n"));
+  }
+  return dir;
+}
 
 describe("lintProject end-to-end", () => {
   it("basic repo: envelope shape, violation finding, rollups, failed", async () => {
@@ -183,5 +200,32 @@ describe("lintProject end-to-end", () => {
       "local/doc-names",
       "local/never-matches",
     ]);
+  });
+
+  it("reports every invalid selected instance, not only the first", async () => {
+    const cwd = await configDir({
+      ".xlinter.yaml": [
+        "version: 1",
+        "discovery: walk",
+        "rules:",
+        "  a:",
+        "    type: no-such-type",
+        "  b:",
+        "    type: file-name",
+        "  c:",
+        "    type: file-name",
+        '    pattern: "^x$"',
+      ],
+    });
+    const error: unknown = await lintProject({ cwd }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(XlinterConfigError);
+    expect((error as XlinterConfigError).details.map((d) => d.message)).toEqual([
+      'unknown rule type "no-such-type" for instance "local/a" (no plugins configured)',
+      expect.stringContaining('invalid options for "local/b" (file-name)'),
+    ]);
+
+    // Under a rules filter, only the selected instances are checked.
+    const result = await lintProject({ cwd, rulesFilter: ["local/c"] });
+    expect(result.instances.map(({ ruleId }) => ruleId)).toEqual(["local/c"]);
   });
 });

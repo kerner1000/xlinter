@@ -1,7 +1,7 @@
 import path from "node:path";
 import { loadConfig, discoverConfigFile } from "../../config/extends.js";
 import { XlinterConfigError } from "../../config/types.js";
-import { engineVersion } from "../../engine/engine.js";
+import { aliasNote, engineVersion, resolveInstances } from "../../engine/engine.js";
 
 export interface ValidateConfigCliOptions {
   format: "human" | "json";
@@ -18,6 +18,12 @@ export async function runValidateConfig(
     throw XlinterConfigError.single("no config file found or given");
   }
   const resolved = await loadConfig(path.resolve(file), engineVersion());
+  // The same type and option checks lint runs, for every enabled instance.
+  const instances = await resolveInstances(resolved, [...resolved.rules.values()]);
+  const notes = [
+    ...resolved.notes,
+    ...instances.filter((i) => i.viaAlias).map(aliasNote),
+  ];
   if (opts.format === "json") {
     process.stdout.write(
       JSON.stringify(
@@ -26,7 +32,7 @@ export async function runValidateConfig(
           valid: true,
           file: resolved.file,
           instances: [...resolved.rules.keys()],
-          ...(resolved.notes.length > 0 ? { notes: resolved.notes } : {}),
+          ...(notes.length > 0 ? { notes } : {}),
         },
         null,
         2,
@@ -36,7 +42,7 @@ export async function runValidateConfig(
     process.stdout.write(
       `ok: ${resolved.file} (${resolved.rules.size} rule instance(s))\n`,
     );
-    for (const note of resolved.notes) process.stdout.write(`NOTE: ${note.message}\n`);
+    for (const note of notes) process.stdout.write(`NOTE: ${note.message}\n`);
   }
   return 0;
 }

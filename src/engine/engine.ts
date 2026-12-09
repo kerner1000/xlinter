@@ -70,8 +70,10 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   await assertPathsExist(opts.paths, cwd);
 
   const config = await resolveConfigForCwd(opts);
-  const registry = builtinRegistry();
-  await loadPlugins(registry, config.plugins);
+  const selected = [...config.rules.values()].filter(
+    (entry) => !opts.rulesFilter || opts.rulesFilter.includes(entry.id),
+  );
+  const instances = await resolveInstances(config, selected);
 
   const services = realServices();
   const { roots, targets } = await resolveTargets(config);
@@ -79,42 +81,18 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   const narrowed = narrowTargets(targets, opts.paths, cwd);
   const invocations: InvocationResult[] = [];
 
-  for (const entry of config.rules.values()) {
-    if (opts.rulesFilter && !opts.rulesFilter.includes(entry.id)) continue;
-    const resolved = resolveType(registry, entry.type);
-    if (!resolved) {
-      throw XlinterConfigError.single(
-        `unknown rule type "${entry.type}" for instance "${entry.id}"` +
-          (config.plugins.length === 0 ? " (no plugins configured)" : ""),
-        { file: entry.definedIn },
-      );
-    }
-    const optionsParse = resolved.rule.meta.optionsSchema.safeParse(entry.params);
-    if (!optionsParse.success) {
-      throw new XlinterConfigError(
-        optionsParse.error.issues.map((i) => ({
-          message: `invalid options for "${entry.id}" (${resolved.canonical}): ${i.message}`,
-          file: entry.definedIn,
-          ...(i.path.length ? { path: `rules.${entry.id}.${i.path.join(".")}` } : {}),
-        })),
-      );
-    }
+  for (const instance of instances) {
     for (const root of roots) {
       const inv = await runInstance(
-        resolved.rule,
-        resolved.canonical,
-        entry,
-        optionsParse.data,
+        instance.rule,
+        instance.canonical,
+        instance.entry,
+        instance.options,
         root,
         narrowed.filter((t) => t.root === root),
         services,
       );
-      if (resolved.viaAlias) {
-        inv.notes.push({
-          message: `rule type "${entry.type}" is a deprecated alias of "${resolved.canonical}"`,
-          ruleId: entry.id,
-        });
-      }
+      if (instance.viaAlias) inv.notes.push(aliasNote(instance));
       invocations.push(inv);
     }
   }
@@ -132,6 +110,71 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   }
 
   return aggregate(invocations, config.exemptions, opts.failOn ?? "error", config.notes);
+}
+
+/** A configured rule instance whose type resolved and whose options passed the type's schema. */
+export interface ResolvedInstance {
+  entry: ResolvedRuleEntry;
+  rule: RuleDescriptor<unknown>;
+  canonical: string;
+  viaAlias: boolean;
+  options: unknown;
+}
+
+/**
+ * Load the config's plugins, then resolve each entry's rule type and check its options. Lint and
+ * validate-config share this, so both report the same config errors. Every invalid entry is
+ * reported in one XlinterConfigError rather than stopping at the first.
+ */
+export async function resolveInstances(
+  config: ResolvedConfig,
+  entries: readonly ResolvedRuleEntry[],
+): Promise<ResolvedInstance[]> {
+  const registry = builtinRegistry();
+  await loadPlugins(registry, config.plugins);
+
+  const instances: ResolvedInstance[] = [];
+  const errors: ConfigErrorDetail[] = [];
+  for (const entry of entries) {
+    const resolved = resolveType(registry, entry.type);
+    if (!resolved) {
+      errors.push({
+        message:
+          `unknown rule type "${entry.type}" for instance "${entry.id}"` +
+          (config.plugins.length === 0 ? " (no plugins configured)" : ""),
+        file: entry.definedIn,
+      });
+      continue;
+    }
+    const optionsParse = resolved.rule.meta.optionsSchema.safeParse(entry.params);
+    if (!optionsParse.success) {
+      for (const i of optionsParse.error.issues) {
+        errors.push({
+          message: `invalid options for "${entry.id}" (${resolved.canonical}): ${i.message}`,
+          file: entry.definedIn,
+          ...(i.path.length ? { path: `rules.${entry.id}.${i.path.join(".")}` } : {}),
+        });
+      }
+      continue;
+    }
+    instances.push({
+      entry,
+      rule: resolved.rule,
+      canonical: resolved.canonical,
+      viaAlias: resolved.viaAlias,
+      options: optionsParse.data,
+    });
+  }
+  if (errors.length > 0) throw new XlinterConfigError(errors);
+  return instances;
+}
+
+/** The note for an instance whose configured type is a deprecated alias. */
+export function aliasNote(instance: ResolvedInstance): Note {
+  return {
+    message: `rule type "${instance.entry.type}" is a deprecated alias of "${instance.canonical}"`,
+    ruleId: instance.entry.id,
+  };
 }
 
 /**
