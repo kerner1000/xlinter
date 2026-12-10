@@ -2,6 +2,7 @@ import path from "node:path";
 import { z } from "zod";
 import ignoreFactory from "ignore";
 import { defineRule } from "../../rule/define.js";
+import { reportPrerequisite } from "../../rule/prerequisite.js";
 
 const options = z.strictObject({
   /** Root-relative path of the index file (e.g. "docs/rules/README.md"). */
@@ -28,9 +29,16 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
   },
   async check(ctx) {
     const { index, scope, direction } = ctx.options;
+    const inScope = ignoreFactory().add(scope.include);
+    const excluded = ignoreFactory().add([...scope.exclude, index]);
+    const scoped = ctx.targets
+      .map((t) => t.relPath)
+      .filter((rel) => inScope.ignores(rel) && !excluded.ignores(rel));
+
     const indexTarget = ctx.targets.find((t) => t.relPath === index);
     if (!indexTarget) {
-      ctx.report({
+      // With index-to-files, only the index itself is checked, so no page depends on it.
+      reportPrerequisite(ctx, direction === "index-to-files" ? [] : scoped, {
         kind: "absence",
         message: `index file ${index} not found among the instance's targets`,
         locator: { file: index },
@@ -56,12 +64,6 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
         if (!linkLines.has(resolved)) linkLines.set(resolved, i + 1);
       }
     }
-
-    const inScope = ignoreFactory().add(scope.include);
-    const excluded = ignoreFactory().add([...scope.exclude, index]);
-    const scoped = ctx.targets
-      .map((t) => t.relPath)
-      .filter((rel) => inScope.ignores(rel) && !excluded.ignores(rel));
 
     if (direction !== "index-to-files") {
       for (const rel of scoped) {

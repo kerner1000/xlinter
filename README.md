@@ -29,8 +29,9 @@ Requires Node >= 22.
 
 Paths narrow the report to findings in those files or directories. Rules still read their whole
 configured scope, so an index or a cross-file relation sees the files it needs. A rule instance
-with no target in the paths reports `n/a`, and a path that does not exist is a usage error (exit
-`2`). xlinter does not expand globs. When passing a file list from git, leave deletions out:
+whose targets all lie outside the paths reports `n/a`, and a path that does not exist is a usage
+error (exit `2`). xlinter does not expand globs. When passing a file list from git, leave
+deletions out:
 
 ```bash
 npx xlinter $(git diff --name-only --diff-filter=d origin/main...)
@@ -104,8 +105,8 @@ into xlinter's output with severity overrides per upstream rule).
 - Exit codes: `0` clean, `1` findings, `2` config or usage error, `3` internal error.
 - Every finding: stable `ruleId` + `ruleType`, `kind`, locator (file/line/docPath), `expected` /
   `found`, and a remediation sentence an agent can act on.
-- Exemptions are ratcheted: an exemption that suppressed nothing this run is itself an error —
-  the list can only shrink.
+- Exemptions are ratcheted: an exemption within the run's paths and `--rules` that suppressed
+  nothing is itself an error — the list can only shrink.
 
 ## Status
 

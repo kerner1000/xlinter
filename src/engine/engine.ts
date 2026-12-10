@@ -163,20 +163,23 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
 
 const NOT_IN_PATHS = "no targets in the lint paths";
 
+/** Findings that keep other files from being checked, with those files (see reportPrerequisite). */
+type Prerequisites = ReadonlyMap<Finding, readonly string[] | undefined>;
+
 /**
  * Restrict one invocation's report to the lint paths. Findings outside them stay in `unreported`,
  * where they can still satisfy an exemption. A finding or note at the root (`.`) or without a
  * locator concerns the instance rather than a file, so it is reported. An instance with targets
  * but none in the paths is n/a; one with no targets at all still filters file-scoped findings
  * while leaving the onEmpty guard and root-level findings intact. An out-of-path prerequisite
- * that stopped checking a selected target is reported at the root unless exempted.
+ * that a selected target depends on is reported at the root, or noted if exempted.
  */
 function narrowReport(
   inv: InvocationResult,
   root: TargetRoot,
   targetsInPaths: readonly Target[],
   inPaths: (absPath: string) => boolean,
-  prerequisites: ReadonlyMap<Finding, string | undefined>,
+  prerequisites: Prerequisites,
 ): InvocationResult {
   const reported = (locator: Locator | undefined): boolean =>
     locator === undefined ||
@@ -206,11 +209,12 @@ function narrowReport(
   }
   const findings = inv.findings.filter((f) => reported(f.locator));
   const unreported = inv.findings.filter((f) => !reported(f.locator));
+  const selected = new Set(targetsInPaths.map((t) => t.relPath));
   const blockedBy = new Set<Finding>();
-  for (const [finding, dependentFile] of prerequisites) {
+  for (const [finding, dependents] of prerequisites) {
     if (
       !reported(finding.locator) &&
-      (dependentFile === undefined || targetsInPaths.some((t) => t.relPath === dependentFile))
+      (dependents === undefined || dependents.some((file) => selected.has(file)))
     ) {
       blockedBy.add(finding);
     }
@@ -345,20 +349,31 @@ async function lintPathMatcher(
   })))).filter(({ lexical, physical }) => lexical !== physical);
   const rootSpellings = [...rootPaths, ...rootAliases.map(({ physical }) => physical)];
 
-  const absPaths = (await Promise.all(paths.map(async (p) => {
+  const candidates = await Promise.all(paths.map(async (p) => {
     const resolved = path.resolve(cwd, p);
     const canonical = await canonicalizeLintPath(resolved, rootSpellings);
-    const candidates = [resolved, canonical];
+    const spellings = [resolved, canonical];
     for (const { lexical, physical } of rootAliases) {
       if (withinPath(canonical, physical)) {
-        candidates.push(path.join(lexical, path.relative(physical, canonical)));
+        spellings.push(path.join(lexical, path.relative(physical, canonical)));
       } else if (withinPath(physical, canonical)) {
-        candidates.push(lexical);
+        spellings.push(lexical);
       }
     }
-    return candidates;
-  }))).flat();
-  return (absPath) => absPaths.some((p) => withinPath(absPath, p));
+    return spellings;
+  }));
+  const absPaths = [...new Set(candidates.flat())];
+
+  // Every rule instance asks about the same targets, so each path is compared only once.
+  const known = new Map<string, boolean>();
+  return (absPath) => {
+    let inside = known.get(absPath);
+    if (inside === undefined) {
+      inside = absPaths.some((p) => withinPath(absPath, p));
+      known.set(absPath, inside);
+    }
+    return inside;
+  };
 }
 
 function withinPath(candidate: string, boundary: string): boolean {
@@ -407,14 +422,14 @@ async function runInstance(
   root: TargetRoot,
   matched: readonly Target[],
   services: Services,
-): Promise<{ inv: InvocationResult; prerequisites: ReadonlyMap<Finding, string | undefined> }> {
+): Promise<{ inv: InvocationResult; prerequisites: Prerequisites }> {
   const severity = entry.severity ?? rule.meta.defaultSeverity;
 
   const findings: Finding[] = [];
   const notes: Note[] = [];
   let skippedReason: string | undefined;
   let naReason: string | undefined;
-  const prerequisites = new Map<Finding, string | undefined>();
+  const prerequisites = new Map<Finding, readonly string[] | undefined>();
 
   const ctx: RuleContext = {
     instanceId: entry.id,
@@ -446,9 +461,9 @@ async function runInstance(
       };
       findings.push(finding);
       if (prerequisiteFor in input) {
-        const dependentFile = input[prerequisiteFor];
-        if (dependentFile === undefined || typeof dependentFile === "string") {
-          prerequisites.set(finding, dependentFile);
+        const dependents = input[prerequisiteFor];
+        if (dependents === undefined || Array.isArray(dependents)) {
+          prerequisites.set(finding, dependents);
         }
       }
     },

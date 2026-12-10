@@ -5,6 +5,7 @@ import type { DocNode } from "../../structured/doc.js";
 import type { Locator } from "../../rule/types.js";
 import { selectorString } from "../../selector/schema.js";
 import { render } from "../shared/asserts.js";
+import { readDocOrReport } from "../shared/read-doc.js";
 
 const parseFormat = z.enum(["yaml", "yaml-multi", "json", "frontmatter"]);
 
@@ -85,7 +86,7 @@ export const crossFileRule = defineRule<Options>({
     if (!leftTarget) missing.set(left.file, right.file);
     if (!rightTarget) missing.set(right.file, left.file);
     for (const [file, dependentFile] of missing) {
-      reportPrerequisite(ctx, dependentFile, {
+      reportPrerequisite(ctx, [dependentFile], {
         kind: "absence",
         message: `declared file ${JSON.stringify(file)} is not among this instance's targets`,
         locator: { file },
@@ -100,13 +101,14 @@ export const crossFileRule = defineRule<Options>({
 
     // Right side: resolve the declared value (eq/contains: exactly one scalar;
     // memberOf: the flattened scalar list is the member set).
-    const rightDoc = await ctx.readDoc(rightTarget, right.parse);
+    const rightDoc = await readDocOrReport(ctx, rightTarget, right.parse, [left.file]);
+    if (!rightDoc) return;
     const rightSelected = rightDoc.select(right.select);
     const rightScalars = flattenScalars(rightSelected.flatMap((n) => n.select(right.value)));
     const rightAnchor: Locator = rightSelected[0]?.locator ?? { file: right.file };
 
     if (rightScalars.length === 0) {
-      reportPrerequisite(ctx, left.file, {
+      reportPrerequisite(ctx, [left.file], {
         kind: "absence",
         message: `right value matched nothing (${right.select} then ${right.value} in ${right.file})`,
         locator: { ...rightAnchor, file: right.file },
@@ -121,7 +123,7 @@ export const crossFileRule = defineRule<Options>({
     const firstRight = rightScalars[0];
     if (firstRight === undefined) return; // unreachable: length checked above
     if (relation !== "memberOf" && rightScalars.length > 1) {
-      reportPrerequisite(ctx, left.file, {
+      reportPrerequisite(ctx, [left.file], {
         kind: "other",
         message:
           `right value ambiguous (${rightScalars.length}): ` +
@@ -140,7 +142,8 @@ export const crossFileRule = defineRule<Options>({
         : `${render(firstRight.value)}${provenance}`;
 
     // Left side: check every selected node's value against the declaration.
-    const leftDoc = await ctx.readDoc(leftTarget, left.parse);
+    const leftDoc = await readDocOrReport(ctx, leftTarget, left.parse, [right.file]);
+    if (!leftDoc) return;
     const leftSelected = leftDoc.select(left.select);
     if (leftSelected.length === 0) {
       ctx.report({

@@ -20,7 +20,7 @@ export interface InvocationResult {
    * match still counts as having suppressed something.
    */
   unreported?: Finding[];
-  /** Out-of-path findings that prevented checking a selected target. */
+  /** The `unreported` findings that may have kept a selected target from being checked. */
   blockedBy?: ReadonlySet<Finding>;
 }
 
@@ -100,34 +100,37 @@ export function aggregate(
       ? firstExemptionByTarget.get(exemptionKey(f.ruleId, f.locator.file))
       : undefined;
 
+  const exemptedNote = (f: Finding, ex: RawExemption): Note => ({
+    message: `exempted: ${f.message} (${ex.reason}${ex.issue ? `, ${ex.issue}` : ""})`,
+    ruleId: f.ruleId,
+    locator: f.locator,
+  });
+
   const perInstanceFindings = new Map<string, Finding[]>();
 
   for (const inv of invocations) {
     const kept: Finding[] = [];
     for (const f of inv.unreported ?? []) {
       const match = exemptionFor(f);
+      if (match) match.suppressed = true;
+      if (!inv.blockedBy?.has(f)) continue;
       if (match) {
-        match.suppressed = true;
-      } else if (inv.blockedBy?.has(f)) {
-        const { file, line } = f.locator;
-        const where = line === undefined ? file : `${file}:${line}`;
-        kept.push({
-          ...f,
-          message: `aborted before checking targets in the lint paths: ${where} (${f.message})`,
-          locator: { file: "." },
-        });
+        notes.push(exemptedNote(f, match.entry));
+        continue;
       }
+      const { file, line } = f.locator;
+      const where = line === undefined ? file : `${file}:${line}`;
+      kept.push({
+        ...f,
+        message: `stopped at ${where} and may not have checked every target in the lint paths: ${f.message}`,
+        locator: { file: "." },
+      });
     }
     for (const f of inv.findings) {
       const match = exemptionFor(f);
       if (match) {
         match.suppressed = true;
-        const ex = match.entry;
-        notes.push({
-          message: `exempted: ${f.message} (${ex.reason}${ex.issue ? `, ${ex.issue}` : ""})`,
-          ruleId: f.ruleId,
-          locator: f.locator,
-        });
+        notes.push(exemptedNote(f, match.entry));
         continue;
       }
       kept.push(f);

@@ -98,8 +98,9 @@ JSON output includes these diagnostics in `notes` when present.
 ## Exemptions
 
 An exemption matches the full instance ID and exact finding path. Use the file as shown in the
-finding's locator, typically a root-relative path. `reason` is required and non-empty.
-`issue` is an optional string for tracking the exception.
+finding's locator, typically a root-relative path. For a finding at the root (`.`) whose message
+starts with `stopped at <file>`, use that file without the line number. `reason` is required and
+non-empty. `issue` is an optional string for tracking the exception.
 
 ```yaml
 exemptions:
@@ -112,9 +113,10 @@ exemptions:
 Exemptions suppress only `absence` findings reported by a rule. A matching absence becomes a note.
 A later entry for the same rule and file is a lint error, even if its reason or issue differs.
 The first entry in config layer order supplies the reason and issue for the suppression note.
-An exemption that suppresses nothing is an error. A lint run restricted by paths or `--rules`
-audits only the exemptions whose rule it runs and whose file is in its paths. Run the full
-configured scope when auditing exemptions.
+An exemption that suppresses nothing is an error. A lint run restricted by paths audits only the
+exemptions whose file is in its paths, including one whose rule does not exist. A run restricted
+by `--rules` audits only the exemptions for the listed instances. Run the full configured scope
+when auditing exemptions.
 
 ## CLI
 
@@ -128,9 +130,16 @@ findings located in the paths, plus findings at the root (`.`), which concern th
 itself. An instance whose targets all lie outside the paths is `n/a` with reason `no targets in
 the lint paths`, and its `targetsMatched` counts only targets in the paths. The markdownlint
 adapter reads only the Markdown files in the paths. A finding located outside the paths is left
-to a run that includes its file, even when a change in the paths caused it. If an out-of-path
-parse error or an unexempted cross-file prerequisite prevents checking a selected target,
-the run reports that failure at the root (`.`).
+to a full run, or to one whose paths include its file and a target of the instance, even when a
+change in the paths caused it.
+
+The exception is a failure outside the paths that may have kept a selected target from being
+checked. The run reports it at the root (`.`), or notes it if it is exempted:
+
+- A parse error that ends a rule.
+- For `index-completeness`, a missing index when a selected page must be listed in it.
+- For `cross-file`, a missing or malformed file on the other side, or a right side that does not
+  yield the declared value.
 
 | Lint flag | Effect |
 | --- | --- |
@@ -184,6 +193,12 @@ or `../` resolve from the directory of the config that declares the path. A plug
 can also be an absolute path or a package specifier, which Node resolves from xlinter's module.
 A repeated specifier for the same module is registered once. Distinct modules can use the same
 relative specifier if their qualified rule type IDs differ.
+
+`ctx.targets` holds the instance's whole scope even when lint paths restrict the run, and findings
+located outside the paths are then dropped. A rule that stops because of one file therefore passes
+for targets it never checked, unless it reports the failure at the root (`.`) or lets the
+`DocParseError` thrown by `ctx.readDoc` escape. A rule that checks each target on its own can
+instead catch `DocParseError`, report it on that file, and continue with the next target.
 
 With xlinter and Zod 4 installed, save the following as `pack.mjs` beside the config. Create
 `marker-prefix.md` to describe the rule and its remediation.

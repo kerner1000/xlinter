@@ -83,6 +83,24 @@ describe("aggregate — exemption filtering", () => {
   });
 });
 
+describe("aggregate — findings outside the lint paths", () => {
+  it("notes an exempted one that blocked a target, and counts its exemption as used", () => {
+    const blocking = mkFinding("ns/r", "absence", "docs/index.md");
+    const other = mkFinding("ns/r", "absence", "docs/a.md");
+    const inv = mkInv("ns/r", [], {
+      unreported: [blocking, other],
+      blockedBy: new Set([blocking]),
+    });
+    const entries = [exemption("ns/r", "docs/index.md"), exemption("ns/r", "docs/a.md")];
+    const result = aggregate([inv], entries, "error");
+
+    expect(result.findings).toEqual([]);
+    expect(result.notes.map((n) => n.message)).toEqual([
+      "exempted: absence finding on docs/index.md (legacy debt)",
+    ]);
+  });
+});
+
 describe("aggregate — exemption audit", () => {
   it("reports a duplicate by rule and file and uses the first entry's metadata", () => {
     const inv = mkInv("ns/r", [mkFinding("ns/r", "absence", "docs/a.md")]);
