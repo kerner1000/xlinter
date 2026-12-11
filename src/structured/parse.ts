@@ -11,7 +11,7 @@ import {
   parseAllDocuments,
   type Document,
 } from "yaml";
-import type { ToJSContext } from "yaml/util";
+import { toJS, type ToJSContext } from "yaml/util";
 import { DocParseError, type DocFormat } from "../rule/types.js";
 import {
   makeDoc,
@@ -69,12 +69,12 @@ export function parseStructured(
           );
         }
       }
-      const lookup = sourceNodeLookup(doc);
+      const { value, lookup } = convertDocument(doc);
       return makeDoc(
         file,
         [
           {
-            value: doc.toJS(),
+            value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
             orderOf: (path) => lookup(path, true)?.steps,
             ...(format === "yaml" ? { sourceOf: sourceLookup(lookup, lineCounter) } : {}),
@@ -90,10 +90,10 @@ export function parseStructured(
       return makeDoc(
         file,
         docs.map((d, i) => {
-          const lookup = sourceNodeLookup(d);
+          const { value, lookup } = convertDocument(d);
           const orderOf: OrderOf = (path) => lookup(path, true)?.steps;
           return {
-            value: d.toJS(),
+            value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
             orderOf,
             sourceOf: sourceLookup(lookup, lineCounter),
@@ -111,7 +111,7 @@ export function parseStructured(
       const lineCounter = new LineCounter();
       const doc = parseDocument(fm.block, { lineCounter, keepSourceTokens: true });
       throwOnErrors(doc, file, fm.lineOffset);
-      const lookup = sourceNodeLookup(doc);
+      const { value, lookup } = convertDocument(doc);
       const base = positionLookup(lookup, lineCounter);
       const offset: PositionOf = (path) => {
         const p = base(path);
@@ -121,7 +121,7 @@ export function parseStructured(
       return makeDoc(
         file,
         [{
-          value: doc.toJS(),
+          value,
           positionOf: relocate(offset),
           orderOf: (path) => lookup(path, true)?.steps,
         }],
@@ -217,16 +217,37 @@ type SourceNodeLookup = (
   followAliases?: boolean,
 ) => { node: unknown; steps: readonly number[] } | undefined;
 
-/** Find the source pair or sequence item that supplied each path step. */
-function sourceNodeLookup(doc: Document): SourceNodeLookup {
-  const mapIndices = new WeakMap<YAMLMap, Map<string, number | undefined>>();
-  const conversion: ToJSContext = {
+/** Convert a YAML document once and bind lookups to its anchor map. */
+function convertDocument(doc: Document): {
+  value: unknown;
+  lookup: SourceNodeLookup;
+} {
+  const docCtx: ToJSContext = {
     anchors: new Map(),
     doc,
     keep: true,
     mapAsMap: false,
-    mapKeyWarned: true,
+    mapKeyWarned: false,
     maxAliasCount: 100,
+  };
+  const value: unknown = toJS(doc.contents, "", docCtx);
+  return { value, lookup: sourceNodeLookup(doc, docCtx) };
+}
+
+/** Find the source pair or sequence item that supplied each path step. */
+function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup {
+  const mapIndices = new WeakMap<YAMLMap, Map<string, number | undefined>>();
+  // Seed key probes from the document conversion's anchor map (so merge aliases
+  // inside complex keys stringify without throwing Unresolved alias) and disable
+  // the alias limit that convertDocument already enforced.
+  const conversion: ToJSContext = {
+    anchors: new Map(),
+    ...(docCtx.aliasResolveCache ? { aliasResolveCache: docCtx.aliasResolveCache } : {}),
+    doc,
+    keep: true,
+    mapAsMap: false,
+    mapKeyWarned: true,
+    maxAliasCount: -1,
   };
   const emptyMap = new YAMLMap();
 
@@ -237,11 +258,12 @@ function sourceNodeLookup(doc: Document): SourceNodeLookup {
     // Let yaml normalize other keys with a stand-in value. A merge key merges
     // the empty map and contributes no property of its own.
     const pair = new Pair(key, emptyMap);
+    conversion.anchors = new Map(docCtx.anchors);
     try {
       return Object.keys(pair.toJSON("", conversion))[0];
     } finally {
-      // Reuse the alias-resolution cache without carrying conversion state
-      // from one independent probe into the next.
+      // Drop probe-local entries without mutating docCtx.anchors, while keeping
+      // aliasResolveCache across calls.
       conversion.anchors.clear();
       delete conversion.onCreate;
     }
