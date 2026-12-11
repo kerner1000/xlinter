@@ -1,0 +1,8 @@
+%YAML 1.1
+---
+base: &b
+  x: 1
+"{ <<: *b }": old
+middle: 2
+? <<: *b
+: new

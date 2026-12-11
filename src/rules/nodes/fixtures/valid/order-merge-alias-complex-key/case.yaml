@@ -1,0 +1,12 @@
+# A complex key containing a YAML 1.1 << merge alias does not prevent locating
+# or ordering sibling keys in the same mapping.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.alpha", eq: 2 }
+  order:
+    - { before: "$.alpha", after: "$.beta" }
+expected:
+  outcome: pass
+  findings: []

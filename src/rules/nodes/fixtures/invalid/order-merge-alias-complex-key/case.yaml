@@ -1,0 +1,17 @@
+# A complex key containing a YAML 1.1 << merge alias still overwrites an
+# earlier string key with the same stringified name, so the winning pair has
+# no order of its own and produces an `other` finding.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$['{ <<: *b }']", eq: new }
+  order:
+    - { before: "$['{ <<: *b }']", after: "$.middle" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: other
+      docPath: "$['{ <<: *b }']"
+      messageIncludes: "which has no place of its own in the source"
