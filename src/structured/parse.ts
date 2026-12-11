@@ -1,5 +1,7 @@
 import {
   LineCounter,
+  Pair,
+  YAMLMap,
   isAlias,
   isCollection,
   isScalar,
@@ -9,6 +11,7 @@ import {
   parseAllDocuments,
   type Document,
 } from "yaml";
+import type { ToJSContext } from "yaml/util";
 import { DocParseError, type DocFormat } from "../rule/types.js";
 import {
   makeDoc,
@@ -66,14 +69,15 @@ export function parseStructured(
           );
         }
       }
+      const lookup = sourceNodeLookup(doc);
       return makeDoc(
         file,
         [
           {
             value: doc.toJS(),
-            positionOf: relocate(positionLookup(doc, lineCounter)),
-            orderOf: orderLookup(doc),
-            ...(format === "yaml" ? { sourceOf: sourceLookup(doc, lineCounter) } : {}),
+            positionOf: relocate(positionLookup(lookup, lineCounter)),
+            orderOf: (path) => lookup(path, true)?.steps,
+            ...(format === "yaml" ? { sourceOf: sourceLookup(lookup, lineCounter) } : {}),
           },
         ],
         embedded,
@@ -85,13 +89,17 @@ export function parseStructured(
       for (const d of docs) throwOnErrors(d, file);
       return makeDoc(
         file,
-        docs.map((d, i) => ({
-          value: d.toJS(),
-          positionOf: relocate(positionLookup(d, lineCounter)),
-          orderOf: orderLookup(d),
-          sourceOf: sourceLookup(d, lineCounter),
-          docIndex: i,
-        })),
+        docs.map((d, i) => {
+          const lookup = sourceNodeLookup(d);
+          const orderOf: OrderOf = (path) => lookup(path, true)?.steps;
+          return {
+            value: d.toJS(),
+            positionOf: relocate(positionLookup(lookup, lineCounter)),
+            orderOf,
+            sourceOf: sourceLookup(lookup, lineCounter),
+            docIndex: i,
+          };
+        }),
         embedded,
       );
     }
@@ -103,7 +111,8 @@ export function parseStructured(
       const lineCounter = new LineCounter();
       const doc = parseDocument(fm.block, { lineCounter, keepSourceTokens: true });
       throwOnErrors(doc, file, fm.lineOffset);
-      const base = positionLookup(doc, lineCounter);
+      const lookup = sourceNodeLookup(doc);
+      const base = positionLookup(lookup, lineCounter);
       const offset: PositionOf = (path) => {
         const p = base(path);
         if (!p || p.line === undefined) return p;
@@ -111,7 +120,11 @@ export function parseStructured(
       };
       return makeDoc(
         file,
-        [{ value: doc.toJS(), positionOf: relocate(offset), orderOf: orderLookup(doc) }],
+        [{
+          value: doc.toJS(),
+          positionOf: relocate(offset),
+          orderOf: (path) => lookup(path, true)?.steps,
+        }],
         embedded,
       );
     }
@@ -147,20 +160,9 @@ function relocator(
  * N + k for any k — they get no entry and the decode degrades instead of
  * reporting a confidently wrong position.
  */
-function sourceLookup(doc: Document, lineCounter: LineCounter): SourceOf {
+function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): SourceOf {
   return (path) => {
-    let node: unknown = doc.contents;
-    for (const key of path) {
-      if (isMap(node)) {
-        if (typeof key === "number") return undefined;
-        node = node.get(key, true);
-      } else if (isSeq(node)) {
-        if (typeof key !== "number") return undefined;
-        node = node.get(key, true);
-      } else {
-        return undefined;
-      }
-    }
+    const node = lookup(path)?.node;
     if (!isScalar(node) || node.type !== "BLOCK_LITERAL") return undefined;
     const src = node.srcToken;
     if (!src || src.type !== "block-scalar") return undefined;
@@ -199,20 +201,9 @@ function throwOnErrors(doc: Document, file: string, lineOffset = 0): void {
   }
 }
 
-function positionLookup(doc: Document, lineCounter: LineCounter): PositionOf {
+function positionLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): PositionOf {
   return (path) => {
-    let node: unknown = doc.contents;
-    for (const key of path) {
-      if (isMap(node)) {
-        if (typeof key === "number") return undefined;
-        node = node.get(key, true);
-      } else if (isSeq(node)) {
-        if (typeof key !== "number") return undefined;
-        node = node.get(key, true);
-      } else {
-        return undefined;
-      }
-    }
+    const node = lookup(path)?.node;
     if ((isScalar(node) || isCollection(node)) && node.range) {
       const pos = lineCounter.linePos(node.range[0]);
       return { line: pos.line, column: pos.col };
@@ -221,30 +212,69 @@ function positionLookup(doc: Document, lineCounter: LineCounter): PositionOf {
   };
 }
 
-/**
- * Where each step of a path sits in the source. `toJS` builds the plain values
- * nodes wrap, and JS objects list integer-like keys first, so the order has to
- * come from the parser's own pairs. A pair is matched by the key `toJS` gives
- * it, which for a scalar key is "" for null and `String(value)` otherwise
- * (`stringifyKey` in yaml's addPairToJSMap). An alias resolves to its anchored
- * node only for the steps below it, so content reached through an alias is
- * ordered where the alias is written and keeps the order written at the
- * anchor. Keys merged in by `<<` under YAML 1.1 have no pair of their own, and
- * keys `toJS` turns into objects (collections, YAML 1.1 timestamps) stringify
- * through the library's internals: both give undefined.
- */
-function orderLookup(doc: Document): OrderOf {
-  return (path) => {
+type SourceNodeLookup = (
+  path: readonly (string | number)[],
+  followAliases?: boolean,
+) => { node: unknown; steps: readonly number[] } | undefined;
+
+/** Find the source pair or sequence item that supplied each path step. */
+function sourceNodeLookup(doc: Document): SourceNodeLookup {
+  const mapIndices = new WeakMap<YAMLMap, Map<string, number | undefined>>();
+  const conversion: ToJSContext = {
+    anchors: new Map(),
+    doc,
+    keep: true,
+    mapAsMap: false,
+    mapKeyWarned: true,
+    maxAliasCount: 100,
+  };
+  const emptyMap = new YAMLMap();
+
+  function propertyName(key: unknown): string | undefined {
+    if (isScalar(key) && typeof key.value === "string" && key.value !== "<<") {
+      return key.value;
+    }
+    // Let yaml normalize other keys with a stand-in value. A merge key merges
+    // the empty map and contributes no property of its own.
+    const pair = new Pair(key, emptyMap);
+    try {
+      return Object.keys(pair.toJSON("", conversion))[0];
+    } finally {
+      // Reuse the alias-resolution cache without carrying conversion state
+      // from one independent probe into the next.
+      conversion.anchors.clear();
+      delete conversion.onCreate;
+    }
+  }
+
+  function indicesFor(map: YAMLMap): Map<string, number | undefined> {
+    let indices = mapIndices.get(map);
+    if (indices) return indices;
+    indices = new Map();
+    for (const [index, pair] of map.items.entries()) {
+      const name = propertyName(pair.key);
+      if (name === undefined) continue;
+      const key = isAlias(pair.key) ? pair.key.resolve(doc, conversion) : pair.key;
+      // An unsupported key can still overwrite a supported key with the same
+      // name. Record that winner so its value is never attributed to the old pair.
+      const supported =
+        key === null || (isScalar(key) && (key.value === null || typeof key.value !== "object"));
+      indices.set(name, supported ? index : undefined);
+    }
+    mapIndices.set(map, indices);
+    return indices;
+  }
+  return (path, followAliases = false) => {
     const steps: number[] = [];
     let node: unknown = doc.contents;
     for (const key of path) {
-      if (isAlias(node)) node = node.resolve(doc);
+      // For order, descendants take the alias's place and keep their order
+      // at the anchor. Its coordinates cannot locate the descendant itself.
+      if (followAliases && isAlias(node)) node = node.resolve(doc, conversion);
       if (isMap(node)) {
         if (typeof key !== "string") return undefined;
-        // `toJS` keeps the value of the last pair whose key stringifies alike,
-        // so the node holds that pair's value.
-        const i = node.items.findLastIndex((pair) => jsKey(doc, pair.key) === key);
-        if (i < 0) return undefined;
+        const i = indicesFor(node).get(key);
+        if (i === undefined) return undefined;
         steps.push(i);
         node = node.items[i]?.value;
       } else if (isSeq(node)) {
@@ -255,18 +285,8 @@ function orderLookup(doc: Document): OrderOf {
         return undefined;
       }
     }
-    return steps;
+    return { node, steps };
   };
-}
-
-function jsKey(doc: Document, key: unknown): string | undefined {
-  const resolved = isAlias(key) ? key.resolve(doc) : key;
-  if (resolved === null) return "";
-  if (!isScalar(resolved)) return undefined;
-  const value: unknown = resolved.value;
-  if (value === null) return "";
-  // An object is a YAML 1.1 timestamp or binary; a symbol is the 1.1 merge key.
-  return typeof value === "object" || typeof value === "symbol" ? undefined : String(value);
 }
 
 function extractFrontmatter(

@@ -1,6 +1,6 @@
 # Each constraint asks for the reverse of the written order, where content
-# reached through an alias is written at the alias. Integer-like keys and keys
-# reached through an alias get no line from the parser's lookup.
+# reached through an alias is written at the alias. Keys reached through an
+# alias get no line from the parser's lookup.
 options:
   parse: yaml
   select: "$"
@@ -23,6 +23,7 @@ expected:
       messageIncludes: "$.alpha must precede $.zeta"
     - file: doc.yaml
       kind: mismatch
+      line: 3
       docPath: "$['200']"
       messageIncludes: "$['10'] must precede $['200']"
     - file: doc.yaml

@@ -1,0 +1,9 @@
+"[ a ]": old
+first: 1
+middle: 2
+? [a]
+: new
+? [b]
+: previous
+last: 3
+"[ b ]": final

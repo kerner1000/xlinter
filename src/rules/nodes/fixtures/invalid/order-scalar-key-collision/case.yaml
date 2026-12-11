@@ -1,0 +1,19 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$['1']", eq: new }
+  order:
+    - { before: "$['1']", after: "$.middle" }
+    - { before: "$.tail", after: "$['1']" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 2
+      docPath: "$.middle"
+    - file: data.yaml
+      kind: mismatch
+      line: 3
+      docPath: "$['1']"
