@@ -1,0 +1,16 @@
+options:
+  parse: yaml
+  decode: { path: "$['1']", as: yaml }
+  select: "$"
+  assert:
+    - { path: "$.alpha", eq: 2 }
+  order:
+    - { before: "$.alpha", after: "$.zeta" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 5
+      docPath: "$.zeta"
+      embeddedIn: "$['1']"

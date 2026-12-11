@@ -1,0 +1,17 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$['[ a ]']", eq: new }
+    - { path: "$['[ b ]']", eq: final }
+  order:
+    - { before: "$['[ a ]']", after: "$.middle" }
+    - { before: "$.first", after: "$.middle" }
+    - { before: "$.last", after: "$['[ b ]']" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: other
+      docPath: "$['[ a ]']"
+      messageIncludes: "which has no place of its own in the source"
