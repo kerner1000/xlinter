@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { markdownlintRuleDoc } from "../../adapters/markdownlint/rule-docs.js";
 import { discoverConfigFile } from "../../config/extends.js";
 import { XlinterConfigError, type ResolvedConfig } from "../../config/types.js";
 import {
@@ -37,18 +38,26 @@ async function readDocs(
 
 export async function runExplain(positionals: string[], opts: ExplainCliOptions): Promise<number> {
   const id = positionals[0];
-  if (!id) throw XlinterConfigError.single("explain needs a rule type, instance id, or adapter rule id");
+  if (!id) {
+    throw XlinterConfigError.single("explain needs a rule type, instance id, adapter name, or adapter rule id");
+  }
 
-  const registry = builtinRegistry();
+  const lowerId = id.toLowerCase();
+  if (lowerId === "markdownlint") {
+    const docs = new URL("../../../docs/adapters/markdownlint.md", import.meta.url);
+    process.stdout.write(await readFile(docs, "utf8"));
+    return 0;
+  }
 
-  if (id.toLowerCase().startsWith("markdownlint/")) {
-    const upstream = id.slice("markdownlint/".length).toLowerCase();
+  if (lowerId.startsWith("markdownlint/")) {
+    const url = await markdownlintRuleDoc(id.slice("markdownlint/".length));
+    if (url === undefined) throw XlinterConfigError.single(`unknown markdownlint rule "${id}"`);
     process.stdout.write(
       [
         `# ${id}`,
         "",
         "Adapter rule: produced by the markdownlint adapter (exact-pinned upstream).",
-        `Upstream documentation: https://github.com/DavidAnson/markdownlint/blob/main/doc/${upstream}.md`,
+        `Upstream documentation: ${url}`,
         "",
         "Severity is controlled in .xlinter.yaml under adapters.markdownlint.rules;",
         '"off" entries are pushed into the passthrough config so disabled rules are never computed.',
@@ -59,6 +68,7 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
   }
 
   // Built-in types need no config, so a broken or missing config cannot hide their docs.
+  const registry = builtinRegistry();
   const asBuiltin = resolveType(registry, id);
   if (asBuiltin) {
     process.stdout.write(await readDocs(registry, asBuiltin));
