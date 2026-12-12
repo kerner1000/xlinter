@@ -1,0 +1,287 @@
+import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { lintProject } from "../../src/engine/engine.js";
+import { nodesRule } from "../../src/rules/nodes/rule.js";
+import { parseStructured } from "../../src/structured/parse.js";
+import { runFixtureCase } from "../../src/testing/harness.js";
+
+const fixtures = new URL("../../src/rules/nodes/fixtures/invalid/", import.meta.url);
+
+describe("structured position and source lookups", () => {
+  it("locates non-string scalar mapping keys and decodes literal blocks under them", () => {
+    const yaml = `default:
+  summary: fallback
+200:
+  summary: ok
+true:
+  flag: yes
+1.5:
+  ratio: high
+0x1F:
+  code: hex
+null:
+  empty: true
+404:
+  values: |
+    mode: lax
+`;
+    const doc = parseStructured("responses.yaml", yaml, "yaml");
+
+    expect(doc.select("$.default")[0]?.locator.line).toBe(2);
+    expect(doc.select("$['200']")[0]?.locator.line).toBe(4);
+    expect(doc.select("$.true.flag")[0]?.locator.line).toBe(6);
+    expect(doc.select("$['1.5'].ratio")[0]?.locator.line).toBe(8);
+    expect(doc.select("$['31'].code")[0]?.locator.line).toBe(10);
+    expect(doc.roots[0]?.get("")?.get("empty")?.locator.line).toBe(12);
+
+    const decoded = doc.select("$['404'].values")[0]!.decode("yaml");
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.degraded).toBe(false);
+    expect(decoded.doc.select("$.mode")[0]?.locator).toMatchObject({
+      line: 15,
+      column: 11,
+      embeddedIn: "$['404'].values",
+      docPath: "$.mode",
+    });
+  });
+
+  it("reports alias nodes and descendants at the alias site across yaml, yaml-multi, and frontmatter", () => {
+    const yaml = `port: &p 8080
+base: &base
+  name: web
+  nested:
+    leaf: ok
+copy: *base
+copyPort: *p
+items:
+  - *base
+`;
+    const doc = parseStructured("alias.yaml", yaml, "yaml");
+
+    expect(doc.select("$.copy")[0]?.locator).toMatchObject({ line: 6, column: 7 });
+    expect(doc.select("$.copy.name")[0]?.locator).toMatchObject({ line: 6, column: 7 });
+    expect(doc.select("$.copy.nested.leaf")[0]?.locator).toMatchObject({ line: 6, column: 7 });
+    expect(doc.select("$.copyPort")[0]?.locator).toMatchObject({ line: 7, column: 11 });
+    expect(doc.select("$.items[0]")[0]?.locator).toMatchObject({ line: 9, column: 5 });
+    expect(doc.select("$.items[0].name")[0]?.locator).toMatchObject({ line: 9, column: 5 });
+    // Inherited Object.prototype names must not fabricate an alias position.
+    expect(doc.select("$.copy")[0]?.get("toString")?.locator.line).toBeUndefined();
+
+    const multi = parseStructured(
+      "multi.yaml",
+      "first: 1\n---\nbase: &b\n  name: web\ncopy: *b\n",
+      "yaml-multi",
+    );
+    expect(multi.select("$.copy")[0]?.locator).toMatchObject({ line: 5, column: 7, docIndex: 1 });
+    expect(multi.select("$.copy.name")[0]?.locator).toMatchObject({
+      line: 5,
+      column: 7,
+      docIndex: 1,
+    });
+
+    const fm = parseStructured(
+      "doc.md",
+      "---\nbase: &b\n  name: web\ncopy: *b\n---\n# Heading\n",
+      "frontmatter",
+    );
+    expect(fm.select("$.copy")[0]?.locator).toMatchObject({ line: 4, column: 7 });
+    expect(fm.select("$.copy.name")[0]?.locator).toMatchObject({ line: 4, column: 7 });
+  });
+
+  it("keeps cross-alias order violation lines consistent with alias ordering", async () => {
+    const { result } = await runFixtureCase(
+      nodesRule,
+      fileURLToPath(new URL("order-mapping-keys", fixtures)),
+    );
+    const crossAlias = result.findings.find(
+      (f) => f.message === "order violation: $.copy.late must precede $.defaults.early",
+    );
+    expect(crossAlias).toMatchObject({
+      locator: { line: 10, docPath: "$.defaults.early" },
+      found: "$.copy.late (line 11) at or after $.defaults.early (line 10)",
+      remediation:
+        "Move $.copy.late (line 11) above $.defaults.early (line 10), or change the order constraint.",
+    });
+  });
+
+  it("decodes literal block scalars at or under an alias without degrading, and pins folded ones to the alias", () => {
+    const yaml = `raw: &raw |
+  mode: lax
+base: &b
+  literal: |
+    mode: lax
+  folded: >
+    mode: lax
+direct: *raw
+copy: *b
+`;
+    const doc = parseStructured("alias-decode.yaml", yaml, "yaml");
+
+    const direct = doc.select("$.direct")[0]!.decode("yaml");
+    expect(direct.ok).toBe(true);
+    if (!direct.ok) return;
+    expect(direct.degraded).toBe(false);
+    expect(direct.doc.select("$.mode")[0]?.locator).toMatchObject({
+      line: 2,
+      column: 9,
+      embeddedIn: "$.direct",
+    });
+
+    const nested = doc.select("$.copy.literal")[0]!.decode("yaml");
+    expect(nested.ok).toBe(true);
+    if (!nested.ok) return;
+    expect(nested.degraded).toBe(false);
+    expect(nested.doc.select("$.mode")[0]?.locator).toMatchObject({
+      line: 5,
+      column: 11,
+      embeddedIn: "$.copy.literal",
+    });
+
+    const folded = doc.select("$.copy.folded")[0]!.decode("yaml");
+    expect(folded.ok).toBe(true);
+    if (!folded.ok) return;
+    expect(folded.degraded).toBe(true);
+    expect(folded.doc.select("$.mode")[0]?.locator).toMatchObject({
+      line: 9,
+      column: 7,
+      embeddedIn: "$.copy.folded",
+    });
+  });
+
+  it("resolves YAML 1.1 and !!merge << keys for positions and decode while keeping order undefined", async () => {
+    const yaml = `%YAML 1.1
+---
+grand: &g
+  deep: 1
+baseA: &a
+  <<: *g
+  shared: from-a
+  config: |
+    zeta: 1
+  folded: >
+    zeta: 2
+baseB: &b
+  shared: from-b
+  onlyB: 2
+svc:
+  beforeOwn: own1
+  <<: [*a, *b]
+  afterOwn: own2
+inlineMerge:
+  <<:
+    direct: 9
+`;
+    const doc = parseStructured("merge.yaml", yaml, "yaml");
+
+    // Merged nodes have no document order of their own, but carry the merge-site line.
+    expect(doc.select("$.svc.shared")[0]).toMatchObject({
+      value: "from-a",
+      order: undefined,
+      locator: { line: 17, column: 8 },
+    });
+    expect(doc.select("$.svc.onlyB")[0]).toMatchObject({
+      value: 2,
+      order: undefined,
+      locator: { line: 17, column: 12 },
+    });
+    expect(doc.select("$.svc.deep")[0]).toMatchObject({
+      value: 1,
+      order: undefined,
+      locator: { line: 17, column: 8 },
+    });
+    expect(doc.select("$.inlineMerge.direct")[0]).toMatchObject({
+      value: 9,
+      order: undefined,
+      locator: { line: 21 },
+    });
+
+    // Literal block scalar under << decodes with exact inner lines and no degradation.
+    const mergedLit = doc.select("$.svc.config")[0]!.decode("yaml");
+    expect(mergedLit.ok).toBe(true);
+    if (!mergedLit.ok) return;
+    expect(mergedLit.degraded).toBe(false);
+    expect(mergedLit.doc.select("$.zeta")[0]?.locator).toMatchObject({
+      line: 9,
+      column: 11,
+      embeddedIn: "$.svc.config",
+    });
+    expect(mergedLit.doc.select("$.zeta")[0]?.order).toBeUndefined();
+
+    // Genuinely degraded scalar under << pins to the << alias site.
+    const mergedFolded = doc.select("$.svc.folded")[0]!.decode("yaml");
+    expect(mergedFolded.ok).toBe(true);
+    if (!mergedFolded.ok) return;
+    expect(mergedFolded.degraded).toBe(true);
+    expect(mergedFolded.doc.select("$.zeta")[0]?.locator).toMatchObject({
+      line: 17,
+      column: 8,
+      embeddedIn: "$.svc.folded",
+    });
+
+    // Own keys before/after << win over merged keys; merged null key matches yaml's String(null).
+    const ownOverrideDoc = parseStructured(
+      "override.yaml",
+      "%YAML 1.1\n---\nbase: &b\n  a: from-base\n  b: from-base\n  '[ k ]': from-base\n  null: |\n    mode: lax\nseq: &seq [*b]\nsvc:\n  a: own-before\n  ? [k]\n  : own-unsupported\n  <<: *seq\n  b: own-after\n",
+      "yaml",
+    );
+    expect(ownOverrideDoc.select("$.svc.a")[0]?.locator.line).toBe(11);
+    expect(ownOverrideDoc.select("$.svc.a")[0]?.order).toEqual([0, 2, 0]);
+    expect(ownOverrideDoc.select("$.svc.b")[0]?.locator.line).toBe(15);
+    expect(ownOverrideDoc.select("$.svc.b")[0]?.order).toEqual([0, 2, 3]);
+    expect(ownOverrideDoc.select("$.svc['[ k ]']")[0]?.locator.line).toBeUndefined();
+    const mergedNull = ownOverrideDoc.select("$.svc.null")[0]!.decode("yaml");
+    expect(mergedNull.ok).toBe(true);
+    if (!mergedNull.ok) return;
+    expect(mergedNull.degraded).toBe(false);
+    expect(mergedNull.doc.select("$.mode")[0]?.locator.line).toBe(8);
+
+    // End-to-end lintProject verifies no spurious degraded NOTE on YAML 1.1 << or YAML 1.2 !!merge.
+    const dir = mkdtempSync(join(tmpdir(), "xlinter-merge-decode-"));
+    try {
+      writeFileSync(
+        join(dir, ".xlinter.yaml"),
+        `version: 1
+discovery: walk
+ignore: [.xlinter.yaml]
+rules:
+  embedded-merge:
+    type: nodes
+    targets: { include: [doc.yaml, explicit.yaml] }
+    parse: yaml
+    decode: { path: "$.svc.config", as: yaml }
+    select: "$"
+    assert:
+      - { path: "$.zeta", eq: 2 }
+`,
+      );
+      writeFileSync(
+        join(dir, "doc.yaml"),
+        "%YAML 1.1\n---\nbase: &b\n  config: |\n    zeta: 1\nsvc:\n  <<: *b\n",
+      );
+      writeFileSync(
+        join(dir, "explicit.yaml"),
+        "base: &b\n  config: |\n    zeta: 1\nsvc:\n  !!merge <<: *b\n",
+      );
+
+      const run = await lintProject({ cwd: dir });
+      expect(run.notes).toEqual([]);
+      expect(run.findings).toMatchObject([
+        { locator: { file: "doc.yaml", line: 5, docPath: "$.zeta", embeddedIn: "$.svc.config" } },
+        {
+          locator: {
+            file: "explicit.yaml",
+            line: 3,
+            docPath: "$.zeta",
+            embeddedIn: "$.svc.config",
+          },
+        },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

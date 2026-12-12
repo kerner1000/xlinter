@@ -72,11 +72,15 @@ Evaluation notes:
   matches two or more carriers); a per-document check needs one document per file. A node precedes
   its own descendants. Content reached through an alias is ordered where the alias is written and
   keeps the order written at the anchor: with `copy: *defaults` written after `defaults: &defaults`,
-  every node under `$.copy` follows every node under `$.defaults`.
-- A matched node with no position of its own in the source cannot be ordered and produces an
+  every node under `$.copy` follows every node under `$.defaults`. Findings on such content carry
+  the alias's line, so a violation between two nodes under one alias names that line for both:
+  reorder them at the anchor.
+- A matched node with no place of its own in the source cannot be ordered and produces an
   `other` finding. Such nodes are keys merged in by a YAML 1.1 `<<` key and everything under
   them, nodes under a key that is a collection or a YAML 1.1 timestamp or binary value, and the
-  content of a decoded document whose carrier is one of these nodes.
+  content of a decoded document whose carrier is one of these nodes. Findings on merged keys
+  carry the line of the alias that merges them in, or their own line when the merged mapping is
+  written inline.
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
 - A failing `required` or `absent` check short-circuits the remaining checks of that assertion;
   the value checks (`eq`, `regex`, `enum`, `contains`, `notContains`) each run against every value
@@ -130,7 +134,8 @@ Notes:
 - Positions map exactly for literal block scalars, including explicit indentation indicators
   such as `|2-`. Folded (`>`) and quoted scalars re-wrap or unescape their source, so inner line N
   is not outer line N + k: those degrade to the carrier's own position and emit an advisory note
-  saying so.
+  saying so. A literal block reached through an alias or a YAML 1.1 `<<` key maps onto the lines
+  where its anchor writes it.
 
 ## Examples
 
