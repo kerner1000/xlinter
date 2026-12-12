@@ -1,0 +1,9 @@
+%YAML 1.1
+---
+ts:
+  2020-01-01:
+    v: 1
+bin:
+  !!binary SGVsbG8=:
+    v: 2
+normal: 3

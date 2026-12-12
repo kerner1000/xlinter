@@ -1,0 +1,16 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.steps[0].build", eq: 1 }
+    - { path: "$.steps[1].pack", eq: 2 }
+  order:
+    - { before: "$.steps[1].pack", after: "$.steps[0].build" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 2
+      docPath: "$.steps[0].build"
+      messageIncludes: "$.steps[1].pack must precede $.steps[0].build"

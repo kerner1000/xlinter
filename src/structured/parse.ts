@@ -4,6 +4,7 @@ import {
   YAMLMap,
   isAlias,
   isCollection,
+  isPair,
   isScalar,
   isMap,
   isSeq,
@@ -69,14 +70,14 @@ export function parseStructured(
           );
         }
       }
-      const { value, lookup } = convertDocument(doc);
+      const { value, lookup, orderOf } = convertDocument(doc);
       return makeDoc(
         file,
         [
           {
             value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
-            orderOf: (path) => lookup(path, true)?.steps,
+            orderOf,
             ...(format === "yaml" ? { sourceOf: sourceLookup(lookup, lineCounter) } : {}),
           },
         ],
@@ -90,8 +91,7 @@ export function parseStructured(
       return makeDoc(
         file,
         docs.map((d, i) => {
-          const { value, lookup } = convertDocument(d);
-          const orderOf: OrderOf = (path) => lookup(path, true)?.steps;
+          const { value, lookup, orderOf } = convertDocument(d);
           return {
             value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
@@ -111,7 +111,7 @@ export function parseStructured(
       const lineCounter = new LineCounter();
       const doc = parseDocument(fm.block, { lineCounter, keepSourceTokens: true });
       throwOnErrors(doc, file, fm.lineOffset);
-      const { value, lookup } = convertDocument(doc);
+      const { value, lookup, orderOf } = convertDocument(doc);
       const base = positionLookup(lookup, lineCounter);
       const offset: PositionOf = (path) => {
         const p = base(path);
@@ -123,7 +123,7 @@ export function parseStructured(
         [{
           value,
           positionOf: relocate(offset),
-          orderOf: (path) => lookup(path, true)?.steps,
+          orderOf,
         }],
         embedded,
       );
@@ -221,6 +221,7 @@ type SourceNodeLookup = (
 function convertDocument(doc: Document): {
   value: unknown;
   lookup: SourceNodeLookup;
+  orderOf: OrderOf;
 } {
   const docCtx: ToJSContext = {
     anchors: new Map(),
@@ -231,15 +232,20 @@ function convertDocument(doc: Document): {
     maxAliasCount: 100,
   };
   const value: unknown = toJS(doc.contents, "", docCtx);
-  return { value, lookup: sourceNodeLookup(doc, docCtx) };
+  const lookup = sourceNodeLookup(doc, docCtx);
+  return {
+    value,
+    lookup,
+    orderOf: (path) => lookup(path, true)?.steps,
+  };
 }
 
 /** Find the source pair or sequence item that supplied each path step. */
 function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup {
   const mapIndices = new WeakMap<YAMLMap, Map<string, number | undefined>>();
-  // Seed key probes from the document conversion's anchor map (so merge aliases
-  // inside complex keys stringify without throwing Unresolved alias) and disable
-  // the alias limit that convertDocument already enforced.
+  // Seed non-scalar key probes from the document conversion's anchor map (so
+  // merge aliases inside complex keys stringify without throwing Unresolved
+  // alias) and disable the alias limit that convertDocument already enforced.
   const conversion: ToJSContext = {
     anchors: new Map(),
     ...(docCtx.aliasResolveCache ? { aliasResolveCache: docCtx.aliasResolveCache } : {}),
@@ -258,7 +264,8 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     // Let yaml normalize other keys with a stand-in value. A merge key merges
     // the empty map and contributes no property of its own.
     const pair = new Pair(key, emptyMap);
-    conversion.anchors = new Map(docCtx.anchors);
+    // Scalar keys never read the anchor map, so avoid cloning it per scalar key.
+    if (!isScalar(key)) conversion.anchors = new Map(docCtx.anchors);
     try {
       return Object.keys(pair.toJSON("", conversion))[0];
     } finally {
@@ -269,6 +276,13 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     }
   }
 
+  function isSupportedKey(rawKey: unknown): boolean {
+    const key = isAlias(rawKey) ? rawKey.resolve(doc, conversion) : rawKey;
+    return (
+      key === null || (isScalar(key) && (key.value === null || typeof key.value !== "object"))
+    );
+  }
+
   function indicesFor(map: YAMLMap): Map<string, number | undefined> {
     let indices = mapIndices.get(map);
     if (indices) return indices;
@@ -276,12 +290,9 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     for (const [index, pair] of map.items.entries()) {
       const name = propertyName(pair.key);
       if (name === undefined) continue;
-      const key = isAlias(pair.key) ? pair.key.resolve(doc, conversion) : pair.key;
       // An unsupported key can still overwrite a supported key with the same
       // name. Record that winner so its value is never attributed to the old pair.
-      const supported =
-        key === null || (isScalar(key) && (key.value === null || typeof key.value !== "object"));
-      indices.set(name, supported ? index : undefined);
+      indices.set(name, isSupportedKey(pair.key) ? index : undefined);
     }
     mapIndices.set(map, indices);
     return indices;
@@ -303,6 +314,12 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
         if (typeof key !== "number" || key < 0 || key >= node.items.length) return undefined;
         steps.push(key);
         node = node.items[key];
+      } else if (isPair(node)) {
+        // Items of a !!pairs sequence are Pair nodes that convert to one-key objects.
+        if (typeof key !== "string") return undefined;
+        if (propertyName(node.key) !== key || !isSupportedKey(node.key)) return undefined;
+        steps.push(0);
+        node = node.value;
       } else {
         return undefined;
       }

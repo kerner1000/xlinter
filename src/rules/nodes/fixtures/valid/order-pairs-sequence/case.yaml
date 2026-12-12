@@ -1,0 +1,14 @@
+# Entries of a !!pairs sequence are ordered by their sequence position and
+# preserve parent-before-child ordering into each pair's value.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.steps[0].build", eq: 1 }
+    - { path: "$.steps[1].pack", eq: 2 }
+  order:
+    - { before: "$.steps[0]", after: "$.steps[0].build" }
+    - { before: "$.steps[0].build", after: "$.steps[1].pack" }
+expected:
+  outcome: pass
+  findings: []

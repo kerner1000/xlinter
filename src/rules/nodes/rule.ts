@@ -117,7 +117,7 @@ export const nodesRule = defineRule<Options>({
                 locator: { ...a.locator, file: target.relPath },
                 expected: `${o.before} before ${o.after}`,
                 found: `${where(b)} at or after ${where(a)}`,
-                remediation: `Move ${where(b)} above ${where(a)}, or change the order constraint.`,
+                remediation: orderRemediation(b, a, cmp),
               });
             }
           }
@@ -126,6 +126,24 @@ export const nodesRule = defineRule<Options>({
     }
   },
 });
+
+function orderRemediation(b: DocNode, a: DocNode, cmp: number): string {
+  if (cmp === 0) {
+    return `Change the order constraint: ${where(b)} cannot precede itself.`;
+  }
+  if (isStrictPrefix(a.order, b.order)) {
+    return `Change the order constraint: ${where(b)} is inside ${where(a)} and cannot precede it.`;
+  }
+  return `Move ${where(b)} above ${where(a)}, or change the order constraint.`;
+}
+
+function isStrictPrefix(
+  prefix: readonly number[] | undefined,
+  full: readonly number[] | undefined,
+): boolean {
+  if (!prefix || !full || prefix.length >= full.length) return false;
+  return prefix.every((v, i) => v === full[i]);
+}
 
 /** A node's docPath plus its line, which tells documents of one file apart. */
 function where(n: DocNode): string {
