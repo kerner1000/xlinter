@@ -13,7 +13,7 @@ const execFileAsync = promisify(execFile);
 
 /**
  * Resolve every root's file targets. Discovery is `tracked` (git ls-files) or
- * a gitignore-aware `walk`; `auto` picks tracked when the root is a git repo.
+ * a gitignore-aware `walk`; `auto` picks tracked for roots inside a Git work tree.
  * Nested checkouts are pruned, symlinked directories are never followed, and
  * targets are deduplicated by realpath across roots (symlink-published trees
  * must be linted once).
@@ -35,7 +35,9 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
         file: config.file,
       });
     }
-    const isGit = existsSync(path.join(absPath, ".git"));
+    const isGit =
+      existsSync(path.join(absPath, ".git")) ||
+      (config.discovery !== "walk" && await isInsideGitWorkTree(absPath));
     const root: TargetRoot = {
       absPath,
       kind: rootSpec.kind,
@@ -77,6 +79,16 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
   }
   targets.sort((a, b) => compareStrings(a.relPath, b.relPath));
   return { roots, targets };
+}
+
+async function isInsideGitWorkTree(rootAbs: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("git", ["-C", rootAbs, "rev-parse", "--is-inside-work-tree"]);
+    return stdout.trim() === "true";
+  } catch {
+    // Keep the discovery fallback when Git cannot recognize a root without a .git entry.
+    return false;
+  }
 }
 
 async function gitLsFiles(rootAbs: string): Promise<string[]> {

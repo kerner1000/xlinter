@@ -24,8 +24,9 @@ working directory unless absolute. For editor assistance, the package exports `x
 Relative root paths resolve from the entry config's directory, including roots inherited from a
 preset. Patterns match root-relative paths with `/` separators.
 
-- `auto` uses `tracked` for a root with a `.git` entry and `walk` otherwise.
-- `tracked` lists Git-tracked files that still exist on disk. Each root needs a `.git` entry.
+- `auto` uses `tracked` for roots inside a Git work tree and `walk` otherwise.
+- `tracked` lists Git-tracked files that still exist under each root. A root can be the top of a
+  Git work tree or any subdirectory within it.
 - `walk` scans the filesystem, honors the root's `.gitignore`, and skips nested Git checkouts.
 
 Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
