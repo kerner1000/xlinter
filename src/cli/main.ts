@@ -110,7 +110,7 @@ Usage:
     --fail-on error|warn        what fails the run (default error)
     --rules <id,id>             run only these rule instances
     --list-targets              print resolved targets and exit
-  xlinter explain <id>          print a rule type's, instance's, or adapter rule's docs
+  xlinter explain <id>          print rule docs, instance settings, adapter docs, or a rule link
                                 (plugin types and instances from --config or nearest config)
   xlinter rules [--check-docs]  list built-in and configured plugin rule types
                                 (--check-docs verifies built-in doc pages)

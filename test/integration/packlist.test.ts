@@ -98,6 +98,10 @@ describe("published package contents", () => {
     expect(targets.filter((target) => !packed.includes(target))).toEqual([]);
   });
 
+  it("packs the markdownlint adapter documentation", () => {
+    expect(packed).toContain("docs/adapters/markdownlint.md");
+  });
+
   it("omits source and declaration maps", () => {
     expect(packed.filter((file) => file.endsWith(".map"))).toEqual([]);
   });
