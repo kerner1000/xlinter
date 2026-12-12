@@ -91,29 +91,29 @@ export function parseSelector(input: string): Segment[] {
         segments.push({ kind: "wildcard" });
       } else if (/^-?\d+$/.test(inner)) {
         segments.push({ kind: "index", index: Number(inner) });
-      } else if (
-        (inner.startsWith("'") && inner.endsWith("'") && inner.length >= 2) ||
-        (inner.startsWith('"') && inner.endsWith('"') && inner.length >= 2)
-      ) {
-        segments.push({ kind: "key", key: inner.slice(1, -1) });
-      } else if (inner.includes(":")) {
-        throw new SelectorError(
-          "slice selectors '[a:b]' are reserved for a future xlinter version",
-          input,
-          col,
-        );
-      } else if (inner.includes(",")) {
-        throw new SelectorError(
-          "union selectors '[a,b]' are reserved for a future xlinter version",
-          input,
-          col,
-        );
       } else {
-        throw new SelectorError(
-          `unrecognized bracket selector [${inner}] — expected [*], [<index>], ['name'], or [?@.field ...]`,
-          input,
-          col,
-        );
+        const quoted = unquoteLiteral(inner);
+        if (quoted !== undefined) {
+          segments.push({ kind: "key", key: quoted });
+        } else if (hasTopLevel(inner, ",")) {
+          throw new SelectorError(
+            "union selectors '[a,b]' are reserved for a future xlinter version",
+            input,
+            col,
+          );
+        } else if (hasTopLevel(inner, ":")) {
+          throw new SelectorError(
+            "slice selectors '[a:b]' are reserved for a future xlinter version",
+            input,
+            col,
+          );
+        } else {
+          throw new SelectorError(
+            `unrecognized bracket selector [${inner}] — expected [*], [<index>], ['name'], or [?@.field ...]`,
+            input,
+            col,
+          );
+        }
       }
       i = close + 1;
       continue;
@@ -128,7 +128,7 @@ function parseFilter(expr: string, input: string, col: number): FilterConjunct[]
   if (body.startsWith("(") && body.endsWith(")")) {
     body = body.slice(1, -1).trim();
   }
-  if (body.includes("||")) {
+  if (hasTopLevel(body, "||")) {
     throw new SelectorError(
       "'||' is not supported in xlinter filters — use separate rule instances or an enum assertion",
       input,
@@ -206,12 +206,8 @@ function parseConjunct(part: string, input: string, col: number): FilterConjunct
 
 function parseLiteral(src: string, input: string, col: number): string | number {
   if (/^-?\d+(\.\d+)?$/.test(src)) return Number(src);
-  if (
-    (src.startsWith("'") && src.endsWith("'") && src.length >= 2) ||
-    (src.startsWith('"') && src.endsWith('"') && src.length >= 2)
-  ) {
-    return src.slice(1, -1);
-  }
+  const quoted = unquoteLiteral(src);
+  if (quoted !== undefined) return quoted;
   if (src.startsWith("@") || src.startsWith("$")) {
     throw new SelectorError(
       "filter comparisons must compare '@.field' against a number or quoted string literal",
@@ -226,8 +222,20 @@ function parseLiteral(src: string, input: string, col: number): string | number 
   );
 }
 
+/** Unquote a single quoted string literal; returns undefined if anything lies outside it. */
+function unquoteLiteral(src: string): string | undefined {
+  if (src.length < 2) return undefined;
+  const quote = src[0];
+  if (quote !== "'" && quote !== '"') return undefined;
+  return src.indexOf(quote, 1) === src.length - 1 ? src.slice(1, -1) : undefined;
+}
+
+function hasTopLevel(src: string, delim: string): boolean {
+  return splitTopLevel(src, delim).length > 1;
+}
+
 /** Split on a delimiter, ignoring occurrences inside quotes. */
-function splitTopLevel(src: string, delim: "&&"): string[] {
+function splitTopLevel(src: string, delim: string): string[] {
   const parts: string[] = [];
   let quote: string | undefined;
   let start = 0;

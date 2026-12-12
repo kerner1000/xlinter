@@ -1,0 +1,14 @@
+options:
+  parse: yaml
+  select: "$.steps[?@.run == 'npm test || true']"
+  assert:
+    - path: "$.run"
+      absent: true
+include: [ci.yaml]
+expected:
+  outcome: error
+  findings:
+    - file: ci.yaml
+      kind: forbidden
+      line: 2
+      docPath: "$.steps[0].run"
