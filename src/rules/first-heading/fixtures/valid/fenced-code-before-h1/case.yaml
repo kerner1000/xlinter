@@ -1,0 +1,7 @@
+# Comments and lower headings inside a fenced code block before the H1 are ignored.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

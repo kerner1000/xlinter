@@ -1,0 +1,7 @@
+# Tilde fences, nested shorter fences, mismatched fence chars, and backticks in a backtick info string.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

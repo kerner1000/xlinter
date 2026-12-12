@@ -1,0 +1,7 @@
+# Fences indented 0-3 spaces are tracked; 4-space lines are indented code, not fence openers.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

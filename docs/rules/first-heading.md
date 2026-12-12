@@ -31,10 +31,13 @@ metacharacters. The pattern is not implicitly anchored; write `^...$` to match t
 Scanning details:
 
 - A leading frontmatter block (`---` ... `---` or `...`) is skipped entirely.
-- The first line starting with `#` plus a space is taken as the H1; its text is trimmed before
-  matching.
-- If a lower-level heading (`##` through `######`) appears before any H1, the scan stops and the
-  file is reported as having no first-level heading.
+- Fenced code blocks (backtick `` ``` `` or tilde `~~~` fences indented 0–3 spaces, closed by a
+  matching fence of at least the same length, or extending to EOF when unclosed) are skipped so
+  comments (`# ...`) and lower headings inside code examples are ignored.
+- The first non-fenced line starting with `#` plus a space is taken as the H1; its text is trimmed
+  before matching.
+- If a lower-level heading (`##` through `######`) appears outside a fenced code block before any
+  H1, the scan stops and the file is reported as having no first-level heading.
 
 ## Examples
 
