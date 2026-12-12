@@ -482,6 +482,17 @@ describe("built CLI (dist/cli/main.js)", () => {
         ],
         error: "recursive descent '..' is reserved",
       },
+      {
+        name: "a quoted union selector",
+        rules: [
+          "  d:",
+          "    type: nodes",
+          "    parse: yaml",
+          '    select: "$[\'a\',\'b\']"',
+          '    assert: [{ path: "$", required: true }]',
+        ],
+        error: "union selectors '[a,b]' are reserved",
+      },
     ];
 
     async function writeConfig(rules: string[]): Promise<string> {

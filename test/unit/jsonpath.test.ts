@@ -60,8 +60,12 @@ describe("parseSelector — valid forms", () => {
     ]);
   });
 
-  it("treats a quoted name containing a comma as one name, not a union", () => {
+  it("treats a quoted name containing a comma or colon as one name", () => {
     expect(parseSelector("$['a,b']")).toEqual([{ kind: "key", key: "a,b" }]);
+    expect(parseSelector("$['a:b']")).toEqual([{ kind: "key", key: "a:b" }]);
+    expect(parseSelector("$['']")).toEqual([{ kind: "key", key: "" }]);
+    expect(parseSelector("$['a\"b']")).toEqual([{ kind: "key", key: 'a"b' }]);
+    expect(parseSelector('$["a\'b"]')).toEqual([{ kind: "key", key: "a'b" }]);
   });
 
   it("respects quotes when finding the closing bracket", () => {
@@ -111,10 +115,45 @@ describe("parseSelector — errors carry column info", () => {
     expect(parseSelector("$[?@.t == 'a]b']")).toEqual([
       { kind: "filter", conjuncts: [{ members: ["t"], op: "==", literal: "a]b" }] },
     ]);
+    expect(parseSelector("$.steps[?@.run == 'npm test || true']")).toEqual([
+      { kind: "key", key: "steps" },
+      {
+        kind: "filter",
+        conjuncts: [{ members: ["run"], op: "==", literal: "npm test || true" }],
+      },
+    ]);
+    expect(parseSelector('$.steps[?@.run == "npm test || true"]')).toEqual([
+      { kind: "key", key: "steps" },
+      {
+        kind: "filter",
+        conjuncts: [{ members: ["run"], op: "==", literal: "npm test || true" }],
+      },
+    ]);
+    expect(parseSelector("$[?(@.run == 'npm test || true')]")).toEqual([
+      {
+        kind: "filter",
+        conjuncts: [{ members: ["run"], op: "==", literal: "npm test || true" }],
+      },
+    ]);
+    expect(
+      parseSelector('$[?@.a == \'x || y\' && @.b != "p || q"]'),
+    ).toEqual([
+      {
+        kind: "filter",
+        conjuncts: [
+          { members: ["a"], op: "==", literal: "x || y" },
+          { members: ["b"], op: "!=", literal: "p || q" },
+        ],
+      },
+    ]);
   });
 
   it("rejects unsupported filter constructs precisely", () => {
     expect(errFor("$[?@.a == 1 || @.b == 2]").message).toContain("'||' is not supported");
+    expect(
+      errFor("$[?@.run == 'npm test || true' || @.run == 'ok']").message,
+    ).toContain("'||' is not supported");
+    expect(errFor("$[?@.a == 'x' 'y']").message).toContain("invalid filter literal");
     expect(errFor("$[?@.a < 3]").message).toContain(
       "filter comparisons support only '==' and '!='",
     );
@@ -135,8 +174,16 @@ describe("parseSelector — errors carry column info", () => {
     expect(e.column).toBe(2);
   });
 
-  it("reserves union selectors '[a,b]'", () => {
-    const e = errFor("$[a,b]");
+  it.each([
+    "$[a,b]",
+    "$['a','b']",
+    '$["a","b"]',
+    "$['a', 'b']",
+    '$[\'a\',"b"]',
+    "$['a:b', 'c']",
+    "$[0:2, 3]",
+  ])("reserves union selector %s", (selector) => {
+    const e = errFor(selector);
     expect(e.message).toContain("union selectors '[a,b]' are reserved");
     expect(e.column).toBe(2);
   });
@@ -159,9 +206,13 @@ describe("parseSelector — errors carry column info", () => {
     expect(e.column).toBe(3);
   });
 
-  it("rejects an unrecognized bracket body", () => {
-    const e = errFor("$[abc]");
-    expect(e.message).toContain("unrecognized bracket selector [abc]");
+  it.each([
+    ["$[abc]", "[abc]"],
+    ["$['a' 'b']", "['a' 'b']"],
+    ["$['a,b' 'c']", "['a,b' 'c']"],
+  ])("rejects an unrecognized bracket body %s", (selector, inner) => {
+    const e = errFor(selector);
+    expect(e.message).toContain(`unrecognized bracket selector ${inner}`);
     expect(e.column).toBe(2);
   });
 });
