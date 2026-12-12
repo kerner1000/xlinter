@@ -1,0 +1,7 @@
+# Frontmatter closed with "..." containing fence markers, followed by a body fence before the H1.
+options:
+  pattern: '^hello$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

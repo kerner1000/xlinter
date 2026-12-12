@@ -10,6 +10,32 @@ const options = z.strictObject({
   pattern: z.string().min(1),
 });
 
+const FENCE_OPEN = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/;
+
+interface FenceState {
+  readonly char: "`" | "~";
+  readonly length: number;
+}
+
+function openFence(line: string): FenceState | undefined {
+  const match = FENCE_OPEN.exec(line);
+  const marker = match?.[1];
+  if (!marker) return undefined;
+  const char = marker[0];
+  if (char !== "`" && char !== "~") return undefined;
+  const info = match[2] ?? "";
+  // CommonMark §4.5: backtick code fence info strings cannot contain backticks.
+  if (char === "`" && info.includes("`")) return undefined;
+  return { char, length: marker.length };
+}
+
+function closesFence(line: string, fence: FenceState): boolean {
+  const match = FENCE_CLOSE.exec(line);
+  const marker = match?.[1];
+  return marker !== undefined && marker[0] === fence.char && marker.length >= fence.length;
+}
+
 export const firstHeadingRule = defineRule<z.infer<typeof options>>({
   type: "first-heading",
   meta: {
@@ -22,7 +48,7 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
   async check(ctx) {
     for (const target of ctx.targets) {
       const text = await ctx.readText(target);
-      const lines = text.split("\n");
+      const lines = text.split(/\r?\n/);
       let i = 0;
       // Skip a leading frontmatter block.
       if (lines[0]?.trim() === "---") {
@@ -34,9 +60,19 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
           }
         }
       }
+      let fence: FenceState | undefined;
       let h1: { text: string; line: number } | undefined;
       for (; i < lines.length; i++) {
         const line = lines[i] ?? "";
+        if (fence) {
+          if (closesFence(line, fence)) fence = undefined;
+          continue;
+        }
+        const opened = openFence(line);
+        if (opened) {
+          fence = opened;
+          continue;
+        }
         if (line.startsWith("# ")) {
           h1 = { text: line.slice(2).trim(), line: i + 1 };
           break;

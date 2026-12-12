@@ -1,0 +1,11 @@
+# After skipping frontmatter and a fenced code block, a mismatch reports the real H1's line.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: guide.md
+      kind: mismatch
+      line: 8
+      messageIncludes: does not match the required pattern
