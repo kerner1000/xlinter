@@ -6,8 +6,8 @@ import type { ResolvedRuleEntry } from "../../src/config/types.js";
 import type { Target, TargetRoot } from "../../src/rule/types.js";
 
 /**
- * Edge cases the fixture harness cannot assert cleanly: CRLF line endings
- * (Git normalizes checked-in fixtures), tab-indented fence lines, and exact
+ * Edge cases the fixture harness cannot assert cleanly: non-LF line endings
+ * (Git normalizes CRLF in checked-in fixtures), tab-indented fence lines, and exact
  * expected/found payload fields.
  */
 
@@ -57,7 +57,10 @@ describe("first-heading fence and CRLF edge cases", () => {
     expect(inv.findings).toEqual([]);
   });
 
-  it("reports the real H1 line and trimmed expected/found on CRLF mismatch after fences", async () => {
+  it.each([
+    { name: "CRLF", lineEnding: "\r\n" },
+    { name: "CR", lineEnding: "\r" },
+  ])("reports the real H1 line and payload with $name endings", async ({ lineEnding }) => {
     const content = [
       "---",
       "title: Draft",
@@ -68,7 +71,7 @@ describe("first-heading fence and CRLF edge cases", () => {
       "",
       "# Wrong Title  ",
       "",
-    ].join("\r\n");
+    ].join(lineEnding);
 
     const inv = await runFirstHeading("guide.md", content);
     expect(inv.findings).toHaveLength(1);
