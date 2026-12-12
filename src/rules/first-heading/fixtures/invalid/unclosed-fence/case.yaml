@@ -1,0 +1,11 @@
+# An unclosed fenced code block extends to EOF, so any "# ..." inside it is not an H1.
+options:
+  pattern: '^.+$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: unclosed.md
+      kind: absence
+      line: 1
+      messageIncludes: no first-level heading

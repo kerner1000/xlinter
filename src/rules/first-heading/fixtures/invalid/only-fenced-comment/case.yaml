@@ -1,0 +1,11 @@
+# A "# ..." comment inside a fenced code block does not satisfy the rule when no real H1 exists.
+options:
+  pattern: '^.+$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: only-code.md
+      kind: absence
+      line: 1
+      messageIncludes: no first-level heading

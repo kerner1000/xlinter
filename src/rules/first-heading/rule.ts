@@ -1,4 +1,6 @@
 import path from "node:path";
+import type { MicromarkToken } from "markdownlint";
+import { lint as lintMarkdown } from "markdownlint/sync";
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
 
@@ -9,6 +11,41 @@ const options = z.strictObject({
    */
   pattern: z.string().min(1),
 });
+
+function fencedCodeLines(body: string): ReadonlySet<number> {
+  const lines = new Set<number>();
+  lintMarkdown({
+    strings: { body },
+    config: { default: false, "xlinter-collect-fences": true },
+    frontMatter: null,
+    noInlineConfig: true,
+    customRules: [
+      {
+        names: ["xlinter-collect-fences"],
+        description: "Collect fenced code lines for first-heading",
+        tags: ["code"],
+        parser: "micromark",
+        function: (params) => collectFencedCodeLines(params.parsers.micromark.tokens, lines),
+      },
+    ],
+  });
+  return lines;
+}
+
+function collectFencedCodeLines(tokens: readonly MicromarkToken[], lines: Set<number>): void {
+  const pending = [...tokens];
+  for (let token = pending.pop(); token !== undefined; token = pending.pop()) {
+    // markdownlint can reparse raw HTML blocks into synthetic Markdown tokens.
+    if (token.type === "htmlFlow") continue;
+    if (token.type === "codeFenced") {
+      // The end position is exclusive, so column one leaves its line outside the fence.
+      const lastLine = token.endColumn === 1 ? token.endLine - 1 : token.endLine;
+      for (let line = token.startLine; line <= lastLine; line++) lines.add(line);
+    } else {
+      for (const child of token.children) pending.push(child);
+    }
+  }
+}
 
 export const firstHeadingRule = defineRule<z.infer<typeof options>>({
   type: "first-heading",
@@ -22,7 +59,7 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
   async check(ctx) {
     for (const target of ctx.targets) {
       const text = await ctx.readText(target);
-      const lines = text.split("\n");
+      const lines = text.split(/\r\n|\r|\n/);
       let i = 0;
       // Skip a leading frontmatter block.
       if (lines[0]?.trim() === "---") {
@@ -34,8 +71,11 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
           }
         }
       }
+      const bodyStart = i;
+      const fencedLines = fencedCodeLines(lines.slice(bodyStart).join("\n"));
       let h1: { text: string; line: number } | undefined;
       for (; i < lines.length; i++) {
+        if (fencedLines.has(i - bodyStart + 1)) continue;
         const line = lines[i] ?? "";
         if (line.startsWith("# ")) {
           h1 = { text: line.slice(2).trim(), line: i + 1 };

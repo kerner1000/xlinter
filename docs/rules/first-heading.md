@@ -31,10 +31,12 @@ metacharacters. The pattern is not implicitly anchored; write `^...$` to match t
 Scanning details:
 
 - A leading frontmatter block (`---` ... `---` or `...`) is skipped entirely.
-- The first line starting with `#` plus a space is taken as the H1; its text is trimmed before
-  matching.
-- If a lower-level heading (`##` through `######`) appears before any H1, the scan stops and the
-  file is reported as having no first-level heading.
+- The Markdown parser identifies backtick and tilde fenced code blocks. An unclosed fence ends with
+  its containing block or the document. Fence markers inside HTML blocks are literal text.
+- The first non-fenced line starting with `#` plus a space is taken as the H1; its text is trimmed
+  before matching.
+- If a lower-level heading (`##` through `######`) appears outside a fenced code block before any
+  H1, the scan stops and the file is reported as having no first-level heading.
 
 ## Examples
 
