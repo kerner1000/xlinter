@@ -1,0 +1,7 @@
+# List fences end at the item boundary or a relative closing fence. HTML markers are literal.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

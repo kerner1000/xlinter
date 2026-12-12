@@ -31,9 +31,8 @@ metacharacters. The pattern is not implicitly anchored; write `^...$` to match t
 Scanning details:
 
 - A leading frontmatter block (`---` ... `---` or `...`) is skipped entirely.
-- Fenced code blocks (backtick `` ``` `` or tilde `~~~` fences indented 0–3 spaces, closed by a
-  matching fence of at least the same length, or extending to EOF when unclosed) are skipped so
-  comments (`# ...`) and lower headings inside code examples are ignored.
+- The Markdown parser identifies backtick and tilde fenced code blocks. An unclosed fence ends with
+  its containing block or the document. Fence markers inside HTML blocks are literal text.
 - The first non-fenced line starting with `#` plus a space is taken as the H1; its text is trimmed
   before matching.
 - If a lower-level heading (`##` through `######`) appears outside a fenced code block before any
