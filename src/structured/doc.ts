@@ -19,8 +19,8 @@ export interface DocNode {
   /** Structural address within the document, e.g. ["groups", 0, "rules", 2]. */
   readonly path: readonly (string | number)[];
   /**
-   * Where the node is written in its file, as a key that `compareDocOrder`
-   * compares element-wise: the document's index, then the index of the mapping
+   * Where the node is written in its file, compared element-wise with a
+   * prefix sorting first: the document's index, then the index of the mapping
    * pair or sequence item each step of `path` goes through in the source. A
    * decoded document's keys start with its carrier's key. Undefined when the
    * node has no place of its own in the source: some step of `path` goes

@@ -1,0 +1,20 @@
+# YAML 1.1 timestamp and binary mapping keys convert to JS objects, so nodes
+# under them have no order of their own and produce `other` findings.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.normal", eq: 3 }
+  order:
+    - { before: "$.ts.*.v", after: "$.normal" }
+    - { before: "$.bin.*.v", after: "$.normal" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: other
+      messageIncludes: "$.ts.*.v"
+    - file: data.yaml
+      kind: other
+      docPath: "$.bin.Hello.v"
+      messageIncludes: "$.bin.*.v"

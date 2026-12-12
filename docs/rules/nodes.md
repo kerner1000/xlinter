@@ -66,10 +66,13 @@ Evaluation notes:
 - Document order is the order in which nodes are written in the file. Mapping keys compare by
   position, not by name, and integer-like keys stay where they are written. Sequence items compare
   by index. With `parse: yaml-multi`, an earlier document precedes a later one. Documents decoded
-  from several carriers follow the order of their carriers. A node precedes its own descendants.
-  Content reached through an alias is ordered where the alias is written and keeps the order
-  written at the anchor: with `copy: *defaults` written after `defaults: &defaults`, every node
-  under `$.copy` follows every node under `$.defaults`.
+  from several carriers follow the order of their carriers. Because every match of `before` must
+  precede every match of `after` across the whole file, a constraint whose two selectors both match
+  in every document fails once a `yaml-multi` file has two or more documents (or `decode.path`
+  matches two or more carriers); a per-document check needs one document per file. A node precedes
+  its own descendants. Content reached through an alias is ordered where the alias is written and
+  keeps the order written at the anchor: with `copy: *defaults` written after `defaults: &defaults`,
+  every node under `$.copy` follows every node under `$.defaults`.
 - A matched node with no position of its own in the source cannot be ordered and produces an
   `other` finding. Such nodes are keys merged in by a YAML 1.1 `<<` key and everything under
   them, nodes under a key that is a collection or a YAML 1.1 timestamp or binary value, and the
@@ -173,5 +176,7 @@ Set the named field on the named node to a value satisfying the assertion — th
 `expected`/`found` pair states the exact gap, and its locator carries the document path (and line,
 when the parser can supply one) of the offending node. For `forbidden` findings, remove the field.
 For an order violation, move the `before` node above the `after` node, or correct the constraint.
+For an `other` finding from an order constraint, write the merged or keyed content at its own place
+in the file, or change the constraint so it does not select unorderable nodes.
 For `parse-error` findings, fix the file's syntax first; assertions run only on content that
 parses.
