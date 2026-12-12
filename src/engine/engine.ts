@@ -1,6 +1,6 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
-import { lstat, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { discoverConfigFile, loadConfig } from "../config/extends.js";
 import {
@@ -330,38 +330,74 @@ function assertRulesExist(ids: readonly string[] | undefined, config: ResolvedCo
   }
 }
 
+export interface PathStat {
+  isDirectory(): boolean;
+  isSymbolicLink(): boolean;
+  dev: number;
+  ino: number;
+}
+
+export interface PathFsOps {
+  lstat(p: string): Promise<PathStat>;
+  stat(p: string): Promise<Pick<PathStat, "isDirectory">>;
+  realpath(p: string): Promise<string>;
+  readdir(p: string): Promise<string[]>;
+}
+
+const realPathFsOps: PathFsOps = { lstat, stat, realpath, readdir };
+
 /**
  * Whether an absolute path is a lint path or lies inside one, or undefined when no paths restrict
  * the run. Targets, finding locators, and exemption files all go through this one test.
  * `resolveTargets` keeps the configured root spelling. Match both that spelling and arguments
- * that arrive through directory aliases, while keeping file and symlink target basenames lexical.
+ * that arrive through directory aliases or case/Unicode variants, while keeping file symlinks
+ * scoped to their own entry rather than their target file.
  */
-async function lintPathMatcher(
+export async function lintPathMatcher(
   paths: readonly string[] | undefined,
   cwd: string,
   roots: readonly TargetRoot[],
+  ops: PathFsOps = realPathFsOps,
 ): Promise<((absPath: string) => boolean) | undefined> {
   if (!paths || paths.length === 0) return undefined;
-  const rootPaths = roots.map((root) => root.absPath);
-  const rootAliases = (await Promise.all(rootPaths.map(async (lexical) => ({
-    lexical,
-    physical: await realpath(lexical).catch(() => lexical),
-  })))).filter(({ lexical, physical }) => lexical !== physical);
-  const rootSpellings = [...rootPaths, ...rootAliases.map(({ physical }) => physical)];
 
-  const candidates = await Promise.all(paths.map(async (p) => {
-    const resolved = path.resolve(cwd, p);
-    const canonical = await canonicalizeLintPath(resolved, rootSpellings);
-    const spellings = [resolved, canonical];
-    for (const { lexical, physical } of rootAliases) {
-      if (withinPath(canonical, physical)) {
-        spellings.push(path.join(lexical, path.relative(physical, canonical)));
-      } else if (withinPath(physical, canonical)) {
-        spellings.push(lexical);
-      }
+  const realCache = new Map<string, Promise<string | undefined>>();
+  const realpathCached = (p: string): Promise<string | undefined> => {
+    let entry = realCache.get(p);
+    if (!entry) {
+      entry = ops.realpath(p).catch(() => undefined);
+      realCache.set(p, entry);
     }
-    return spellings;
-  }));
+    return entry;
+  };
+  const dirCache = new Map<string, Promise<string[]>>();
+
+  const rootAliases = (
+    await Promise.all(
+      roots.map(async (root) => ({
+        lexical: root.absPath,
+        physical: (await realpathCached(root.absPath)) ?? root.absPath,
+      })),
+    )
+  ).filter(({ lexical, physical }) => lexical !== physical);
+
+  const candidates = await Promise.all(
+    paths.map(async (p) => {
+      const resolved = path.resolve(cwd, p);
+      const baseSpellings = await lintPathSpellings(resolved, realpathCached, dirCache, ops);
+      const spellings = [resolved, ...baseSpellings];
+      for (const candidate of baseSpellings) {
+        for (const { lexical, physical } of rootAliases) {
+          if (withinPath(candidate, physical)) {
+            spellings.push(path.join(lexical, path.relative(physical, candidate)));
+          } else if (withinPath(physical, candidate)) {
+            spellings.push(lexical);
+          }
+        }
+      }
+      return spellings;
+    }),
+  );
   const absPaths = [...new Set(candidates.flat())];
 
   // Every rule instance asks about the same targets, so each path is compared only once.
@@ -381,37 +417,66 @@ function withinPath(candidate: string, boundary: string): boolean {
   return candidate === boundary || candidate.startsWith(prefix);
 }
 
-async function canonicalizeLintPath(
+async function lintPathSpellings(
   resolved: string,
-  rootPaths: readonly string[],
-): Promise<string> {
+  realpathCached: (p: string) => Promise<string | undefined>,
+  dirCache: Map<string, Promise<string[]>>,
+  ops: PathFsOps,
+): Promise<string[]> {
   try {
-    const lst = await lstat(resolved);
+    const lst = await ops.lstat(resolved);
     if (lst.isDirectory()) {
-      return await realpath(resolved);
+      return [(await realpathCached(resolved)) ?? resolved];
     }
     const parent = path.dirname(resolved);
-    const lexical =
-      parent === resolved
-        ? resolved
-        : path.join(await realpath(parent), path.basename(resolved));
-    if (lst.isSymbolicLink()) {
-      try {
-        if ((await stat(resolved)).isDirectory()) {
-          // A symlink to a directory outside every root (e.g. a symlinked repo path) narrows that
-          // physical tree; one at or inside a root stays lexical so it matches the target or
-          // symlinked root as resolveTargets built it.
-          const insideRoot = rootPaths.some((root) => withinPath(lexical, root));
-          if (!insideRoot) return await realpath(resolved);
-        }
-      } catch {
-        // Dangling symlink or unreadable target: keep lexical basename under real parent.
-      }
+    const realParent = parent === resolved ? resolved : ((await realpathCached(parent)) ?? parent);
+    const base = path.basename(resolved);
+    const lexical = parent === resolved ? resolved : path.join(realParent, base);
+    if (!lst.isSymbolicLink()) {
+      const physical = await realpathCached(resolved);
+      return physical !== undefined && physical !== lexical ? [lexical, physical] : [lexical];
     }
-    return lexical;
+    const spellings = [lexical];
+    if (parent !== resolved) {
+      const diskName = await onDiskEntryName(realParent, base, lst, dirCache, ops);
+      if (diskName !== undefined) spellings.push(path.join(realParent, diskName));
+    }
+    try {
+      if ((await ops.stat(resolved)).isDirectory()) {
+        const physical = await realpathCached(resolved);
+        if (physical !== undefined) spellings.push(physical);
+      }
+    } catch {
+      // Dangling symlink or unreadable target: keep lexical spelling(s) under real parent.
+    }
+    return spellings;
   } catch {
-    return resolved;
+    return [resolved];
   }
+}
+
+async function onDiskEntryName(
+  realParent: string,
+  base: string,
+  lst: PathStat,
+  dirCache: Map<string, Promise<string[]>>,
+  ops: PathFsOps,
+): Promise<string | undefined> {
+  let entriesPromise = dirCache.get(realParent);
+  if (!entriesPromise) {
+    entriesPromise = ops.readdir(realParent).catch(() => []);
+    dirCache.set(realParent, entriesPromise);
+  }
+  const entries = await entriesPromise;
+  if (entries.includes(base)) return undefined;
+  const folded = base.normalize("NFKC").toLowerCase();
+  const matches = entries.filter((entry) => entry.normalize("NFKC").toLowerCase() === folded);
+  if (matches.length === 1) return matches[0];
+  for (const entry of matches) {
+    const st = await ops.lstat(path.join(realParent, entry)).catch(() => undefined);
+    if (st && st.dev === lst.dev && st.ino === lst.ino) return entry;
+  }
+  return undefined;
 }
 
 async function runInstance(
