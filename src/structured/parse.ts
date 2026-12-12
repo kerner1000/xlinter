@@ -162,7 +162,7 @@ function relocator(
  */
 function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): SourceOf {
   return (path) => {
-    const node = lookup(path)?.node;
+    const node = lookup(path, { followMerges: true, resolveFinalAlias: true })?.node;
     if (!isScalar(node) || node.type !== "BLOCK_LITERAL") return undefined;
     const src = node.srcToken;
     if (!src || src.type !== "block-scalar") return undefined;
@@ -203,8 +203,13 @@ function throwOnErrors(doc: Document, file: string, lineOffset = 0): void {
 
 function positionLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): PositionOf {
   return (path) => {
-    const node = lookup(path)?.node;
-    if ((isScalar(node) || isCollection(node)) && node.range) {
+    const found = lookup(path, { followMerges: true });
+    if (!found) return undefined;
+    // Content reached through an alias (or a << merge alias) reports at the
+    // alias site so findings distinguish alias uses and stay consistent with
+    // document order, which places aliased content where the alias is written.
+    const node = found.anchorRef ?? found.node;
+    if ((isScalar(node) || isCollection(node) || isAlias(node)) && node.range) {
       const pos = lineCounter.linePos(node.range[0]);
       return { line: pos.line, column: pos.col };
     }
@@ -212,10 +217,15 @@ function positionLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): Pos
   };
 }
 
+interface LookupOptions {
+  followMerges?: boolean;
+  resolveFinalAlias?: boolean;
+}
+
 type SourceNodeLookup = (
   path: readonly (string | number)[],
-  followAliases?: boolean,
-) => { node: unknown; steps: readonly number[] } | undefined;
+  options?: LookupOptions,
+) => { node: unknown; steps: readonly number[]; anchorRef: unknown } | undefined;
 
 /** Convert a YAML document once and bind lookups to its anchor map. */
 function convertDocument(doc: Document): {
@@ -236,13 +246,19 @@ function convertDocument(doc: Document): {
   return {
     value,
     lookup,
-    orderOf: (path) => lookup(path, true)?.steps,
+    orderOf: (path) => lookup(path)?.steps,
   };
+}
+
+interface MapIndexInfo {
+  indices: Map<string, number | undefined>;
+  merges: unknown[];
 }
 
 /** Find the source pair or sequence item that supplied each path step. */
 function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup {
-  const mapIndices = new WeakMap<YAMLMap, Map<string, number | undefined>>();
+  const mapInfo = new WeakMap<YAMLMap, MapIndexInfo>();
+  const mergedMapIndices = new WeakMap<YAMLMap, Map<string, number | undefined>>();
   // Seed non-scalar key probes from the document conversion's anchor map (so
   // merge aliases inside complex keys stringify without throwing Unresolved
   // alias) and disable the alias limit that convertDocument already enforced.
@@ -257,18 +273,32 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
   };
   const emptyMap = new YAMLMap();
 
-  function propertyName(key: unknown): string | undefined {
+  /**
+   * The property name `toJS` gives a mapping key, or undefined for a merge key.
+   * A merge source's keys are named the way yaml's mergeValue installs them:
+   * `source.toJSON(null, ctx, Map)` keeps raw JS keys and
+   * `Object.defineProperty` coerces them with `String`, so a null key is
+   * `"null"` there and `""` in an ordinary mapping.
+   */
+  function propertyName(key: unknown, asMergeSource = false): string | undefined {
     if (isScalar(key) && typeof key.value === "string" && key.value !== "<<") {
       return key.value;
     }
     // Let yaml normalize other keys with a stand-in value. A merge key merges
     // the empty map and contributes no property of its own.
     const pair = new Pair(key, emptyMap);
+    conversion.mapAsMap = asMergeSource;
     // Scalar keys never read the anchor map, so avoid cloning it per scalar key.
     if (!isScalar(key)) conversion.anchors = new Map(docCtx.anchors);
     try {
-      return Object.keys(pair.toJSON("", conversion))[0];
+      const converted = pair.toJSON("", conversion);
+      if (converted instanceof Map) {
+        for (const k of converted.keys()) return String(k);
+        return undefined;
+      }
+      return Object.keys(converted)[0];
     } finally {
+      conversion.mapAsMap = false;
       // Drop probe-local entries without mutating docCtx.anchors, while keeping
       // aliasResolveCache across calls.
       conversion.anchors.clear();
@@ -283,33 +313,98 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     );
   }
 
-  function indicesFor(map: YAMLMap): Map<string, number | undefined> {
-    let indices = mapIndices.get(map);
-    if (indices) return indices;
-    indices = new Map();
+  function mapInfoFor(map: YAMLMap): MapIndexInfo {
+    let info = mapInfo.get(map);
+    if (info) return info;
+    const indices = new Map<string, number | undefined>();
+    const merges: unknown[] = [];
     for (const [index, pair] of map.items.entries()) {
       const name = propertyName(pair.key);
-      if (name === undefined) continue;
+      if (name === undefined) {
+        merges.push(pair.value);
+        continue;
+      }
       // An unsupported key can still overwrite a supported key with the same
       // name. Record that winner so its value is never attributed to the old pair.
       indices.set(name, isSupportedKey(pair.key) ? index : undefined);
     }
-    mapIndices.set(map, indices);
+    info = { indices, merges };
+    mapInfo.set(map, info);
+    return info;
+  }
+
+  function mergedIndicesFor(map: YAMLMap): Map<string, number | undefined> {
+    let indices = mergedMapIndices.get(map);
+    if (indices) return indices;
+    indices = new Map();
+    for (const [index, pair] of map.items.entries()) {
+      const name = propertyName(pair.key, true);
+      if (name === undefined) continue;
+      indices.set(name, isSupportedKey(pair.key) ? index : undefined);
+    }
+    mergedMapIndices.set(map, indices);
     return indices;
   }
-  return (path, followAliases = false) => {
+
+  function resolveMerged(
+    map: YAMLMap,
+    key: string,
+    visited: Set<YAMLMap>,
+  ): { value: unknown; ref: unknown } | undefined {
+    const { merges } = mapInfoFor(map);
+    for (const mergeVal of merges) {
+      const topRef = isAlias(mergeVal) ? mergeVal : undefined;
+      const resolved = isAlias(mergeVal) ? mergeVal.resolve(doc, conversion) : mergeVal;
+      const sources: { target: unknown; ref: unknown }[] = isSeq(resolved)
+        ? resolved.items.map((item) => ({
+            target: isAlias(item) ? item.resolve(doc, conversion) : item,
+            ref: topRef ?? (isAlias(item) ? item : undefined),
+          }))
+        : [{ target: resolved, ref: topRef }];
+      for (const { target, ref } of sources) {
+        if (!isMap(target) || visited.has(target)) continue;
+        visited.add(target);
+        const own = mergedIndicesFor(target);
+        if (own.has(key)) {
+          const i = own.get(key);
+          if (i === undefined) return undefined;
+          return { value: target.items[i]?.value, ref };
+        }
+        const nested = resolveMerged(target, key, visited);
+        if (nested) return { value: nested.value, ref: ref ?? nested.ref };
+      }
+    }
+    return undefined;
+  }
+
+  return (path, options = {}) => {
+    const { followMerges = false, resolveFinalAlias = false } = options;
     const steps: number[] = [];
     let node: unknown = doc.contents;
+    let anchorRef: unknown = undefined;
     for (const key of path) {
-      // For order, descendants take the alias's place and keep their order
-      // at the anchor. Its coordinates cannot locate the descendant itself.
-      if (followAliases && isAlias(node)) node = node.resolve(doc, conversion);
+      // Descendants take the alias's place in document order and keep their
+      // order at the anchor; positionLookup uses anchorRef for the alias site.
+      if (isAlias(node)) {
+        anchorRef ??= node;
+        node = node.resolve(doc, conversion);
+      }
       if (isMap(node)) {
         if (typeof key !== "string") return undefined;
-        const i = indicesFor(node).get(key);
-        if (i === undefined) return undefined;
-        steps.push(i);
-        node = node.items[i]?.value;
+        const info = mapInfoFor(node);
+        if (info.indices.has(key)) {
+          const i = info.indices.get(key);
+          if (i === undefined) return undefined;
+          steps.push(i);
+          node = node.items[i]?.value;
+        } else if (followMerges && info.merges.length > 0) {
+          const merged = resolveMerged(node, key, new Set([node]));
+          if (!merged) return undefined;
+          anchorRef ??= merged.ref;
+          node = merged.value;
+        } else {
+          return undefined;
+        }
       } else if (isSeq(node)) {
         if (typeof key !== "number" || key < 0 || key >= node.items.length) return undefined;
         steps.push(key);
@@ -324,7 +419,11 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
         return undefined;
       }
     }
-    return { node, steps };
+    if (resolveFinalAlias && isAlias(node)) {
+      anchorRef ??= node;
+      node = node.resolve(doc, conversion);
+    }
+    return { node, steps, anchorRef };
   };
 }
 
