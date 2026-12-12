@@ -4,6 +4,7 @@ import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getVersion as getMarkdownlintVersion } from "markdownlint";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunResult } from "../../src/index.js";
 
@@ -671,6 +672,46 @@ describe("built CLI (dist/cli/main.js)", () => {
       const { code, stdout } = await runCli(["explain", "file-name"], projectRoot);
       expect(code).toBe(0);
       expect(stdout.trim().length).toBeGreaterThan(0);
+    },
+  );
+});
+
+describe("markdownlint explanations through the built CLI", () => {
+  let cwd: string;
+
+  beforeAll(async () => {
+    cwd = await mkdtemp(path.join(tmpdir(), "xlinter-explain-markdownlint-"));
+    fixtureDirs.push(cwd);
+  });
+
+  function explain(ref: string) {
+    return runCli(["explain", ref, "--config", "missing.yaml"], cwd);
+  }
+
+  it("prints the adapter page verbatim", async () => {
+    const docs = await readFile(path.join(projectRoot, "docs/adapters/markdownlint.md"), "utf8");
+    expect(await explain("markdownlint")).toEqual({ code: 0, stdout: docs, stderr: "" });
+  });
+
+  it.each([
+    ["markdownlint/MD013", "md013"],
+    ["markdownlint/line-length", "md013"],
+    ["MarkdownLint/FIRST-LINE-H1", "md041"],
+  ])("links %s to the pinned canonical rule page", async (ref, canonical) => {
+    const { code, stdout, stderr } = await explain(ref);
+    const url = `https://github.com/DavidAnson/markdownlint/blob/v${getMarkdownlintVersion()}/doc/${canonical}.md`;
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+    expect(stdout.split("\n")).toContain(`Upstream documentation: ${url}`);
+  });
+
+  it.each(["markdownlint/not-a-rule", "markdownlint/", "markdownlint/headings"])(
+    "rejects %s as an unknown rule",
+    async (ref) => {
+      const { code, stdout, stderr } = await explain(ref);
+      expect(code).toBe(2);
+      expect(stdout).toBe("");
+      expect(stderr).toContain(`unknown markdownlint rule "${ref}"`);
     },
   );
 });

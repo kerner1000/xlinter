@@ -66,11 +66,13 @@ describe("published package contents", () => {
       files?: string[];
     };
     const entries = manifest.files ?? [];
+    const packed = await packedPaths();
     expect(entries, "package.json must declare a files allowlist").not.toEqual([]);
     expect(
-      auditPack(entries, await packedPaths()),
+      auditPack(entries, packed),
       "each files entry must pack >=1 path; every packed path must be listed (npm pack --dry-run)",
     ).toEqual({ deadEntries: [], unlistedFiles: [] });
+    expect(packed).toContain("docs/adapters/markdownlint.md");
   });
 
   it("reports an entry that packs nothing", () => {
