@@ -82,7 +82,7 @@ export interface TargetRoot {
   absPath: string;
   /** Config-declared classification, e.g. "repo" | "workspace-root". */
   kind: string;
-  /** Present when the root is a git repository. */
+  /** Present for a root with a `.git` entry, or inside a Git work tree in `auto` or `tracked`. */
   git?: { present: true };
 }
 
