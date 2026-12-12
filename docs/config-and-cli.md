@@ -161,7 +161,9 @@ error (exit `2`). It reports every such ID together, before any plugin loads.
 | --- | --- |
 | `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Then load its plugins and check every enabled instance's rule type and options, reporting the config errors lint would. An explicit positional file takes precedence over `--config`. |
 | `xlinter rules` | List built-in rule types. Add `--check-docs` to verify their packaged doc pages. |
-| `xlinter explain <id>` | Show built-in rule docs, resolved instance settings, or a markdownlint rule reference. For an instance ID, use `--config` to select its config. |
+| `xlinter explain <id>` | Show built-in rule docs or resolved instance settings. For an instance ID, use `--config` to select its config. |
+| `xlinter explain markdownlint` | Print the packaged markdownlint adapter page. |
+| `xlinter explain markdownlint/<id-or-alias>` | Link to the canonical rule page for the pinned markdownlint version. |
 
 | Exit code | Meaning |
 | --- | --- |
