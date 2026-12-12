@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { promisify } from "node:util";
 import { lstat, readdir, realpath, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -13,7 +13,7 @@ const execFileAsync = promisify(execFile);
 
 /**
  * Resolve every root's file targets. Discovery is `tracked` (git ls-files) or
- * a gitignore-aware `walk`; `auto` picks tracked when the root is a git repo.
+ * a gitignore-aware `walk`; `auto` picks tracked for roots inside a Git work tree.
  * Nested checkouts are pruned, symlinked directories are never followed, and
  * targets are deduplicated by realpath across roots (symlink-published trees
  * must be linted once).
@@ -35,7 +35,10 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
         file: config.file,
       });
     }
-    const isGit = existsSync(path.join(absPath, ".git"));
+    const isGit =
+      existsSync(path.join(absPath, ".git")) ||
+      (config.discovery !== "walk" &&
+        (await isInsideGitWorkTree(absPath, config.discovery === "auto")));
     const root: TargetRoot = {
       absPath,
       kind: rootSpec.kind,
@@ -79,11 +82,51 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
   return { roots, targets };
 }
 
+const GIT_REPO_ENV_VARS = new Set([
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_PREFIX",
+]);
+
+/** Environment for `git -C <rootAbs>` with caller repo-routing overrides stripped. */
+function gitEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value !== undefined && !GIT_REPO_ENV_VARS.has(name.toUpperCase())) {
+      env[name] = value;
+    }
+  }
+  return extra ? { ...env, ...extra } : env;
+}
+
+async function isInsideGitWorkTree(rootAbs: string, allowMissingGit: boolean): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-C", rootAbs, "rev-parse", "--is-inside-work-tree"],
+      { env: gitEnv({ LC_ALL: "C" }) },
+    );
+    return stdout.trim() === "true";
+  } catch (error) {
+    const err = error as ExecFileException & { stderr?: string };
+    if (allowMissingGit && err.code === "ENOENT") return false;
+    if (err.code === 128 && /not a git repository \(or any /i.test(String(err.stderr ?? ""))) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 async function gitLsFiles(rootAbs: string): Promise<string[]> {
   const { stdout } = await execFileAsync(
     "git",
     ["-C", rootAbs, "ls-files", "-z"],
-    { maxBuffer: 64 * 1024 * 1024 },
+    { env: gitEnv(), maxBuffer: 64 * 1024 * 1024 },
   );
   return stdout.split("\0").filter((s) => s.length > 0);
 }
