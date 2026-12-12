@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -914,5 +914,122 @@ describe("lintProject narrowed runs", () => {
     expect(ran.failed).toBe(false);
     expect(outcomes(ran)).toEqual({ "local/spy": "pass" });
     expect(existsSync(marker)).toBe(true);
+  });
+
+  it("selects targets through a directory symlink inside a root", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": walkConfig({
+        rules: {
+          tokens: { type: "forbidden-tokens", targets: { include: ["docs/*.md"] }, tokens: ["BAD"] },
+          names: { type: "file-name", targets: { include: ["docs-link"] }, pattern: "^[a-z]+$" },
+        },
+      }),
+      "docs/alpha.md": ["BAD"],
+      "other/beta.md": ["BAD"],
+    });
+    await symlink("docs", path.join(dir, "docs-link"));
+
+    const byLink = await lintProject({ cwd: dir, paths: ["docs-link"] });
+    expect(byLink.failed).toBe(true);
+    expect(reported(byLink)).toEqual([
+      'local/names docs-link: file name "docs-link" does not match the required pattern',
+      'local/tokens docs/alpha.md: forbidden token "BAD" found',
+    ]);
+    expect(byLink.instances.find((i) => i.ruleId === "local/tokens")).toMatchObject({
+      outcome: "error",
+      targetsMatched: 1,
+    });
+  });
+
+  it("selects targets through a symlinked root regardless of root order", async () => {
+    const base = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-two-roots-")));
+    fixtureDirs.push(base);
+    await mkdir(path.join(base, "real", "docs"), { recursive: true });
+    await writeFile(path.join(base, "real", "docs", "alpha.md"), "BAD\n");
+    await symlink("docs", path.join(base, "real", "docs-link"));
+    await symlink("real", path.join(base, "linked"));
+    await symlink("real", path.join(base, "linked-two"));
+
+    const rules = {
+      tokens: { type: "forbidden-tokens", targets: { include: ["docs/*.md"] }, tokens: ["BAD"] },
+    };
+
+    for (const [roots, arg, matchedPerRoot] of [
+      [[{ path: "real" }, { path: "linked" }], "linked", [1, 0]],
+      [[{ path: "linked" }, { path: "real" }], "real", [1, 0]],
+      [[{ path: "linked" }, { path: "linked-two" }], "linked-two", [1, 0]],
+      [[{ path: "linked" }], "linked/docs-link", [1]],
+    ] as const) {
+      await writeFile(
+        path.join(base, ".xlinter.yaml"),
+        JSON.stringify({ version: 1, discovery: "walk", roots, rules }),
+      );
+      const res = await lintProject({ cwd: base, paths: [arg] });
+      expect(res.failed).toBe(true);
+      expect(res.instances.map((i) => i.targetsMatched)).toEqual([...matchedPerRoot]);
+      expect(reported(res)).toContain('local/tokens docs/alpha.md: forbidden token "BAD" found');
+    }
+  });
+
+  it("handles letter case and Unicode normalization according to the volume", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": walkConfig({
+        rules: {
+          tokens: {
+            type: "forbidden-tokens",
+            targets: { include: ["docs/*.md"], exclude: ["docs/dangling.md"] },
+            tokens: ["BAD"],
+          },
+          names: { type: "file-name", targets: { include: ["docs/*.md", "docs-link"] }, pattern: "^[a-z-]+\\.md$" },
+        },
+      }),
+      "docs/alpha.md": ["BAD"],
+    });
+    const external = path.join(dir, "external.txt");
+    await writeFile(external, "ok\n");
+    await symlink("docs", path.join(dir, "docs-link"));
+    await symlink(external, path.join(dir, "docs", "link.md"));
+    await symlink("missing.md", path.join(dir, "docs", "dangling.md"));
+
+    const caseInsensitive = await lstat(path.join(dir, "docs", "ALPHA.md")).then(
+      () => true,
+      () => false,
+    );
+    if (caseInsensitive) {
+      const upperFile = await lintProject({ cwd: dir, paths: ["docs/ALPHA.md"] });
+      expect(reported(upperFile)).toEqual(['local/tokens docs/alpha.md: forbidden token "BAD" found']);
+
+      const upperDirLink = await lintProject({ cwd: dir, paths: ["DOCS-LINK"] });
+      expect(reported(upperDirLink)).toContain('local/tokens docs/alpha.md: forbidden token "BAD" found');
+      expect(reported(upperDirLink)).toContain(
+        'local/names docs-link: file name "docs-link" does not match the required pattern',
+      );
+
+      for (const upperLink of ["docs/LINK.md", "docs/DANGLING.md"]) {
+        const res = await lintProject({ cwd: dir, paths: [upperLink] });
+        expect(res.instances.find((i) => i.ruleId === "local/names")).toMatchObject({
+          outcome: "pass",
+          targetsMatched: 1,
+        });
+      }
+
+      const nfc = "caf\u00e9.md";
+      const nfd = "cafe\u0301.md";
+      await writeFile(path.join(dir, "docs", nfc), "BAD\n");
+      const diskNames = await readdir(path.join(dir, "docs"));
+      const alt = diskNames.includes(nfd) ? nfc : nfd;
+      if (await lstat(path.join(dir, "docs", alt)).then(() => true, () => false)) {
+        const res = await lintProject({ cwd: dir, paths: [`docs/${alt}`] });
+        expect(res.failed).toBe(true);
+        expect(res.instances.find((i) => i.ruleId === "local/tokens")?.targetsMatched).toBe(1);
+      }
+    } else {
+      await writeFile(path.join(dir, "docs", "ALPHA.md"), "ok\n");
+      const upperOnly = await lintProject({ cwd: dir, paths: ["docs/ALPHA.md"] });
+      expect(upperOnly.instances.find((i) => i.ruleId === "local/tokens")).toMatchObject({
+        outcome: "pass",
+        targetsMatched: 1,
+      });
+    }
   });
 });
