@@ -29,9 +29,11 @@ preset. Patterns match root-relative paths with `/` separators.
 - `walk` scans the filesystem, honors the root's `.gitignore`, and skips nested Git checkouts.
 
 Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
-`>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`. Space-separated comparisons must all
-match, for example `">=0.4.0 <1.0.0"`. Comparisons use the numeric version components and ignore
-prerelease suffixes. An unsatisfied range is a config error.
+`>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`, with no space between an operator and its
+version. Space-separated comparisons must all match, for example `">=0.4.0 <1.0.0"`. Caret ranges
+lock on the leftmost non-zero component (`^1.2.0` matches `<2.0.0`, `^0.4.0` matches `<0.5.0`, and
+`^0.0.3` matches `<0.0.4`). Comparisons use the numeric version components and ignore prerelease
+suffixes. An unsupported range syntax or an unsatisfied range is a config error.
 
 ## Rule instances
 

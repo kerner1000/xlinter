@@ -531,6 +531,36 @@ describe("built CLI (dist/cli/main.js)", () => {
         'NOTE: rule type "always-fails" is a deprecated alias of "./rules/pack.js:always-fails"',
       );
     });
+
+    it("reports an unsupported engine range as a syntax error rather than a version mismatch", async () => {
+      const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-engine-range-")));
+      fixtureDirs.push(dir);
+      const configFile = path.join(dir, ".xlinter.yaml");
+      await writeFile(configFile, 'version: 1\nengine: ">= 0.1.0"\n');
+
+      const human = await runCli(["validate-config"], dir);
+      expect(human.code).toBe(2);
+      expect(human.stdout).toBe("");
+      expect(human.stderr).toContain('invalid engine range ">= 0.1.0"');
+      expect(human.stderr).toContain('unsupported syntax near ">="');
+      expect(human.stderr).toContain("supported syntax:");
+      expect(human.stderr).not.toContain("but this xlinter is");
+      expect(human.stderr).toContain(`(${configFile} engine)`);
+
+      const json = await runCli(["validate-config", "--format", "json"], dir);
+      expect(json.code).toBe(2);
+      expect(json.stderr).toBe("");
+      expect(JSON.parse(json.stdout)).toMatchObject({
+        schemaVersion: 1,
+        configErrors: [
+          {
+            file: configFile,
+            path: "engine",
+            message: expect.stringContaining('invalid engine range ">= 0.1.0"'),
+          },
+        ],
+      });
+    });
   });
 
   it("exits 2 for a --rules id with no enabled instance, in human and JSON output", async () => {
