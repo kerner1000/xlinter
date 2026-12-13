@@ -115,6 +115,17 @@ it.each(["tracked", "auto"])("%s discovery ignores relative and absolute GIT_DIR
   ).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
 });
 
+// Git resolves a relative GIT_INDEX_FILE from the top of the work tree, so only an absolute one
+// can name another index. A missing index file reads as an empty index.
+it.each(["tracked", "auto"])("%s discovery ignores GIT_INDEX_FILE and GIT_WORK_TREE overrides for subdirectories", async (mode) => {
+  await expect(
+    runCli(repo, mode, ["--list-targets"], { GIT_INDEX_FILE: path.join(outside, "missing-index") }),
+  ).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
+  await expect(
+    runCli(repo, mode, ["--list-targets"], { GIT_WORK_TREE: outside }),
+  ).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
+});
+
 it("ignores GIT_DIR overrides for non-git roots in auto and tracked", async () => {
   const gitDirEnv = { GIT_DIR: path.join(repo, ".git") };
   await expect(runCli(outside, "auto", ["--list-targets"], gitDirEnv))
