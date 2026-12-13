@@ -177,7 +177,8 @@ export const nodeTableRule = defineRule<Options>({
           runAssertion(report, file, node, a, key);
         }
 
-        const expectations = o.rows[key];
+        // Own keys only: a row keyed `constructor` is not listed in every table.
+        const expectations = Object.hasOwn(o.rows, key) ? o.rows[key] : undefined;
         if (expectations !== undefined) {
           for (const [field, checks] of Object.entries(expectations)) {
             runCell(report, file, key, node, field, checks, bound, o);
@@ -221,7 +222,7 @@ function runCell(
 ): void {
   let values: readonly DocNode[];
   let label: string;
-  if (field in o.columns) {
+  if (Object.hasOwn(o.columns, field)) {
     const node = bound.get(field);
     if (node === undefined) return; // binding already reported
     values = [node];

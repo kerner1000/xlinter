@@ -1,0 +1,5 @@
+rows:
+  - id: constructor
+    toString: built
+  - id: ok
+    v: 1

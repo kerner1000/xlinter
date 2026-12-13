@@ -181,6 +181,9 @@ function makeNode(
         child = value[childKey];
       } else {
         if (typeof key !== "string") return undefined;
+        // Only keys the mapping has: `constructor`, `toString` and the rest of
+        // Object.prototype are not keys of every document.
+        if (!Object.hasOwn(value, key)) return undefined;
         child = (value as Record<string, unknown>)[key];
       }
       if (child === undefined) return undefined;

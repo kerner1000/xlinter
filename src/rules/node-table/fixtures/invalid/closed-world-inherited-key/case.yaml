@@ -1,0 +1,25 @@
+# A row keyed like an Object.prototype member is not listed in the table, so
+# the closed row set rejects it like any other unlisted row.
+options:
+  parse: yaml
+  select: "$.rows[*]"
+  key: "$.id"
+  closedWorld: true
+  rows:
+    ok:
+      v: { eq: 1 }
+expected:
+  outcome: error
+  findings:
+    - file: rows.yaml
+      kind: forbidden
+      nodeId: constructor
+      messageIncludes: the row set is closed
+    - file: rows.yaml
+      kind: forbidden
+      nodeId: __proto__
+      messageIncludes: the row set is closed
+    - file: rows.yaml
+      kind: forbidden
+      nodeId: intruder
+      messageIncludes: the row set is closed

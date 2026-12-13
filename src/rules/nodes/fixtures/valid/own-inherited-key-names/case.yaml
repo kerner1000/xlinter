@@ -1,0 +1,22 @@
+# A key named like an Object.prototype member resolves only where the
+# document writes it, in key segments and in filter existence tests alike.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - path: "$.constructor"
+      required: true
+      eq: factory
+    - path: "$.toString"
+      absent: true
+    - path: "$['__proto__']"
+      absent: true
+    - path: "$.items[?@.valueOf].name"
+      required: true
+      eq: counted
+    - path: "$.items[*].hasOwnProperty"
+      absent: true
+include: [data.yaml]
+expected:
+  outcome: pass
+  findings: []

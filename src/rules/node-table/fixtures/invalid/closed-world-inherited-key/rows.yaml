@@ -1,0 +1,9 @@
+rows:
+  - id: ok
+    v: 1
+  - id: constructor
+    v: 999
+  - id: __proto__
+    v: 998
+  - id: intruder
+    v: 5
