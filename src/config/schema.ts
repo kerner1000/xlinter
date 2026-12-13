@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ENGINE_RANGE_PATTERN, formatEngineRangeError } from "./engine-range.js";
 import type { RawConfig, RawRuleEntry } from "./types.js";
 import { XlinterConfigError } from "./types.js";
 
@@ -31,7 +32,12 @@ const markdownlintAdapter = z.strictObject({
 
 export const rawConfigSchema = z.strictObject({
   version: z.literal(1),
-  engine: z.string().optional(),
+  engine: z
+    .string()
+    .regex(ENGINE_RANGE_PATTERN, {
+      error: (iss) => (typeof iss.input === "string" ? formatEngineRangeError(iss.input) : undefined),
+    })
+    .optional(),
   namespace: z
     .string()
     .regex(/^[a-z0-9][a-z0-9-]*$/, "namespace must be kebab-case")

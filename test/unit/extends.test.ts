@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -130,6 +130,59 @@ describe("loadConfig — extends resolution over real files", () => {
     const resolved = await loadConfig(path.join(dir, "config.yaml"), ENGINE_VERSION);
     expect(resolved.engine).toBe("^0.1.0");
   });
+
+  it.each([
+    { range: ">= 0.1.0", token: ">=" },
+    { range: "~0.4.0", token: "~0.4.0" },
+    { range: "0.4.x", token: "0.4.x" },
+    { range: "*", token: "*" },
+    { range: ">=0.1.0 || >=1", token: "||" },
+    { range: "", token: undefined },
+    { range: "   ", token: undefined },
+  ])(
+    "reports unsupported engine range $range as a syntax config error, not a version mismatch",
+    async ({ range, token }) => {
+      const dir = await realpath(await tempDir());
+      const file = path.join(dir, "config.yaml");
+      await writeFile(file, ["version: 1", `engine: ${JSON.stringify(range)}`].join("\n"));
+
+      const error = await loadConfig(file, "0.4.0").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(XlinterConfigError);
+      const configError = error as XlinterConfigError;
+      expect(configError.details).toHaveLength(1);
+      expect(configError.details[0]).toMatchObject({ file, path: "engine" });
+      const msg = configError.details[0]?.message ?? "";
+      expect(msg).toContain(`invalid engine range ${JSON.stringify(range)}`);
+      expect(msg).toContain("supported syntax:");
+      expect(msg).not.toContain("but this xlinter is");
+      if (token !== undefined) {
+        expect(msg).toContain(`"${token}"`);
+      } else {
+        expect(msg).toContain("must not be empty");
+      }
+    },
+  );
+
+  it("attributes an unsupported engine range to the extended config that declared it", async () => {
+    const dir = await realpath(await tempDir());
+    const baseFile = path.join(dir, "base.yaml");
+    const childFile = path.join(dir, "child.yaml");
+    await writeFile(baseFile, ["version: 1", 'engine: "~0.4.0"'].join("\n"));
+    await writeFile(
+      childFile,
+      ["version: 1", 'extends: ["./base.yaml"]', 'engine: ">=0.1.0"'].join("\n"),
+    );
+
+    const error = await loadConfig(childFile, "0.4.0").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(XlinterConfigError);
+    expect((error as XlinterConfigError).details).toMatchObject([
+      {
+        file: baseFile,
+        path: "engine",
+        message: expect.stringContaining('invalid engine range "~0.4.0"'),
+      },
+    ]);
+  });
 });
 
 describe("loadConfig — a child keeps what its parent set and it omits", () => {
@@ -208,6 +261,24 @@ describe("satisfies", () => {
     expect(satisfies("0.0.9", "^0.1.0")).toBe(false);
   });
 
+  it("pairs ^0.0.x on the patch version and respects partial zero precision", () => {
+    expect(satisfies("0.0.3", "^0.0.3")).toBe(true);
+    expect(satisfies("0.0.4", "^0.0.3")).toBe(false);
+    expect(satisfies("0.0.9", "^0.0.3")).toBe(false);
+    expect(satisfies("0.0.2", "^0.0.3")).toBe(false);
+
+    expect(satisfies("0.0.0", "^0.0.0")).toBe(true);
+    expect(satisfies("0.0.1", "^0.0.0")).toBe(false);
+
+    expect(satisfies("0.0.0", "^0.0")).toBe(true);
+    expect(satisfies("0.0.9", "^0.0")).toBe(true);
+    expect(satisfies("0.1.0", "^0.0")).toBe(false);
+
+    expect(satisfies("0.0.0", "^0")).toBe(true);
+    expect(satisfies("0.9.9", "^0")).toBe(true);
+    expect(satisfies("1.0.0", "^0")).toBe(false);
+  });
+
   it("pairs ^1.x on the major version", () => {
     expect(satisfies("1.2.0", "^1.2.0")).toBe(true);
     expect(satisfies("1.9.9", "^1.2.0")).toBe(true);
@@ -224,6 +295,9 @@ describe("satisfies", () => {
   it("returns false for garbage ranges and garbage versions", () => {
     expect(satisfies("1.0.0", "banana")).toBe(false);
     expect(satisfies("1.0.0", "~1.0.0")).toBe(false); // tilde is not supported
+    expect(satisfies("0.4.0", ">= 0.1.0")).toBe(false);
+    expect(satisfies("0.4.0", "")).toBe(false);
+    expect(satisfies("0.4.0", "   ")).toBe(false);
     expect(satisfies("banana", ">=1.0.0")).toBe(false);
   });
 });

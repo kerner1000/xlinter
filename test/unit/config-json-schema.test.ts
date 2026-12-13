@@ -65,4 +65,17 @@ describe("published config schema", () => {
       })]),
     });
   });
+
+  it("constrains engine ranges with a pattern matching only supported syntax", () => {
+    const engine = schema.properties?.["engine"];
+    assert(typeof engine === "object" && engine !== null && typeof engine.pattern === "string");
+    const pattern = new RegExp(engine.pattern);
+
+    for (const valid of ["0.4.0", "=0.4.0", ">=0.1.0", "^0.4.0", ">=0.4.0 <1.0.0", " >=0.1.0 "]) {
+      expect(pattern.test(valid), valid).toBe(true);
+    }
+    for (const invalid of ["", "   ", ">= 0.1.0", "~0.4.0", "0.4.x", "*", ">=0.1.0 || >=1"]) {
+      expect(pattern.test(invalid), invalid).toBe(false);
+    }
+  });
 });

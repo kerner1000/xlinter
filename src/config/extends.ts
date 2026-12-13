@@ -5,8 +5,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { moduleResolve } from "import-meta-resolve";
 import { parse as parseYaml } from "yaml";
 import { validateRawConfig } from "./schema.js";
+import { parseEngineRange, satisfies, satisfiesClauses } from "./engine-range.js";
 import { mergeConfigs } from "./merge.js";
 import { XlinterConfigError, type RawConfig, type ResolvedConfig } from "./types.js";
+
+export { satisfies };
 
 export const CONFIG_FILENAMES = [".xlinter.yaml", ".xlinter.yml"];
 
@@ -38,11 +41,17 @@ export async function loadConfig(
   const visited = new Set<string>();
   await loadLayer(path.resolve(entryFile), [], visited, layers);
   const resolved = mergeConfigs(layers);
-  if (resolved.engine !== undefined && !satisfies(engineVersion, resolved.engine)) {
-    throw XlinterConfigError.single(
-      `config requires engine "${resolved.engine}" but this xlinter is ${engineVersion}`,
-      { file: resolved.file },
-    );
+  if (resolved.engine !== undefined) {
+    const parsed = parseEngineRange(resolved.engine);
+    if (!parsed.ok) {
+      throw XlinterConfigError.single(parsed.error, { file: resolved.file, path: "engine" });
+    }
+    if (!satisfiesClauses(engineVersion, parsed.clauses)) {
+      throw XlinterConfigError.single(
+        `config requires engine "${resolved.engine}" but this xlinter is ${engineVersion}`,
+        { file: resolved.file },
+      );
+    }
   }
   return resolved;
 }
@@ -127,62 +136,4 @@ async function resolveExtend(spec: string, fromFile: string): Promise<string> {
       { file: fromFile },
     );
   }
-}
-
-/**
- * Minimal semver-range check: comparators (`>=`, `>`, `<=`, `<`, `=`), caret
- * (`^x.y.z`), or a bare version; space-separated comparators are ANDed.
- */
-export function satisfies(version: string, range: string): boolean {
-  const v = parseVer(version);
-  if (!v) return false;
-  const clauses = range.trim().split(/\s+/);
-  for (const clause of clauses) {
-    const m = /^(\^|>=|<=|>|<|=)?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)$/.exec(clause);
-    if (!m) return false;
-    const op = m[1] ?? "=";
-    const bound = parseVer(m[2] ?? "");
-    if (!bound) return false;
-    const c = compare(v, bound);
-    switch (op) {
-      case "=":
-        if (c !== 0) return false;
-        break;
-      case ">=":
-        if (c < 0) return false;
-        break;
-      case ">":
-        if (c <= 0) return false;
-        break;
-      case "<=":
-        if (c > 0) return false;
-        break;
-      case "<":
-        if (c >= 0) return false;
-        break;
-      case "^": {
-        if (c < 0) return false;
-        // Same leading non-zero component (0.x pairs on minor).
-        const upper: [number, number, number] =
-          bound[0] > 0 ? [bound[0] + 1, 0, 0] : [0, bound[1] + 1, 0];
-        if (compare(v, upper) >= 0) return false;
-        break;
-      }
-    }
-  }
-  return true;
-}
-
-function parseVer(s: string): [number, number, number] | undefined {
-  const m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-[0-9A-Za-z.-]+)?$/.exec(s.trim());
-  if (!m) return undefined;
-  return [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)];
-}
-
-function compare(a: [number, number, number], b: [number, number, number]): number {
-  for (let i = 0; i < 3; i++) {
-    const d = (a[i] as number) - (b[i] as number);
-    if (d !== 0) return d;
-  }
-  return 0;
 }
