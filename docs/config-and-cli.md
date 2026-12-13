@@ -163,7 +163,7 @@ error (exit `2`). It reports every such ID together, before any plugin loads.
 | --- | --- |
 | `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Then load its plugins and check every enabled instance's rule type and options, reporting the config errors lint would. An explicit positional file takes precedence over `--config`. |
 | `xlinter rules` | List built-in rule types and any rule types from configured plugins (uses `--config` or the nearest `.xlinter.yaml`). Add `--check-docs` to verify built-in packaged doc pages. |
-| `xlinter explain <id>` | Show built-in or plugin rule docs, resolved instance settings, or a markdownlint rule reference. Use `--config` to select a config for plugin types or instance IDs. |
+| `xlinter explain <id>` | Show built-in or plugin rule docs, resolved instance settings, or a markdownlint rule reference. Plugin types and instance IDs come from `--config` or the nearest `.xlinter.yaml`. |
 
 | Exit code | Meaning |
 | --- | --- |
@@ -236,11 +236,15 @@ export const rules = [
 The registry qualifies each plugin rule type with its plugin specifier as `<specifier>:<type>`,
 so this rule registers as `./pack.mjs:marker-prefix`. Reference that qualified type in `rules:`;
 findings carry the same `ruleType`. Quote scoped package specifiers such as
-`"@acme/rules:marker-prefix"` in YAML.
+`"@acme/rules:marker-prefix"` in YAML. The qualified type keeps the specifier as the declaring
+config spells it: if a preset in `presets/` declares `../shared/pack.mjs`, a config that extends it
+references `../shared/pack.mjs:marker-prefix`. A module declared under two specifiers registers
+its rules once per specifier.
 
 `meta.aliases` lists former names of a rule type. A config that uses an alias still runs, with a
 note that names the qualified type to use instead. Aliases are not qualified: rule types and
-aliases share one namespace, and loading two that claim the same name is a config error.
+aliases share one namespace, and loading two that claim the same name is a config error. A rule
+loaded under two specifiers claims its aliases once, for the qualified type registered first.
 
 ```yaml
 version: 1

@@ -36,15 +36,31 @@ export interface Registry {
    * namespace, so a name has at most one origin; built-in names have none.
    */
   origins: Map<string, string>;
+  /**
+   * Alias → the descriptor a plugin exported for it. One module declared under two specifiers
+   * registers its rules once per specifier, and the second claim on an alias by the same
+   * descriptor is skipped rather than reported as a collision.
+   */
+  aliasSources: Map<string, RuleDescriptor<unknown>>;
 }
 
 export function builtinRegistry(): Registry {
-  const registry: Registry = { types: new Map(), aliases: new Map(), origins: new Map() };
+  const registry: Registry = {
+    types: new Map(),
+    aliases: new Map(),
+    origins: new Map(),
+    aliasSources: new Map(),
+  };
   for (const rule of builtinRules) addRule(registry, rule as RuleDescriptor<unknown>);
   return registry;
 }
 
-function addRule(registry: Registry, rule: RuleDescriptor<unknown>, configFile?: string): void {
+function addRule(
+  registry: Registry,
+  rule: RuleDescriptor<unknown>,
+  configFile?: string,
+  source: RuleDescriptor<unknown> = rule,
+): void {
   const where = configFile !== undefined ? { file: configFile } : {};
   const at = (name: string, prefix: string): string => {
     const origin = registry.origins.get(name);
@@ -65,20 +81,12 @@ function addRule(registry: Registry, rule: RuleDescriptor<unknown>, configFile?:
     );
   }
 
-  const aliases = rule.meta.aliases ?? [];
+  const aliases: string[] = [];
   const seen = new Set<string>();
-  for (const alias of aliases) {
+  for (const alias of rule.meta.aliases ?? []) {
     if (alias === rule.type || registry.types.has(alias)) {
       throw XlinterConfigError.single(
         `rule alias "${alias}" for "${rule.type}" conflicts with rule type "${alias}"${at(alias, "registered by")}`,
-        where,
-      );
-    }
-    const owner = registry.aliases.get(alias);
-    if (owner !== undefined) {
-      const origin = registry.origins.get(alias);
-      throw XlinterConfigError.single(
-        `duplicate rule alias "${alias}" for "${rule.type}" (already claimed by "${owner}"${origin !== undefined ? ` in ${origin}` : ""})`,
         where,
       );
     }
@@ -86,10 +94,23 @@ function addRule(registry: Registry, rule: RuleDescriptor<unknown>, configFile?:
       throw XlinterConfigError.single(`duplicate rule alias "${alias}" for "${rule.type}"`, where);
     }
     seen.add(alias);
+    const owner = registry.aliases.get(alias);
+    if (owner !== undefined && registry.aliasSources.get(alias) === source) continue;
+    if (owner !== undefined) {
+      const origin = registry.origins.get(alias);
+      throw XlinterConfigError.single(
+        `duplicate rule alias "${alias}" for "${rule.type}" (already claimed by "${owner}"${origin !== undefined ? ` in ${origin}` : ""})`,
+        where,
+      );
+    }
+    aliases.push(alias);
   }
 
   registry.types.set(rule.type, rule);
-  for (const alias of aliases) registry.aliases.set(alias, rule.type);
+  for (const alias of aliases) {
+    registry.aliases.set(alias, rule.type);
+    registry.aliasSources.set(alias, source);
+  }
   if (configFile !== undefined) {
     for (const name of [rule.type, ...aliases]) registry.origins.set(name, configFile);
   }
@@ -149,7 +170,7 @@ export async function loadPlugins(
         );
       }
       const type = `${spec}:${rule.type}`;
-      addRule(registry, { ...rule, type }, configFile);
+      addRule(registry, { ...rule, type }, configFile, rule);
     }
   }
 }

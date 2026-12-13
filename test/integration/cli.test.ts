@@ -891,16 +891,37 @@ describe("plugin rule types through the built CLI", () => {
     expect(explained.stderr).toContain(`unknown rule "my-rule" — did you mean ${candidates}?`);
   });
 
+  it("explains a built-in instance without loading the config's plugins", async () => {
+    const dir = await createPluginDir({
+      "pack.js": 'throw new Error("boom from plugin");\n',
+      ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./pack.js]\nrules:\n  builtin:\n    type: file-name\n    pattern: '^x'\n  plug:\n    type: ./pack.js:my-rule\n",
+    });
+
+    const builtin = await runCli(["explain", "local/builtin"], dir);
+    expect(builtin).toMatchObject({ code: 0, stderr: "" });
+    expect(builtin.stdout).toContain("type: file-name");
+
+    const mistyped = await runCli(["explain", "local/no-such"], dir);
+    expect(mistyped.code).toBe(2);
+    expect(mistyped.stderr).toContain('no rule instance "local/no-such"');
+    expect(mistyped.stderr).not.toContain("boom from plugin");
+
+    const plugin = await runCli(["explain", "local/plug"], dir);
+    expect(plugin.code).toBe(2);
+    expect(plugin.stderr).toContain('cannot load plugin "./pack.js": boom from plugin');
+  });
+
   it("reports an unreadable plugin doc page as a config error", async () => {
     const dir = await createPluginDir({
       "pack.js": pluginPackSource("my-rule", { docFile: "./missing.md" }),
-      ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./pack.js]\n",
+      ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./pack.js]\nrules:\n  plug:\n    type: ./pack.js:my-rule\n",
     });
-    const explained = await runCli(["explain", "./pack.js:my-rule"], dir);
-    expect(explained.code).toBe(2);
-    expect(explained.stderr).toContain(
-      `cannot read docs for rule "./pack.js:my-rule" (${path.join(dir, "missing.md")})`,
-    );
+    const message = `cannot read docs for rule "./pack.js:my-rule" (${path.join(dir, "missing.md")})`;
+    for (const id of ["./pack.js:my-rule", "local/plug"]) {
+      const explained = await runCli(["explain", id], dir);
+      expect(explained, id).toMatchObject({ code: 2, stdout: "" });
+      expect(explained.stderr, id).toContain(message);
+    }
   });
 
   it("lists built-ins with no config present and exits 2 when a configured plugin fails to load", async () => {

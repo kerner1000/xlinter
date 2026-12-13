@@ -111,7 +111,9 @@ Usage:
     --rules <id,id>             run only these rule instances
     --list-targets              print resolved targets and exit
   xlinter explain <id>          print a rule type's, instance's, or adapter rule's docs
-  xlinter rules [--check-docs]  list rule types (--check-docs verifies doc pages)
+                                (plugin types and instances from --config or nearest config)
+  xlinter rules [--check-docs]  list built-in and configured plugin rule types
+                                (--check-docs verifies built-in doc pages)
   xlinter validate-config [f]   check config, rule types, options; exit 0/2
 `;
 

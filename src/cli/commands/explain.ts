@@ -68,25 +68,28 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
   // Plugin types and instances come from a config. An instance id requires one, so its absence
   // is reported; any other id uses a config only when one is selected or discovered.
   const isInstanceId = id.includes("/") && !id.includes(":");
-  let config: ResolvedConfig | undefined;
   const useConfig =
     isInstanceId || opts.configFile !== undefined || discoverConfigFile(process.cwd()) !== undefined;
-  if (useConfig) {
-    config = await resolveConfigForCwd({
-      ...(opts.configFile !== undefined ? { configFile: opts.configFile } : {}),
-    });
-    await loadPlugins(registry, config.plugins);
-  }
+  const config: ResolvedConfig | undefined = useConfig
+    ? await resolveConfigForCwd({
+        ...(opts.configFile !== undefined ? { configFile: opts.configFile } : {}),
+      })
+    : undefined;
 
-  const asType = resolveType(registry, id);
-  if (asType) {
-    process.stdout.write(await readDocs(registry, asType));
-    return 0;
-  }
-
-  const instance = config?.rules.get(id);
-  if (instance) {
-    const type = resolveType(registry, instance.type);
+  if (isInstanceId) {
+    // Plugins load only for an instance whose type is not built in, so a mistyped id runs no
+    // plugin code and a broken plugin cannot hide a built-in instance.
+    const instance = config?.rules.get(id);
+    if (!instance) {
+      throw XlinterConfigError.single(`no rule instance "${id}" in the resolved config`);
+    }
+    let type = resolveType(registry, instance.type);
+    if (!type && config) {
+      await loadPlugins(registry, config.plugins);
+      type = resolveType(registry, instance.type);
+    }
+    // Read the docs before writing anything, so an unreadable page fails without partial output.
+    const docs = type ? "---\n\n" + (await readDocs(registry, type)) : "";
     process.stdout.write(
       [
         `# ${id}`,
@@ -96,16 +99,17 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
         `severity: ${instance.severity ?? type?.rule.meta.defaultSeverity ?? "(type default)"}`,
         `options: ${JSON.stringify(instance.params, null, 2)}`,
         "",
-      ].join("\n"),
+      ].join("\n") + docs,
     );
-    if (type) {
-      process.stdout.write("---\n\n" + (await readDocs(registry, type)));
-    }
     return 0;
   }
 
-  if (isInstanceId) {
-    throw XlinterConfigError.single(`no rule instance "${id}" in the resolved config`);
+  // A plugin type or alias can only be found by loading the plugins.
+  if (config) await loadPlugins(registry, config.plugins);
+  const asType = resolveType(registry, id);
+  if (asType) {
+    process.stdout.write(await readDocs(registry, asType));
+    return 0;
   }
 
   const candidates = qualifiedTypesNamed(registry, id);

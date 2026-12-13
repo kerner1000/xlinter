@@ -95,4 +95,41 @@ describe("registry plugin loading and uniqueness", () => {
     await expect(loadPlugins(builtinRegistry(), [{ specifier: "./base.mjs", definedIn: cfg }, { specifier: "./shadow.mjs", definedIn: cfg }])).rejects.toThrow(/conflicts with rule type "\.\/base\.mjs:first"/);
     await expect(loadPlugins(builtinRegistry(), [{ specifier: "./dup.mjs", definedIn: cfg }])).rejects.toThrow(/duplicate rule alias "same"/);
   });
+
+  it("lets one module declared under two specifiers keep its aliases", async () => {
+    const dir = await writePlugins({ "pack.mjs": packSource("my-rule", ["old-name"]) });
+    const registry = builtinRegistry();
+    await loadPlugins(registry, [
+      { specifier: "../pack.mjs", definedIn: path.join(dir, "presets", "base.yaml") },
+      { specifier: "./pack.mjs", definedIn: path.join(dir, ".xlinter.yaml") },
+    ]);
+
+    expect(resolveType(registry, "../pack.mjs:my-rule")).toMatchObject({ viaAlias: false });
+    expect(resolveType(registry, "./pack.mjs:my-rule")).toMatchObject({ viaAlias: false });
+    expect(resolveType(registry, "old-name")).toMatchObject({
+      canonical: "../pack.mjs:my-rule",
+      viaAlias: true,
+    });
+  });
+
+  it("rejects a rule type registered after an alias that claims its name", async () => {
+    const dir = await writePlugins({
+      "a.mjs": packSource("first", ["./b.mjs:my-rule"]),
+      "b.mjs": packSource("my-rule"),
+    });
+    const cfgA = path.join(dir, "a.yaml");
+    const cfgB = path.join(dir, "b.yaml");
+    await expect(
+      loadPlugins(builtinRegistry(), [
+        { specifier: "./a.mjs", definedIn: cfgA },
+        { specifier: "./b.mjs", definedIn: cfgB },
+      ]),
+    ).rejects.toMatchObject({
+      name: "XlinterConfigError",
+      details: [{
+        message: `rule type "./b.mjs:my-rule" conflicts with alias "./b.mjs:my-rule" of "./a.mjs:first" (first registered by ${cfgA})`,
+        file: cfgB,
+      }],
+    });
+  });
 });
