@@ -39,6 +39,7 @@
   },
   "files": [
     "dist",
+    "!dist/tools",
     "docs",
     "schema",
     "LICENSE",

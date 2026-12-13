@@ -89,7 +89,7 @@ rules:
       # A packaging change must deliberately update this policy too (including order).
       - path: "$.files"
         required: true
-        eq: [dist, docs, schema, LICENSE, README.md]
+        eq: [dist, "!dist/tools", docs, schema, LICENSE, README.md]
       # The release gate. CI and prepublishOnly both trust these values, so a change to any of them
       # has to be deliberate. `required` matters: without it, deleting one passes.
       - path: "$.repository.url"

@@ -3,12 +3,12 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 /**
- * Packed-contents guard: every package.json `files` entry must put at least
- * one path into the tarball, and every packed path must come from a `files`
- * entry or from the root files npm always packs. npm expands a literal
+ * Packed-contents guard: every package.json `files` inclusion must put at least
+ * one path into the tarball, and every packed path must come from an inclusion
+ * or from the root files npm always packs. npm expands a literal
  * directory entry to its contents, but a glob entry only re-includes the paths
  * it matches itself, so a glob over directories packs nothing and npm stays
  * silent about it.
@@ -33,17 +33,18 @@ function covers(entry: string, file: string): boolean {
 }
 
 interface PackAudit {
-  /** `files` entries that match no packed path. */
+  /** `files` inclusions that match no packed path. */
   deadEntries: string[];
   /** Packed paths that no `files` entry covers and npm does not pack by default. */
   unlistedFiles: string[];
 }
 
 function auditPack(entries: readonly string[], packed: readonly string[]): PackAudit {
+  const inclusions = entries.filter((entry) => !entry.startsWith("!"));
   return {
-    deadEntries: entries.filter((entry) => !packed.some((file) => covers(entry, file))),
+    deadEntries: inclusions.filter((entry) => !packed.some((file) => covers(entry, file))),
     unlistedFiles: packed.filter(
-      (file) => !ALWAYS_PACKED.test(file) && !entries.some((entry) => covers(entry, file)),
+      (file) => !ALWAYS_PACKED.test(file) && !inclusions.some((entry) => covers(entry, file)),
     ),
   };
 }
@@ -61,16 +62,48 @@ async function packedPaths(root = projectRoot): Promise<string[]> {
 }
 
 describe("published package contents", () => {
-  it("every files entry packs a path and every packed path is listed", async () => {
+  let packed: string[];
+
+  beforeAll(async () => {
+    packed = await packedPaths();
+  });
+
+  it("every files inclusion packs a path and every packed path is listed", async () => {
     const manifest = JSON.parse(await readFile(path.join(projectRoot, "package.json"), "utf8")) as {
       files?: string[];
     };
     const entries = manifest.files ?? [];
     expect(entries, "package.json must declare a files allowlist").not.toEqual([]);
     expect(
-      auditPack(entries, await packedPaths()),
-      "each files entry must pack >=1 path; every packed path must be listed (npm pack --dry-run)",
+      auditPack(entries, packed),
+      "each files inclusion must pack >=1 path; every packed path must be listed (npm pack --dry-run)",
     ).toEqual({ deadEntries: [], unlistedFiles: [] });
+  });
+
+  it("includes the CLI, both public modules and declarations, and the config schema", () => {
+    expect(packed).toEqual(expect.arrayContaining([
+      "dist/cli/main.js",
+      "dist/index.js",
+      "dist/index.d.ts",
+      "dist/testing/harness.js",
+      "dist/testing/harness.d.ts",
+      "schema/xlinter-config.schema.json",
+    ]));
+  });
+
+  it("omits source and declaration maps", () => {
+    expect(packed.filter((file) => file.endsWith(".map"))).toEqual([]);
+  });
+
+  it("omits build-only tools", () => {
+    expect(packed.filter((file) => file.startsWith("dist/tools/"))).toEqual([]);
+  });
+
+  it("does not require an exclusion to pack a path", () => {
+    expect(auditPack(["dist", "!dist/tools"], ["dist/index.js"])).toEqual({
+      deadEntries: [],
+      unlistedFiles: [],
+    });
   });
 
   it("reports an entry that packs nothing", () => {
