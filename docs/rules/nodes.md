@@ -74,7 +74,9 @@ Evaluation notes:
   keeps the order written at the anchor: with `copy: *defaults` written after `defaults: &defaults`,
   every node under `$.copy` follows every node under `$.defaults`. Findings on such content carry
   the alias's line, so a violation between two nodes under one alias names that line for both:
-  reorder them at the anchor.
+  reorder them at the anchor. Content decoded from a literal block reached through an alias is the
+  exception: its findings keep the lines where the anchor writes it, which are not where it is
+  ordered, so order violations name such nodes without a line.
 - A matched node with no place of its own in the source cannot be ordered and produces an
   `other` finding. Such nodes are keys merged in by a `<<` key (YAML 1.1, or `!!merge <<` in any
   version) and everything under them, nodes under a key that is a collection or a YAML 1.1

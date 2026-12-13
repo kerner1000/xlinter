@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
-import { compareDocOrder, type DocNode } from "../../structured/doc.js";
+import { compareDocOrder, lineFollowsOrder, type DocNode } from "../../structured/doc.js";
 import { selectorString } from "../../selector/schema.js";
 import { assertion, runAssertion } from "../shared/asserts.js";
 import { applyDecode, decodeOption } from "../shared/decode.js";
@@ -145,8 +145,13 @@ function isStrictPrefix(
   return prefix.every((v, i) => v === full[i]);
 }
 
-/** A node's docPath plus its line, which tells documents of one file apart. */
+/**
+ * A node's docPath plus its line, which tells documents of one file apart. The
+ * line is left out when it does not show where document order places the node.
+ */
 function where(n: DocNode): string {
   const docPath = n.locator.docPath ?? "$";
-  return n.locator.line === undefined ? docPath : `${docPath} (line ${n.locator.line})`;
+  return n.locator.line === undefined || !lineFollowsOrder(n)
+    ? docPath
+    : `${docPath} (line ${n.locator.line})`;
 }
