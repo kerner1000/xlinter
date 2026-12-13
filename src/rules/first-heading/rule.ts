@@ -101,7 +101,24 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
       const stem = path.posix.basename(target.relPath).replace(/\.[^.]+$/, "");
       const escapedStem = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const pattern = substituteStem(ctx.options.pattern, escapedStem);
-      if (!new RegExp(pattern).test(h1.text)) {
+      // Config validation compiles the pattern with a sample stem only; a real
+      // stem can still break it (e.g. `-` inside a named group).
+      let regex: RegExp;
+      try {
+        regex = new RegExp(pattern);
+      } catch (e) {
+        ctx.report({
+          kind: "other",
+          message: `pattern does not compile for stem ${JSON.stringify(stem)}: ${(e as Error).message}`,
+          locator: { file: target.relPath, line: h1.line },
+          expected: "a pattern that compiles for every matched file's stem",
+          found: pattern,
+          remediation:
+            "Change the pattern so it compiles for this stem (keep ${stem} out of group names, quantifiers, and character classes), or exclude the file from targets.",
+        });
+        continue;
+      }
+      if (!regex.test(h1.text)) {
         ctx.report({
           kind: "mismatch",
           message: `first heading "${h1.text}" does not match the required pattern`,

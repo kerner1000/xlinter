@@ -29,7 +29,9 @@ regex-escaped filename stem (the basename with its final extension removed), so
 metacharacters. The pattern is not implicitly anchored; write `^...$` to match the whole heading.
 
 Config validation checks the expanded regex using `stem` as the sample filename stem. The pattern
-must compile with that sample and with the actual stems used at lint time.
+must compile with that sample and with the actual stems used at lint time. A file whose stem makes
+the expanded regex fail to compile, such as `my-doc` inside a named group `(?<${stem}>...)`, gets an
+`other` finding that names the stem, and the remaining files are still checked.
 
 Scanning details:
 
