@@ -1,10 +1,11 @@
 import path from "node:path";
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
+import { regexString } from "../../selector/schema.js";
 
 const options = z.strictObject({
   /** Regex the basename of every matched file must satisfy. */
-  pattern: z.string().min(1),
+  pattern: regexString,
   /** Exempt basenames — pass silently. */
   allow: z.array(z.string()).default([]),
 });
