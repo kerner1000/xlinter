@@ -284,4 +284,46 @@ rules:
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("follows yaml's merge precedence and keeps the outermost alias across nested aliases and merges", () => {
+    const yaml = `%YAML 1.1
+---
+a: &a
+  x: 1
+b: &b
+  inner: *a
+  <<: {k: inline, <<: *a}
+c: *b
+t: &t
+  ? [x]
+  : from_t
+m1:
+  <<:
+    - {<<: *t}
+    - *a
+m9:
+  <<: {x: first}
+  <<: {x: second}
+z: {<<: {1: a, "1": b}}
+`;
+    const doc = parseStructured("precedence.yaml", yaml, "yaml");
+
+    // The outermost alias (c: *b) places everything under it, also past an inner
+    // alias or a merge that names an alias of its own.
+    expect(doc.select("$.c.inner.x")[0]?.locator).toMatchObject({ line: 8, column: 4 });
+    expect(doc.select("$.c.x")[0]?.locator).toMatchObject({ line: 8, column: 4 });
+    expect(doc.select("$.c.k")[0]?.locator).toMatchObject({ line: 8, column: 4 });
+    // An inline source that merges an alias reports that alias.
+    expect(doc.select("$.b.x")[0]).toMatchObject({ value: 1, locator: { line: 7, column: 23 } });
+    // A source that supplies the key from an unsupported pair ends the search.
+    expect(doc.select("$.m1.x")[0]?.value).toBe("from_t");
+    expect(doc.select("$.m1.x")[0]?.locator.line).toBeUndefined();
+    // The first << entry wins.
+    expect(doc.select("$.m9.x")[0]).toMatchObject({ value: "first", locator: { line: 17 } });
+    // Within one source, the first key with a given string form wins.
+    expect(doc.select("$.z['1']")[0]).toMatchObject({
+      value: "a",
+      locator: { line: 19, column: 13 },
+    });
+  });
 });

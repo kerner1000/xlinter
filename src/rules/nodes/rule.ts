@@ -97,7 +97,7 @@ export const nodesRule = defineRule<Options>({
                 "which has no place of its own in the source",
               locator: { ...n.locator, file: target.relPath },
               expected: "a node written at its own place in the file",
-              found: "no source position for this node",
+              found: "no place of its own in the source",
               remediation:
                 "Select nodes written at their own place in the file. Order cannot be checked " +
                 "for keys merged in by a YAML 1.1 << key or anything under them, for nodes " +
