@@ -53,6 +53,11 @@ export interface EmbeddedSource {
   contentStartLine: number;
   /** Columns of indentation stripped from every content line. */
   indent: number;
+  /**
+   * The block was reached through an alias, so its lines are where the anchor
+   * writes it while its order is the alias's place.
+   */
+  throughAlias?: boolean;
 }
 
 export type SourceOf = (
@@ -98,6 +103,8 @@ export interface Embedding {
   embeddedIn: string;
   /** The carrier's `DocNode.order`; undefined when the carrier has none. */
   orderPrefix: readonly number[] | undefined;
+  /** Lines come from somewhere other than the place `orderPrefix` names. */
+  linesApartFromOrder?: boolean;
 }
 
 /** Per-document context shared by every node built from it. */
@@ -117,6 +124,20 @@ interface DocContext {
    * only on decoded documents; stamped onto every finding they produce.
    */
   embeddedIn?: string | undefined;
+  linesApartFromOrder?: boolean | undefined;
+}
+
+/**
+ * Nodes whose line is not where their order places them: content decoded
+ * from a literal block reached through an alias keeps the anchor's exact
+ * lines but orders at the alias. Kept here rather than on DocNode, which is
+ * public API.
+ */
+const linesApartFromOrder = new WeakSet<DocNode>();
+
+/** False when a node's line does not show where document order places it. */
+export function lineFollowsOrder(node: DocNode): boolean {
+  return !linesApartFromOrder.has(node);
 }
 
 export function makeDoc(
@@ -139,6 +160,7 @@ export function makeDoc(
       sourceOf: d.sourceOf,
       docIndex: d.docIndex,
       embeddedIn: embedding?.embeddedIn,
+      linesApartFromOrder: embedding?.linesApartFromOrder,
     }),
   );
   return {
@@ -203,6 +225,9 @@ function makeNode(
           ...(source ? { offset: source } : {}),
           embeddedIn: locator.docPath ?? "$",
           orderPrefix: node.order,
+          ...(source?.throughAlias || ctx.linesApartFromOrder
+            ? { linesApartFromOrder: true }
+            : {}),
           // A degraded decode must still land somewhere real: pin every inner
           // finding to the containing scalar rather than to line 1 of a file
           // whose line 1 is something else entirely.
@@ -225,6 +250,7 @@ function makeNode(
       }
     },
   };
+  if (ctx.linesApartFromOrder) linesApartFromOrder.add(node);
   return node;
 }
 

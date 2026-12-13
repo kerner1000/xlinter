@@ -326,4 +326,47 @@ z: {<<: {1: a, "1": b}}
       locator: { line: 19, column: 13 },
     });
   });
+
+  it("leaves the line out of order messages for content decoded through an alias", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "xlinter-alias-decode-order-"));
+    try {
+      writeFileSync(
+        join(dir, ".xlinter.yaml"),
+        `version: 1
+discovery: walk
+ignore: [.xlinter.yaml]
+rules:
+  ord:
+    type: nodes
+    targets: { include: [doc.yaml] }
+    parse: yaml
+    decode: { path: "$.carriers[*]", as: yaml }
+    select: "$"
+    assert:
+      - { path: "$.first", eq: 2, required: false }
+    order:
+      - { before: "$.first", after: "$.second" }
+`,
+      );
+      writeFileSync(
+        join(dir, "doc.yaml"),
+        "anchors:\n  t: &t |\n    first: 1\ncarriers:\n  - |\n    second: 2\n  - *t\n",
+      );
+
+      const run = await lintProject({ cwd: dir });
+      // The decoded node keeps the anchor's exact line for its own findings...
+      expect(run.findings.find((f) => f.kind === "mismatch" && f.locator.docPath === "$.first"))
+        .toMatchObject({ locator: { line: 3, embeddedIn: "$.carriers[1]" } });
+      // ...but orders at the alias, so the order message names it without that line.
+      expect(
+        run.findings.find((f) => f.message === "order violation: $.first must precede $.second"),
+      ).toMatchObject({
+        locator: { line: 6, docPath: "$.second" },
+        found: "$.first at or after $.second (line 6)",
+        remediation: "Move $.first above $.second (line 6), or change the order constraint.",
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

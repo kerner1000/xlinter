@@ -1,4 +1,5 @@
 import {
+  type Alias,
   LineCounter,
   Pair,
   YAMLMap,
@@ -162,7 +163,8 @@ function relocator(
  */
 function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): SourceOf {
   return (path) => {
-    const node = lookup(path, { followMerges: true, resolveFinalAlias: true })?.node;
+    const found = lookup(path, { followMerges: true, resolveFinalAlias: true });
+    const node = found?.node;
     if (!isScalar(node) || node.type !== "BLOCK_LITERAL") return undefined;
     const src = node.srcToken;
     if (!src || src.type !== "block-scalar") return undefined;
@@ -185,7 +187,11 @@ function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): Sourc
     const indent = explicitIndent === undefined
       ? firstContentLine.search(/[^ ]/)
       : src.indent + Number(explicitIndent);
-    return { contentStartLine: lineCounter.linePos(contentStart).line, indent };
+    return {
+      contentStartLine: lineCounter.linePos(contentStart).line,
+      indent,
+      ...(found?.anchorRef !== undefined ? { throughAlias: true } : {}),
+    };
   };
 }
 
@@ -274,6 +280,12 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     maxAliasCount: -1,
   };
   const emptyMap = new YAMLMap();
+  // Alias.resolve scans yaml's resolve cache linearly, so resolve each alias once.
+  const resolvedAliases = new WeakMap<Alias, unknown>();
+  function resolveAlias(alias: Alias): unknown {
+    if (!resolvedAliases.has(alias)) resolvedAliases.set(alias, alias.resolve(doc, conversion));
+    return resolvedAliases.get(alias);
+  }
 
   /**
    * The property name `toJS` gives a mapping key, or undefined for a merge key.
@@ -309,7 +321,7 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
   }
 
   function isSupportedKey(rawKey: unknown): boolean {
-    const key = isAlias(rawKey) ? rawKey.resolve(doc, conversion) : rawKey;
+    const key = isAlias(rawKey) ? resolveAlias(rawKey) : rawKey;
     return (
       key === null || (isScalar(key) && (key.value === null || typeof key.value !== "object"))
     );
@@ -365,10 +377,10 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     const { merges } = mapInfoFor(map);
     for (const mergeVal of merges) {
       const topRef = isAlias(mergeVal) ? mergeVal : undefined;
-      const resolved = isAlias(mergeVal) ? mergeVal.resolve(doc, conversion) : mergeVal;
+      const resolved = isAlias(mergeVal) ? resolveAlias(mergeVal) : mergeVal;
       const sources: { target: unknown; ref: unknown }[] = isSeq(resolved)
         ? resolved.items.map((item) => ({
-            target: isAlias(item) ? item.resolve(doc, conversion) : item,
+            target: isAlias(item) ? resolveAlias(item) : item,
             ref: topRef ?? (isAlias(item) ? item : undefined),
           }))
         : [{ target: resolved, ref: topRef }];
@@ -399,7 +411,7 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
       // order at the anchor; positionLookup uses anchorRef for the alias site.
       if (isAlias(node)) {
         anchorRef ??= node;
-        node = node.resolve(doc, conversion);
+        node = resolveAlias(node);
       }
       if (isMap(node)) {
         if (typeof key !== "string") return undefined;
@@ -433,7 +445,7 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     }
     if (resolveFinalAlias && isAlias(node)) {
       anchorRef ??= node;
-      node = node.resolve(doc, conversion);
+      node = resolveAlias(node);
     }
     return { node, steps, anchorRef };
   };
