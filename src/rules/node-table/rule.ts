@@ -14,6 +14,8 @@ import { applyDecode, decodeOption } from "../shared/decode.js";
 import { readDocOrReport } from "../shared/read-doc.js";
 import type { DocNode } from "../../structured/doc.js";
 
+const BARE_FIELD = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
 const options = z
   .strictObject({
     parse: z.enum(["yaml", "yaml-multi", "json", "frontmatter"]),
@@ -48,12 +50,21 @@ const options = z
     }
     for (const [row, checks] of Object.entries(o.rows)) {
       for (const field of Object.keys(checks)) {
-        if (!field.startsWith("$") || Object.hasOwn(o.columns, field)) continue;
-        const parsed = selectorString.safeParse(field);
-        if (parsed.success) continue;
-        for (const issue of parsed.error.issues) {
-          ctx.addIssue({ code: "custom", message: issue.message, path: ["rows", row, field] });
+        if (Object.hasOwn(o.columns, field)) continue;
+        if (field.startsWith("$")) {
+          const parsed = selectorString.safeParse(field);
+          if (parsed.success) continue;
+          for (const issue of parsed.error.issues) {
+            ctx.addIssue({ code: "custom", message: issue.message, path: ["rows", row, field] });
+          }
+          continue;
         }
+        if (BARE_FIELD.test(field)) continue;
+        ctx.addIssue({
+          code: "custom",
+          message: `field ${JSON.stringify(field)} is neither a declared column, a '$...' selector, nor a bare field name`,
+          path: ["rows", row, field],
+        });
       }
     }
   });
@@ -240,18 +251,9 @@ function runCell(
   } else if (field.startsWith("$")) {
     values = rowNode.select(field);
     label = field;
-  } else if (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(field)) {
+  } else {
     values = rowNode.select(`$.${field}`);
     label = `$.${field}`;
-  } else {
-    report({
-      kind: "other",
-      message: `row ${JSON.stringify(key)}: field ${JSON.stringify(field)} is neither a column nor a selector`,
-      locator: { ...rowNode.locator, file, nodeId: key },
-      expected: "a column name, '$...' selector, or bare field name",
-      found: field,
-    });
-    return;
   }
 
   if (values.length === 0) {
