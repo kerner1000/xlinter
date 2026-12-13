@@ -137,7 +137,6 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
           ? narrowReport(ran.inv, root, targetsInPaths, inPaths, ran.prerequisites)
           : ran.inv;
       }
-      if (instance.viaAlias) inv.notes.push(aliasNote(instance));
       invocations.push(inv);
     }
   }
@@ -158,7 +157,11 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
     }
   }
 
-  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", config.notes, audited);
+  const runNotes = [
+    ...config.notes,
+    ...instances.filter((i) => i.viaAlias).map(aliasNote),
+  ];
+  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", runNotes, audited);
 }
 
 const NOT_IN_PATHS = "no targets in the lint paths";

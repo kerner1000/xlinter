@@ -106,9 +106,12 @@ export function aggregate(
     locator: f.locator,
   });
 
-  const perInstanceFindings = new Map<string, Finding[]>();
+  // Keep findings per invocation (not per ruleId): with multiple roots, several
+  // invocations share one ruleId and each owns its own findings, onEmpty guard, and rollup.
+  const keptByInvocation: Finding[][] = [];
+  const invIndicesByRule = new Map<string, number[]>();
 
-  for (const inv of invocations) {
+  for (const [index, inv] of invocations.entries()) {
     const kept: Finding[] = [];
     for (const f of inv.unreported ?? []) {
       const match = exemptionFor(f);
@@ -135,30 +138,26 @@ export function aggregate(
       }
       kept.push(f);
     }
-    perInstanceFindings.set(inv.ruleId, [
-      ...(perInstanceFindings.get(inv.ruleId) ?? []),
-      ...kept,
-    ]);
+    keptByInvocation.push(kept);
+    const indices = invIndicesByRule.get(inv.ruleId);
+    if (indices) indices.push(index);
+    else invIndicesByRule.set(inv.ruleId, [index]);
     notes.push(...inv.notes);
   }
 
   // Exemption audit — anti-monotone ratchet: an entry that suppressed nothing
   // is itself an error, diagnosed by sub-case.
-  const invByRule = new Map<string, InvocationResult[]>();
-  for (const inv of invocations) {
-    invByRule.set(inv.ruleId, [...(invByRule.get(inv.ruleId) ?? []), inv]);
-  }
   for (const { entry: ex, duplicate, suppressed } of exemptionAudit) {
     if (suppressed || !audited(ex)) continue;
-    const ruleInvs = invByRule.get(ex.rule);
+    const ruleIndices = invIndicesByRule.get(ex.rule);
     let message: string;
     if (duplicate) {
       message = `duplicate exemption for ${ex.rule} on ${ex.file} — an earlier entry targets the same rule and file`;
-    } else if (!ruleInvs || ruleInvs.length === 0) {
+    } else if (!ruleIndices || ruleIndices.length === 0) {
       message = `stale exemption: no rule instance "${ex.rule}" ran`;
     } else {
-      const hadNonAbsence = (perInstanceFindings.get(ex.rule) ?? []).some(
-        (f) => f.locator.file === ex.file,
+      const hadNonAbsence = ruleIndices.some((i) =>
+        (keptByInvocation[i] ?? []).some((f) => f.locator.file === ex.file),
       );
       message = hadNonAbsence
         ? `exemption for ${ex.rule} on ${ex.file} cannot cover a present-but-wrong value — exemptions suppress absence only`
@@ -177,16 +176,16 @@ export function aggregate(
     });
   }
 
-  // Step 3: per-instance onEmpty guard + rollups.
-  for (const inv of invocations) {
-    const instanceFindings = perInstanceFindings.get(inv.ruleId) ?? [];
+  // Step 3: per-invocation onEmpty guard + rollups.
+  for (const [index, inv] of invocations.entries()) {
+    const invocationFindings = keptByInvocation[index] ?? [];
     if (
       inv.targetsMatched === 0 &&
       inv.skippedReason === undefined &&
       inv.naReason === undefined &&
       inv.onEmpty !== "na"
     ) {
-      instanceFindings.push({
+      invocationFindings.push({
         ruleId: inv.ruleId,
         ruleType: inv.ruleType,
         severity: inv.onEmpty,
@@ -205,17 +204,17 @@ export function aggregate(
           ? "no targets matched"
           : undefined),
     };
-    const outcome = deriveOutcome(instanceFindings, flags);
+    const outcome = deriveOutcome(invocationFindings, flags);
     const reason = flags.skipped ?? flags.notApplicable;
     instances.push({
       ruleId: inv.ruleId,
       ruleType: inv.ruleType,
       outcome,
-      findingCount: instanceFindings.length,
+      findingCount: invocationFindings.length,
       targetsMatched: inv.targetsMatched,
       ...(reason !== undefined ? { reason } : {}),
     });
-    findings.push(...instanceFindings);
+    findings.push(...invocationFindings);
   }
 
   findings.sort(
