@@ -21,13 +21,18 @@ export const selectorString = z
     }
   });
 
-export const regexString = z
-  .string()
-  .min(1)
-  .superRefine((s, ctx) => {
-    try {
-      new RegExp(s);
-    } catch (e) {
-      ctx.addIssue({ code: "custom", message: `invalid regex: ${(e as Error).message}` });
-    }
-  });
+/** Validate the compiled source while retaining the configured string. */
+export function regexStringWithSource(source: (pattern: string) => string) {
+  return z
+    .string()
+    .min(1)
+    .superRefine((pattern, ctx) => {
+      try {
+        new RegExp(source(pattern));
+      } catch (e) {
+        ctx.addIssue({ code: "custom", message: `invalid regex: ${(e as Error).message}` });
+      }
+    });
+}
+
+export const regexString = regexStringWithSource((pattern) => pattern);

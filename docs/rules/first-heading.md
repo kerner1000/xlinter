@@ -28,6 +28,9 @@ regex-escaped filename stem (the basename with its final extension removed), so
 `^${stem}$` requires the H1 to equal the filename stem exactly — even when the stem contains regex
 metacharacters. The pattern is not implicitly anchored; write `^...$` to match the whole heading.
 
+Config validation checks the expanded regex using `stem` as the sample filename stem. The pattern
+must compile with that sample and with the actual stems used at lint time.
+
 Scanning details:
 
 - A leading frontmatter block (`---` ... `---` or `...`) is skipped entirely.

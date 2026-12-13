@@ -46,6 +46,16 @@ const options = z
         message: "closedWorld: true requires a non-empty rows table",
       });
     }
+    for (const [row, checks] of Object.entries(o.rows)) {
+      for (const field of Object.keys(checks)) {
+        if (!field.startsWith("$") || Object.hasOwn(o.columns, field)) continue;
+        const parsed = selectorString.safeParse(field);
+        if (parsed.success) continue;
+        for (const issue of parsed.error.issues) {
+          ctx.addIssue({ code: "custom", message: issue.message, path: ["rows", row, field] });
+        }
+      }
+    }
   });
 
 type Options = z.infer<typeof options>;
@@ -234,8 +244,6 @@ function runCell(
     values = rowNode.select(`$.${field}`);
     label = `$.${field}`;
   } else {
-    // Unresolvable field name — surfaced as a config-shaped finding rather than
-    // silently passing; options-level validation cannot see rows/columns coupling.
     report({
       kind: "other",
       message: `row ${JSON.stringify(key)}: field ${JSON.stringify(field)} is neither a column nor a selector`,

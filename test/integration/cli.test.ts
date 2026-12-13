@@ -472,6 +472,24 @@ describe("built CLI (dist/cli/main.js)", () => {
         error: 'invalid options for "local/b" (file-name): Invalid input: expected string',
       },
       {
+        name: "a malformed file-name pattern",
+        rules: ["  file-pattern:", "    type: file-name", '    pattern: "("'],
+        error: 'invalid options for "local/file-pattern" (file-name): invalid regex:',
+        expectedPath: "rules.local/file-pattern.pattern",
+      },
+      {
+        name: "a malformed first-heading pattern",
+        rules: ["  heading:", "    type: first-heading", '    pattern: "["'],
+        error: 'invalid options for "local/heading" (first-heading): invalid regex:',
+        expectedPath: "rules.local/heading.pattern",
+      },
+      {
+        name: "a malformed first-heading stem template",
+        rules: ["  heading-template:", "    type: first-heading", '    pattern: "^(${stem}$"'],
+        error: 'invalid options for "local/heading-template" (first-heading): invalid regex:',
+        expectedPath: "rules.local/heading-template.pattern",
+      },
+      {
         name: "a reserved selector",
         rules: [
           "  c:",
@@ -493,6 +511,19 @@ describe("built CLI (dist/cli/main.js)", () => {
         ],
         error: "union selectors '[a,b]' are reserved",
       },
+      {
+        name: "a reserved node-table row selector",
+        rules: [
+          "  table:",
+          "    type: node-table",
+          "    parse: yaml",
+          '    select: "$.rows[*]"',
+          '    key: "$.id"',
+          '    rows: { a: { "$..deep": { eq: 1 } } }',
+        ],
+        error: 'invalid options for "local/table" (node-table): recursive descent',
+        expectedPath: "rules.local/table.rows.a.$..deep",
+      },
     ];
 
     async function writeConfig(rules: string[]): Promise<string> {
@@ -512,14 +543,52 @@ describe("built CLI (dist/cli/main.js)", () => {
       expect(validation).toEqual({ code: 2, stdout: "", stderr: lint.stderr });
     });
 
-    it("reports every invalid instance in one configErrors envelope", async () => {
+    it.each([
+      { command: "validate-config", args: ["validate-config"] },
+      { command: "lint", args: [] },
+    ])("$command reports every invalid instance in one configErrors envelope", async ({ args }) => {
       const dir = await writeConfig(invalidConfigs.flatMap((c) => c.rules));
-      const { code, stdout } = await runCli(["validate-config", "--format", "json"], dir);
+      const { code, stdout } = await runCli([...args, "--format", "json"], dir);
       expect(code).toBe(2);
-      const envelope = JSON.parse(stdout) as { configErrors: { message: string }[] };
-      expect(envelope.configErrors.map((e) => e.message)).toEqual(
-        invalidConfigs.map((c) => expect.stringContaining(c.error) as unknown),
-      );
+      expect(JSON.parse(stdout)).toMatchObject({
+        schemaVersion: 1,
+        configErrors: invalidConfigs.map(({ error, expectedPath }) => ({
+          message: expect.stringContaining(error),
+          ...(expectedPath === undefined ? {} : { path: expectedPath }),
+        })),
+      });
+    });
+
+    it("accepts stem templates, row selectors, and selector-shaped column names", async () => {
+      const dir = await writeConfig([
+        "  heading:",
+        "    type: first-heading",
+        '    targets: { include: ["guide+.md"] }',
+        '    pattern: "^${stem}$"',
+        "  named-capture:",
+        "    type: first-heading",
+        '    targets: { include: ["guide.md"] }',
+        '    pattern: "^(?<${stem}>guide)$"',
+        "  table:",
+        "    type: node-table",
+        '    targets: { include: ["data.yaml"] }',
+        "    parse: yaml",
+        '    select: "$.rows[*]"',
+        '    key: "$.id"',
+        '    columns: { "$..deep": { path: "$.deep" } }',
+        '    rows: { a: { "$..deep": { eq: 1 }, "$.nested.value": { eq: 2 } } }',
+      ]);
+      await Promise.all([
+        writeFile(path.join(dir, "guide+.md"), "# guide+\n"),
+        writeFile(path.join(dir, "guide.md"), "# guide\n"),
+        writeFile(path.join(dir, "data.yaml"), "rows: [{ id: a, deep: 1, nested: { value: 2 } }]\n"),
+      ]);
+
+      const validation = await runCli(["validate-config"], dir);
+      expect(validation).toMatchObject({ code: 0, stderr: "" });
+      const lint = await runCli([], dir);
+      expect(lint).toMatchObject({ code: 0, stderr: "" });
+      expect(lint.stdout).toContain("3 pass");
     });
 
     it("loads plugins and notes a deprecated type alias", async () => {

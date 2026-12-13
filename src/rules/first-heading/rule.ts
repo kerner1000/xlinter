@@ -3,14 +3,19 @@ import type { MicromarkToken } from "markdownlint";
 import { lint as lintMarkdown } from "markdownlint/sync";
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
+import { regexStringWithSource } from "../../selector/schema.js";
 
 const options = z.strictObject({
   /**
    * Regex the first H1 text must satisfy. `${stem}` is substituted with the
    * regex-escaped filename stem before compilation.
    */
-  pattern: z.string().min(1),
+  pattern: regexStringWithSource((pattern) => substituteStem(pattern, "stem")),
 });
+
+function substituteStem(pattern: string, escapedStem: string): string {
+  return pattern.replaceAll("${stem}", escapedStem);
+}
 
 function fencedCodeLines(body: string): ReadonlySet<number> {
   const lines = new Set<number>();
@@ -95,7 +100,7 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
       }
       const stem = path.posix.basename(target.relPath).replace(/\.[^.]+$/, "");
       const escapedStem = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const pattern = ctx.options.pattern.replaceAll("${stem}", escapedStem);
+      const pattern = substituteStem(ctx.options.pattern, escapedStem);
       if (!new RegExp(pattern).test(h1.text)) {
         ctx.report({
           kind: "mismatch",
