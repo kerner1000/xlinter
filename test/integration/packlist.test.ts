@@ -61,12 +61,20 @@ async function packedPaths(root = projectRoot): Promise<string[]> {
   return pack.files.map((f) => f.path);
 }
 
+/** Every file path a `bin` or `exports` value names, relative to the package root. */
+function entryTargets(value: unknown): string[] {
+  if (typeof value === "string") return [value.replace(/^\.\//, "")];
+  if (value && typeof value === "object") return Object.values(value).flatMap(entryTargets);
+  return [];
+}
+
 describe("published package contents", () => {
   let packed: string[];
 
+  // The hook spawns npm, so it gets the suite's 30 s test budget, not Vitest's 10 s hook default.
   beforeAll(async () => {
     packed = await packedPaths();
-  });
+  }, 30_000);
 
   it("every files inclusion packs a path and every packed path is listed", async () => {
     const manifest = JSON.parse(await readFile(path.join(projectRoot, "package.json"), "utf8")) as {
@@ -80,15 +88,14 @@ describe("published package contents", () => {
     ).toEqual({ deadEntries: [], unlistedFiles: [] });
   });
 
-  it("includes the CLI, both public modules and declarations, and the config schema", () => {
-    expect(packed).toEqual(expect.arrayContaining([
-      "dist/cli/main.js",
-      "dist/index.js",
-      "dist/index.d.ts",
-      "dist/testing/harness.js",
-      "dist/testing/harness.d.ts",
-      "schema/xlinter-config.schema.json",
-    ]));
+  it("packs every bin and exports target", async () => {
+    const manifest = JSON.parse(await readFile(path.join(projectRoot, "package.json"), "utf8")) as {
+      bin?: unknown;
+      exports?: unknown;
+    };
+    const targets = [...entryTargets(manifest.bin), ...entryTargets(manifest.exports)];
+    expect(targets).toContain("dist/cli/main.js");
+    expect(targets.filter((target) => !packed.includes(target))).toEqual([]);
   });
 
   it("omits source and declaration maps", () => {
