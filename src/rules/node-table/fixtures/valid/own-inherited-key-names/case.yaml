@@ -1,0 +1,15 @@
+# Row keys and fields named like Object.prototype members still match where
+# the table and the document write them.
+options:
+  parse: yaml
+  select: "$.rows[*]"
+  key: "$.id"
+  closedWorld: true
+  rows:
+    constructor:
+      toString: { eq: built }
+    ok:
+      v: { eq: 1 }
+expected:
+  outcome: pass
+  findings: []

@@ -1,0 +1,17 @@
+# Names every JS object inherits are not keys of the document: `constructor`
+# is missing and `toString` is absent.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - path: "$.constructor"
+      required: true
+    - path: "$.toString"
+      absent: true
+include: [doc.yaml]
+expected:
+  outcome: error
+  findings:
+    - file: doc.yaml
+      kind: absence
+      messageIncludes: required value $.constructor is missing

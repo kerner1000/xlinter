@@ -1,0 +1,5 @@
+constructor: factory
+items:
+  - name: plain
+  - name: counted
+    valueOf: 2

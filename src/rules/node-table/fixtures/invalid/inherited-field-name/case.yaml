@@ -1,0 +1,17 @@
+# A cell named like an Object.prototype member is a field, not a column, and
+# the row does not have it.
+options:
+  parse: yaml
+  select: "$.rows[*]"
+  key: "$.id"
+  rows:
+    ok:
+      v: { eq: 1 }
+      constructor: { eq: factory }
+expected:
+  outcome: error
+  findings:
+    - file: rows.yaml
+      kind: absence
+      nodeId: ok
+      messageIncludes: "$.constructor matched nothing"
