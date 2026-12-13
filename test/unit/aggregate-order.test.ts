@@ -242,3 +242,102 @@ describe("aggregate — finding order", () => {
     ]);
   });
 });
+
+describe("aggregate — multiple invocations sharing a ruleId", () => {
+  it("keeps findings, counts, and rollups isolated per invocation", () => {
+    const failingRoot = mkInv("local/names", [mkFinding("local/names", "mismatch", "Bad_A.md")]);
+    const cleanRoot = mkInv("local/names", []);
+    const result = aggregate([failingRoot, cleanRoot], [], "error");
+
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.locator.file).toBe("Bad_A.md");
+    expect(result.instances).toEqual([
+      {
+        ruleId: "local/names",
+        ruleType: "file-name",
+        outcome: "error",
+        findingCount: 1,
+        targetsMatched: 1,
+      },
+      {
+        ruleId: "local/names",
+        ruleType: "file-name",
+        outcome: "pass",
+        findingCount: 0,
+        targetsMatched: 1,
+      },
+    ]);
+    expect(result.summary).toMatchObject({
+      errors: 1,
+      warns: 0,
+      instances: 2,
+      pass: 1,
+      na: 0,
+      skipped: 0,
+    });
+    expect(result.failed).toBe(true);
+  });
+
+  it("isolates markdownlint-shaped invocations sharing ruleId 'markdownlint'", () => {
+    const dirtyRoot = mkInv(
+      "markdownlint",
+      [mkFinding("markdownlint/MD018", "mismatch", "dirty.md", { ruleType: "markdownlint" })],
+      { ruleType: "markdownlint" },
+    );
+    const cleanRoot = mkInv("markdownlint", [], { ruleType: "markdownlint" });
+    const result = aggregate([dirtyRoot, cleanRoot], [], "error");
+
+    expect(result.findings.map((f) => [f.ruleId, f.locator.file])).toEqual([
+      ["markdownlint/MD018", "dirty.md"],
+    ]);
+    expect(result.instances.map((i) => [i.outcome, i.findingCount])).toEqual([
+      ["error", 1],
+      ["pass", 0],
+    ]);
+    expect(result.summary).toMatchObject({ errors: 1, instances: 2, pass: 1 });
+  });
+
+  it("isolates onEmpty guard findings to each empty invocation", () => {
+    const emptyRoot = mkInv("ns/r", [], { targetsMatched: 0, onEmpty: "error" });
+    const matchedRoot = mkInv("ns/r", [], { targetsMatched: 2, onEmpty: "error" });
+    const mixed = aggregate([emptyRoot, matchedRoot], [], "error");
+
+    expect(mixed.findings).toHaveLength(1);
+    expect(mixed.instances.map((i) => [i.outcome, i.findingCount, i.targetsMatched])).toEqual([
+      ["error", 1, 0],
+      ["pass", 0, 2],
+    ]);
+    expect(mixed.summary).toMatchObject({ errors: 1, instances: 2, pass: 1 });
+
+    const bothEmpty = aggregate(
+      [
+        mkInv("ns/r", [], { targetsMatched: 0, onEmpty: "warn" }),
+        mkInv("ns/r", [], { targetsMatched: 0, onEmpty: "warn" }),
+      ],
+      [],
+      "error",
+    );
+    expect(bothEmpty.findings).toHaveLength(2);
+    expect(bothEmpty.instances.map((i) => [i.outcome, i.findingCount])).toEqual([
+      ["warn", 1],
+      ["warn", 1],
+    ]);
+    expect(bothEmpty.summary).toMatchObject({ errors: 0, warns: 2, instances: 2, pass: 0 });
+  });
+
+  it("detects present-but-wrong exemption audit across invocations of the same rule", () => {
+    const mismatchRoot = mkInv("ns/r", [mkFinding("ns/r", "mismatch", "docs/a.md")]);
+    const cleanRoot = mkInv("ns/r", []);
+    const result = aggregate([mismatchRoot, cleanRoot], [exemption("ns/r", "docs/a.md")], "error");
+
+    expect(result.findings).toHaveLength(2);
+    expect(result.findings.find((f) => f.ruleType === "exemptions")?.message).toContain(
+      "present-but-wrong",
+    );
+    expect(result.instances.map((i) => [i.outcome, i.findingCount])).toEqual([
+      ["error", 1],
+      ["pass", 0],
+    ]);
+    expect(result.summary).toMatchObject({ errors: 2, exemptionErrors: 1, instances: 2, pass: 1 });
+  });
+});

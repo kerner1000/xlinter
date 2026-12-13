@@ -967,7 +967,7 @@ describe("lintProject narrowed runs", () => {
       const res = await lintProject({ cwd: base, paths: [arg] });
       expect(res.failed).toBe(true);
       expect(res.instances.map((i) => i.targetsMatched)).toEqual([...matchedPerRoot]);
-      expect(reported(res)).toContain('local/tokens docs/alpha.md: forbidden token "BAD" found');
+      expect(reported(res)).toEqual(['local/tokens docs/alpha.md: forbidden token "BAD" found']);
     }
   });
 
@@ -1031,5 +1031,137 @@ describe("lintProject narrowed runs", () => {
         targetsMatched: 1,
       });
     }
+  });
+
+  it("reports findings once per root with independent rollups across multiple roots", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": walkConfig({
+        roots: [{ path: "a" }, { path: "b" }],
+        rules: {
+          names: { type: "file-name", pattern: "^[a-z-]+\\.md$" },
+        },
+      }),
+      "a/Bad_A.md": ["# x"],
+      "b/good.md": ["# x"],
+    });
+
+    const result = await lintProject({ cwd: dir });
+    expect(result.failed).toBe(true);
+    expect(reported(result)).toEqual([
+      'local/names Bad_A.md: file name "Bad_A.md" does not match the required pattern',
+    ]);
+    expect(result.instances).toEqual([
+      {
+        ruleId: "local/names",
+        ruleType: "file-name",
+        outcome: "error",
+        findingCount: 1,
+        targetsMatched: 1,
+      },
+      {
+        ruleId: "local/names",
+        ruleType: "file-name",
+        outcome: "pass",
+        findingCount: 0,
+        targetsMatched: 1,
+      },
+    ]);
+    expect(result.summary).toMatchObject({
+      errors: 1,
+      warns: 0,
+      notes: 0,
+      instances: 2,
+      pass: 1,
+      na: 0,
+      skipped: 0,
+    });
+  });
+
+  it("reports markdownlint findings once with independent per-root rollups", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": walkConfig({
+        roots: [{ path: "a" }, { path: "b" }],
+        adapters: { markdownlint: {} },
+      }),
+      "a/dirty.md": ["# Dirty", "", "#no-space"],
+      "b/clean.md": ["# Clean"],
+    });
+
+    const result = await lintProject({ cwd: dir });
+    expect(result.failed).toBe(true);
+    expect(result.findings.map((f) => [f.ruleId, f.locator.file])).toEqual([
+      ["markdownlint/MD018", "dirty.md"],
+    ]);
+    expect(result.instances).toEqual([
+      {
+        ruleId: "markdownlint",
+        ruleType: "markdownlint",
+        outcome: "error",
+        findingCount: 1,
+        targetsMatched: 1,
+      },
+      {
+        ruleId: "markdownlint",
+        ruleType: "markdownlint",
+        outcome: "pass",
+        findingCount: 0,
+        targetsMatched: 1,
+      },
+    ]);
+    expect(result.summary).toMatchObject({ errors: 1, warns: 0, instances: 2, pass: 1 });
+  });
+
+  it("isolates onEmpty error guards across roots", async () => {
+    const dir = await configDir({
+      ".xlinter.yaml": walkConfig({
+        roots: [{ path: "empty" }, { path: "matched" }],
+        rules: {
+          names: {
+            type: "file-name",
+            onEmpty: "error",
+            targets: { include: ["*.md"] },
+            pattern: "^[a-z]+\\.md$",
+          },
+        },
+      }),
+      "empty/notes.txt": ["ok"],
+      "matched/good.md": ["# ok"],
+    });
+
+    const result = await lintProject({ cwd: dir });
+    expect(result.failed).toBe(true);
+    expect(reported(result)).toEqual([
+      "local/names .: no targets matched this rule instance — its scope may have rotted",
+    ]);
+    expect(result.instances.map((i) => [i.outcome, i.findingCount, i.targetsMatched])).toEqual([
+      ["error", 1, 0],
+      ["pass", 0, 1],
+    ]);
+    expect(result.summary).toMatchObject({ errors: 1, instances: 2, pass: 1 });
+  });
+
+  it("emits a deprecated type-alias note once per instance across multiple roots", async () => {
+    const dir = await configDir({
+      "pack.mjs": probePack(""),
+      ".xlinter.yaml": walkConfig({
+        plugins: ["./pack.mjs"],
+        roots: [{ path: "a" }, { path: "b" }],
+        rules: {
+          check: { type: "probe" },
+        },
+      }),
+      "a/one.md": ["# one"],
+      "b/two.md": ["# two"],
+    });
+
+    const result = await lintProject({ cwd: dir });
+    expect(result.failed).toBe(false);
+    expect(result.notes).toEqual([
+      {
+        ruleId: "local/check",
+        message: 'rule type "probe" is a deprecated alias of "./pack.mjs:probe"',
+      },
+    ]);
+    expect(result.summary).toMatchObject({ errors: 0, notes: 1, instances: 2, pass: 2 });
   });
 });
