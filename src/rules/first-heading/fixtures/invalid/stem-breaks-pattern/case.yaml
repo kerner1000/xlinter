@@ -1,0 +1,12 @@
+# The pattern compiles with the sample stem used by config validation and
+# with "guide", but "my-doc" is not a valid capture group name.
+options:
+  pattern: '^(?<${stem}>.*)$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: my-doc.md
+      kind: other
+      line: 1
+      messageIncludes: 'pattern does not compile for stem "my-doc"'
