@@ -133,7 +133,9 @@ it.each(["tracked", "auto"])("%s discovery surfaces broken gitdir errors instead
     .catch((error: unknown) => error);
   expect(result).toMatchObject({
     code: 3,
-    stderr: expect.stringContaining("fatal: not a git repository:"),
+    stderr: expect.stringMatching(
+      /rev-parse --is-inside-work-tree[\s\S]*fatal: (?:not a git repository:|gitfile does not point to a valid repository:)/,
+    ),
   });
 });
 
