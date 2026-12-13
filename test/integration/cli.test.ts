@@ -525,6 +525,20 @@ describe("built CLI (dist/cli/main.js)", () => {
         error: 'invalid options for "local/table" (node-table): recursive descent',
         expectedPath: "rules.local/table.rows.a.$..deep",
       },
+      {
+        name: "a node-table row field that is neither a column, selector, nor bare identifier",
+        rules: [
+          "  table-field:",
+          "    type: node-table",
+          "    parse: yaml",
+          '    select: "$.rows[*]"',
+          '    key: "$.id"',
+          '    rows: { a: { "a.b": { eq: 1 } } }',
+        ],
+        error:
+          'invalid options for "local/table-field" (node-table): field "a.b" is neither a declared column, a \'$...\' selector, nor a bare field name',
+        expectedPath: "rules.local/table-field.rows.a.a.b",
+      },
     ];
 
     async function writeConfig(rules: string[]): Promise<string> {
@@ -560,7 +574,7 @@ describe("built CLI (dist/cli/main.js)", () => {
       });
     });
 
-    it("accepts stem templates, row selectors, and selector-shaped column names", async () => {
+    it("accepts stem templates, row selectors, and non-identifier column names", async () => {
       const dir = await writeConfig([
         "  heading:",
         "    type: first-heading",
@@ -576,13 +590,16 @@ describe("built CLI (dist/cli/main.js)", () => {
         "    parse: yaml",
         '    select: "$.rows[*]"',
         '    key: "$.id"',
-        '    columns: { "$..deep": { path: "$.deep" } }',
-        '    rows: { a: { "$..deep": { eq: 1 }, "$.nested.value": { eq: 2 } } }',
+        '    columns: { "$..deep": { path: "$.deep" }, "a.b": { path: "$.a.b" } }',
+        '    rows: { a: { "$..deep": { eq: 1 }, "$.nested.value": { eq: 2 }, "a.b": { eq: 3 } } }',
       ]);
       await Promise.all([
         writeFile(path.join(dir, "guide+.md"), "# guide+\n"),
         writeFile(path.join(dir, "guide.md"), "# guide\n"),
-        writeFile(path.join(dir, "data.yaml"), "rows: [{ id: a, deep: 1, nested: { value: 2 } }]\n"),
+        writeFile(
+          path.join(dir, "data.yaml"),
+          "rows: [{ id: a, deep: 1, nested: { value: 2 }, a: { b: 3 } }]\n",
+        ),
       ]);
 
       const validation = await runCli(["validate-config"], dir);
@@ -590,6 +607,40 @@ describe("built CLI (dist/cli/main.js)", () => {
       const lint = await runCli([], dir);
       expect(lint).toMatchObject({ code: 0, stderr: "" });
       expect(lint.stdout).toContain("3 pass");
+    });
+
+    it("rejects invalid node-table row fields at config load regardless of row presence", async () => {
+      const dir = await writeConfig([
+        "  table:",
+        "    type: node-table",
+        '    targets: { include: ["data.yaml"] }',
+        "    parse: yaml",
+        '    select: "$.rows[*]"',
+        '    key: "$.id"',
+        '    rows: { a: { "123": { eq: 3 }, "a.b": { eq: 1 }, "": { eq: 2 } } }',
+      ]);
+      for (const id of ["a", "b"]) {
+        await writeFile(path.join(dir, "data.yaml"), `rows: [{ id: ${id}, a: { b: 1 } }]\n`);
+        const { code, stdout } = await runCli(["--format", "json"], dir);
+        expect(code).toBe(2);
+        expect(JSON.parse(stdout)).toMatchObject({
+          schemaVersion: 1,
+          configErrors: [
+            {
+              path: "rules.local/table.rows.a.123",
+              message: expect.stringContaining('field "123" is neither a declared column'),
+            },
+            {
+              path: "rules.local/table.rows.a.a.b",
+              message: expect.stringContaining('field "a.b" is neither a declared column'),
+            },
+            {
+              path: "rules.local/table.rows.a.",
+              message: expect.stringContaining('field "" is neither a declared column'),
+            },
+          ],
+        });
+      }
     });
 
     it("loads plugins without deprecation notes for qualified types and notes deprecated aliases", async () => {
