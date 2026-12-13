@@ -73,7 +73,7 @@ function fixtureManifest(repositoryUrl: string): string {
     name: "publish-source-fixture",
     version: "1.0.0",
     repository: { type: "git", url: repositoryUrl },
-    files: ["dist", "docs", "tracked.txt"],
+    files: ["dist", "!dist/tools", "docs", "tracked.txt"],
     scripts: {
       prepublishOnly: `node ${JSON.stringify(guardPath)}`,
       prepack: "node -e \"require('node:fs').writeFileSync('prepack-ran','')\"",
@@ -196,6 +196,19 @@ describe("publish source guard: accepted sources", () => {
     expect(result.stdout).toContain(first);
     expect(result.stdout).toContain(VERSION_TAG);
     expect(await git(dir, "status", "--porcelain")).toBe("");
+  });
+
+  it("accepts an ignored literal path named like an npm files exclusion", async () => {
+    const { dir } = await createCheckout();
+    await mkdir(path.join(dir, "!dist", "tools"), { recursive: true });
+    await writeFile(path.join(dir, "!dist", "tools", "local.js"), "local\n");
+    await appendFile(path.join(dir, ".git", "info", "exclude"), "\\!dist/tools/\n");
+    expect(await git(dir, "check-ignore", "!dist/tools/local.js")).toBe("!dist/tools/local.js");
+
+    const result = await runGuard(dir);
+    expect(result.stderr).toBe("");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("publish source OK");
   });
 
   it("passes the tagged commit once main has moved past it, as in a release build", async () => {

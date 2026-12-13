@@ -99,8 +99,9 @@ function untrackedPackedFiles() {
  * them can drop tracked files from the tarball, which npm's file list cannot show.
  */
 function ignoredSourceFiles(manifest) {
-  const sources = [...manifest.files.filter((entry) => entry !== REBUILT_ENTRY), COMPILED_DIR];
-  const ignored = git("ls-files", "--others", "--ignored", "--exclude-standard", "--", ...sources);
+  // npm uses leading "!" for exclusions, so only inclusions belong in the Git pathspec.
+  const sources = manifest.files.filter((entry) => entry !== REBUILT_ENTRY && !entry.startsWith("!"));
+  const ignored = git("ls-files", "--others", "--ignored", "--exclude-standard", "--", ...sources, COMPILED_DIR);
   return ignored ? ignored.split("\n") : [];
 }
 

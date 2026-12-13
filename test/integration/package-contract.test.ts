@@ -113,7 +113,7 @@ describe("repository package-contract policy", () => {
     }));
   });
 
-  it.each(["dist", "docs", "schema", "LICENSE", "README.md"])("rejects dropping %s from files", async (entry) => {
+  it.each(["dist", "!dist/tools", "docs", "schema", "LICENSE", "README.md"])("rejects dropping %s from files", async (entry) => {
     const result = await checkManifest((manifest) => {
       manifest.files = (manifest.files as string[]).filter((file) => file !== entry);
     });
