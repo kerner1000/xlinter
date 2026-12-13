@@ -250,6 +250,8 @@ function convertDocument(doc: Document): {
   };
 }
 
+const UNPLACEABLE = Symbol("unplaceable");
+
 interface MapIndexInfo {
   indices: Map<string, number | undefined>;
   merges: unknown[];
@@ -339,18 +341,27 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     indices = new Map();
     for (const [index, pair] of map.items.entries()) {
       const name = propertyName(pair.key, true);
-      if (name === undefined) continue;
+      // mergeValue defines a property only if it is not defined yet, so the
+      // first key with a given string form supplies the value.
+      if (name === undefined || indices.has(name)) continue;
       indices.set(name, isSupportedKey(pair.key) ? index : undefined);
     }
     mergedMapIndices.set(map, indices);
     return indices;
   }
 
+  /**
+   * The merge source that supplies `key` to `map`, in yaml's precedence: the
+   * first `<<` entry, the first source of a sequence, and a source's own keys
+   * before its nested merges. `UNPLACEABLE` means a source supplies the key
+   * from a pair of an unsupported kind, which ends the search: no later
+   * source supplies the value.
+   */
   function resolveMerged(
     map: YAMLMap,
     key: string,
     visited: Set<YAMLMap>,
-  ): { value: unknown; ref: unknown } | undefined {
+  ): { value: unknown; ref: unknown } | typeof UNPLACEABLE | undefined {
     const { merges } = mapInfoFor(map);
     for (const mergeVal of merges) {
       const topRef = isAlias(mergeVal) ? mergeVal : undefined;
@@ -367,10 +378,11 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
         const own = mergedIndicesFor(target);
         if (own.has(key)) {
           const i = own.get(key);
-          if (i === undefined) return undefined;
+          if (i === undefined) return UNPLACEABLE;
           return { value: target.items[i]?.value, ref };
         }
         const nested = resolveMerged(target, key, visited);
+        if (nested === UNPLACEABLE) return UNPLACEABLE;
         if (nested) return { value: nested.value, ref: ref ?? nested.ref };
       }
     }
@@ -399,7 +411,7 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
           node = node.items[i]?.value;
         } else if (followMerges && info.merges.length > 0) {
           const merged = resolveMerged(node, key, new Set([node]));
-          if (!merged) return undefined;
+          if (!merged || merged === UNPLACEABLE) return undefined;
           anchorRef ??= merged.ref;
           node = merged.value;
         } else {

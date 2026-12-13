@@ -76,11 +76,12 @@ Evaluation notes:
   the alias's line, so a violation between two nodes under one alias names that line for both:
   reorder them at the anchor.
 - A matched node with no place of its own in the source cannot be ordered and produces an
-  `other` finding. Such nodes are keys merged in by a YAML 1.1 `<<` key and everything under
-  them, nodes under a key that is a collection or a YAML 1.1 timestamp or binary value, and the
-  content of a decoded document whose carrier is one of these nodes. Findings on merged keys
-  carry the line of the alias that merges them in, or their own line when the merged mapping is
-  written inline.
+  `other` finding. Such nodes are keys merged in by a `<<` key (YAML 1.1, or `!!merge <<` in any
+  version) and everything under them, nodes under a key that is a collection or a YAML 1.1
+  timestamp or binary value, and the content of a decoded document whose carrier is one of these
+  nodes. Findings on merged keys and on everything under them carry the line of the first alias on
+  the way to the merge source, or their own line when no alias leads there (an inline merged
+  mapping).
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
 - A failing `required` or `absent` check short-circuits the remaining checks of that assertion;
   the value checks (`eq`, `regex`, `enum`, `contains`, `notContains`) each run against every value
