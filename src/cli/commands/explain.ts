@@ -76,13 +76,11 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
       })
     : undefined;
 
-  if (isInstanceId) {
-    // Plugins load only for an instance whose type is not built in, so a mistyped id runs no
-    // plugin code and a broken plugin cannot hide a built-in instance.
-    const instance = config?.rules.get(id);
-    if (!instance) {
-      throw XlinterConfigError.single(`no rule instance "${id}" in the resolved config`);
-    }
+  // Look up an instance before loading plugins, so a mistyped instance id runs no plugin code,
+  // a broken plugin cannot hide a built-in instance, and an instance id containing ":" still
+  // resolves when a config is selected or discovered.
+  const instance = config?.rules.get(id);
+  if (instance) {
     let type = resolveType(registry, instance.type);
     if (!type && config) {
       await loadPlugins(registry, config.plugins);
@@ -102,6 +100,10 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
       ].join("\n") + docs,
     );
     return 0;
+  }
+
+  if (isInstanceId) {
+    throw XlinterConfigError.single(`no rule instance "${id}" in the resolved config`);
   }
 
   // A plugin type or alias can only be found by loading the plugins.

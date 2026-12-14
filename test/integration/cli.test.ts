@@ -911,6 +911,30 @@ describe("plugin rule types through the built CLI", () => {
     expect(plugin.stderr).toContain('cannot load plugin "./pack.js": boom from plugin');
   });
 
+  it("explains rule instances whose names contain a colon", async () => {
+    const throwingDir = await createPluginDir({
+      "pack.js": 'throw new Error("boom from plugin");\n',
+      ".xlinter.yaml":
+        'version: 1\ndiscovery: walk\nplugins: [./pack.js]\nrules:\n  "check:docs":\n    type: file-name\n    pattern: "^x"\n',
+    });
+    const builtin = await runCli(["explain", "local/check:docs"], throwingDir);
+    expect(builtin).toMatchObject({ code: 0, stderr: "" });
+    expect(builtin.stdout).toContain("# local/check:docs");
+    expect(builtin.stdout).toContain("type: file-name");
+
+    const pluginDir = await createPluginDir({
+      "my-rule.md": "# my-rule\n\nPlugin documentation body.\n",
+      "pack.js": pluginPackSource("my-rule", { docFile: "./my-rule.md" }),
+      ".xlinter.yaml":
+        'version: 1\ndiscovery: walk\nplugins: [./pack.js]\nrules:\n  "plug:docs":\n    type: ./pack.js:my-rule\n',
+    });
+    const plugin = await runCli(["explain", "local/plug:docs"], pluginDir);
+    expect(plugin).toMatchObject({ code: 0, stderr: "" });
+    expect(plugin.stdout).toContain("# local/plug:docs");
+    expect(plugin.stdout).toContain("type: ./pack.js:my-rule");
+    expect(plugin.stdout).toContain("Plugin documentation body.");
+  });
+
   it("reports an unreadable plugin doc page as a config error", async () => {
     const dir = await createPluginDir({
       "pack.js": pluginPackSource("my-rule", { docFile: "./missing.md" }),
