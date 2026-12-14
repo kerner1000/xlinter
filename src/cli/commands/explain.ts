@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { markdownlintRuleDoc } from "../../adapters/markdownlint/rule-docs.js";
+import { markdownlintRuleDoc, markdownlintRuleList } from "../../adapters/markdownlint/rule-docs.js";
 import { discoverConfigFile } from "../../config/extends.js";
 import { XlinterConfigError, type ResolvedConfig } from "../../config/types.js";
 import {
@@ -51,7 +51,11 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
 
   if (lowerId.startsWith("markdownlint/")) {
     const url = await markdownlintRuleDoc(id.slice("markdownlint/".length));
-    if (url === undefined) throw XlinterConfigError.single(`unknown markdownlint rule "${id}"`);
+    if (url === undefined) {
+      throw XlinterConfigError.single(
+        `unknown markdownlint rule "${id}" — see the rule IDs and aliases at ${markdownlintRuleList()}`,
+      );
+    }
     process.stdout.write(
       [
         `# ${id}`,

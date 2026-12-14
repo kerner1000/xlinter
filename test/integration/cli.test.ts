@@ -1072,6 +1072,9 @@ describe("markdownlint explanations through the built CLI", () => {
       expect(code).toBe(2);
       expect(stdout).toBe("");
       expect(stderr).toContain(`unknown markdownlint rule "${ref}"`);
+      expect(stderr).toContain(
+        `https://github.com/DavidAnson/markdownlint/blob/v${getMarkdownlintVersion()}/README.md#rules--aliases`,
+      );
     },
   );
 });
