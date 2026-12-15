@@ -256,7 +256,10 @@ function convertDocument(doc: Document): {
   };
 }
 
+const MERGE_KEY = Symbol("merge key");
 const UNPLACEABLE = Symbol("unplaceable");
+
+type MergedSource = { value: unknown; ref: Alias | undefined } | typeof UNPLACEABLE;
 
 interface MapIndexInfo {
   indices: Map<string, number | undefined>;
@@ -266,7 +269,8 @@ interface MapIndexInfo {
 /** Find the source pair or sequence item that supplied each path step. */
 function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup {
   const mapInfo = new WeakMap<YAMLMap, MapIndexInfo>();
-  const mergedMapIndices = new WeakMap<YAMLMap, Map<string, number | undefined>>();
+  const rawMergeEntries = new WeakMap<YAMLMap, Map<unknown, MergedSource>>();
+  const namedMergeEntries = new WeakMap<YAMLMap, Map<string, MergedSource>>();
   // Seed non-scalar key probes from the document conversion's anchor map (so
   // merge aliases inside complex keys stringify without throwing Unresolved
   // alias) and disable the alias limit that convertDocument already enforced.
@@ -287,37 +291,36 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     return resolvedAliases.get(alias);
   }
 
-  /**
-   * The property name `toJS` gives a mapping key, or undefined for a merge key.
-   * A merge source's keys are named the way yaml's mergeValue installs them:
-   * `source.toJSON(null, ctx, Map)` keeps raw JS keys and
-   * `Object.defineProperty` coerces them with `String`, so a null key is
-   * `"null"` there and `""` in an ordinary mapping.
-   */
-  function propertyName(key: unknown, asMergeSource = false): string | undefined {
-    if (isScalar(key) && typeof key.value === "string" && key.value !== "<<") {
-      return key.value;
-    }
-    // Let yaml normalize other keys with a stand-in value. A merge key merges
-    // the empty map and contributes no property of its own.
-    const pair = new Pair(key, emptyMap);
-    conversion.mapAsMap = asMergeSource;
-    // Scalar keys never read the anchor map, so avoid cloning it per scalar key.
-    if (!isScalar(key)) conversion.anchors = new Map(docCtx.anchors);
+  function withProbeContext<T>(readAnchors: boolean, read: () => T): T {
+    if (readAnchors) conversion.anchors = new Map(docCtx.anchors);
     try {
-      const converted = pair.toJSON("", conversion);
-      if (converted instanceof Map) {
-        for (const k of converted.keys()) return String(k);
-        return undefined;
-      }
-      return Object.keys(converted)[0];
+      return read();
     } finally {
-      conversion.mapAsMap = false;
       // Drop probe-local entries without mutating docCtx.anchors, while keeping
       // aliasResolveCache across calls.
       conversion.anchors.clear();
       delete conversion.onCreate;
     }
+  }
+
+  function probeKey(key: unknown, mode: "property" | "merge-source"): unknown {
+    if (isScalar(key) && typeof key.value === "string" && key.value !== "<<") {
+      return key.value;
+    }
+    // A stand-in value lets yaml recognize merges without applying them. Scalar
+    // keys never read the anchor map, so they can skip cloning it.
+    return withProbeContext(!isScalar(key), () => {
+      const pair = new Pair(key, emptyMap);
+      if (mode === "property") return Object.keys(pair.toJSON("", conversion))[0] ?? MERGE_KEY;
+
+      // yaml forces only the source map to be a Map. Setting mapAsMap in the
+      // conversion context would also change the type of a collection key.
+      const source = new YAMLMap();
+      source.items.push(pair);
+      const converted: Map<unknown, unknown> = source.toJSON("", conversion, Map);
+      const first = converted.keys().next();
+      return first.done ? MERGE_KEY : first.value;
+    });
   }
 
   function isSupportedKey(rawKey: unknown): boolean {
@@ -333,8 +336,8 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     const indices = new Map<string, number | undefined>();
     const merges: unknown[] = [];
     for (const [index, pair] of map.items.entries()) {
-      const name = propertyName(pair.key);
-      if (name === undefined) {
+      const name = probeKey(pair.key, "property");
+      if (typeof name !== "string") {
         merges.push(pair.value);
         continue;
       }
@@ -347,55 +350,75 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     return info;
   }
 
-  function mergedIndicesFor(map: YAMLMap): Map<string, number | undefined> {
-    let indices = mergedMapIndices.get(map);
-    if (indices) return indices;
-    indices = new Map();
-    for (const [index, pair] of map.items.entries()) {
-      const name = propertyName(pair.key, true);
-      // mergeValue defines a property only if it is not defined yet, so the
-      // first key with a given string form supplies the value.
-      if (name === undefined || indices.has(name)) continue;
-      indices.set(name, isSupportedKey(pair.key) ? index : undefined);
+  function* mergeSources(value: unknown): Iterable<{ map: YAMLMap; ref: Alias | undefined }> {
+    const outerAlias = isAlias(value) ? value : undefined;
+    const resolved = outerAlias ? resolveAlias(outerAlias) : value;
+    for (const source of isSeq(resolved) ? resolved.items : [resolved]) {
+      const alias = isAlias(source) ? source : undefined;
+      const map = alias ? resolveAlias(alias) : source;
+      if (isMap(map)) yield { map, ref: outerAlias ?? alias };
     }
-    mergedMapIndices.set(map, indices);
-    return indices;
   }
 
-  /**
-   * The merge source that supplies `key` to `map`, in yaml's precedence: the
-   * first `<<` entry, the first source of a sequence, and a source's own keys
-   * before its nested merges. `UNPLACEABLE` means a source supplies the key
-   * from a pair of an unsupported kind, which ends the search: no later
-   * source supplies the value.
-   */
-  function resolveMerged(
-    map: YAMLMap,
-    key: string,
-    visited: Set<YAMLMap>,
-  ): { value: unknown; ref: unknown } | typeof UNPLACEABLE | undefined {
-    const { merges } = mapInfoFor(map);
-    for (const mergeVal of merges) {
-      const topRef = isAlias(mergeVal) ? mergeVal : undefined;
-      const resolved = isAlias(mergeVal) ? resolveAlias(mergeVal) : mergeVal;
-      const sources: { target: unknown; ref: unknown }[] = isSeq(resolved)
-        ? resolved.items.map((item) => ({
-            target: isAlias(item) ? resolveAlias(item) : item,
-            ref: topRef ?? (isAlias(item) ? item : undefined),
-          }))
-        : [{ target: resolved, ref: topRef }];
-      for (const { target, ref } of sources) {
-        if (!isMap(target) || visited.has(target)) continue;
-        visited.add(target);
-        const own = mergedIndicesFor(target);
-        if (own.has(key)) {
-          const i = own.get(key);
-          if (i === undefined) return UNPLACEABLE;
-          return { value: target.items[i]?.value, ref };
+  function rawEntriesFor(map: YAMLMap): Map<unknown, MergedSource> {
+    const cached = rawMergeEntries.get(map);
+    if (cached) return cached;
+    const entries = new Map<unknown, MergedSource>();
+    if (map.toJSON !== YAMLMap.prototype.toJSON) {
+      // Tags such as !!set can override the forced Map conversion. The emitted
+      // entries still take precedence, but do not necessarily come from pairs.
+      withProbeContext(true, () => {
+        const converted: Iterable<[unknown, unknown]> = map.toJSON(null, conversion, Map);
+        for (const [key] of converted) entries.set(key, UNPLACEABLE);
+      });
+      rawMergeEntries.set(map, entries);
+      return entries;
+    }
+
+    // yaml builds each merge source in written order. An own pair replaces
+    // the value for the same raw key, retaining its slot in the Map. A nested
+    // merge only fills slots that are vacant at that point.
+    for (const pair of map.items) {
+      const key = probeKey(pair.key, "merge-source");
+      if (key !== MERGE_KEY) {
+        const source = isSupportedKey(pair.key) ? { value: pair.value, ref: undefined } : UNPLACEABLE;
+        entries.set(key, source);
+        continue;
+      }
+      for (const { map: nested, ref } of mergeSources(pair.value)) {
+        for (const [rawKey, source] of rawEntriesFor(nested)) {
+          if (entries.has(rawKey)) continue;
+          entries.set(rawKey, source === UNPLACEABLE ? source : { ...source, ref: ref ?? source.ref });
         }
-        const nested = resolveMerged(target, key, visited);
-        if (nested === UNPLACEABLE) return UNPLACEABLE;
-        if (nested) return { value: nested.value, ref: ref ?? nested.ref };
+      }
+    }
+    rawMergeEntries.set(map, entries);
+    return entries;
+  }
+
+  function namedEntriesFor(map: YAMLMap): Map<string, MergedSource> {
+    const cached = namedMergeEntries.get(map);
+    if (cached) return cached;
+    const entries = new Map<string, MergedSource>();
+    // Only the merge into an object coerces raw keys to property names.
+    // Symbols remain symbol properties, which string selectors cannot match.
+    for (const [rawKey, source] of rawEntriesFor(map)) {
+      if (typeof rawKey === "symbol") continue;
+      const name = String(rawKey);
+      if (!entries.has(name)) entries.set(name, source);
+    }
+    namedMergeEntries.set(map, entries);
+    return entries;
+  }
+
+  function resolveMerged(merges: readonly unknown[], key: string): MergedSource | undefined {
+    for (const merge of merges) {
+      for (const { map, ref } of mergeSources(merge)) {
+        const source = namedEntriesFor(map).get(key);
+        // An unsupported winning key still prevents a later source supplying
+        // this property. The caller can use the value but has no source node.
+        if (source === UNPLACEABLE) return source;
+        if (source) return { ...source, ref: ref ?? source.ref };
       }
     }
     return undefined;
@@ -422,7 +445,7 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
           steps.push(i);
           node = node.items[i]?.value;
         } else if (followMerges && info.merges.length > 0) {
-          const merged = resolveMerged(node, key, new Set([node]));
+          const merged = resolveMerged(info.merges, key);
           if (!merged || merged === UNPLACEABLE) return undefined;
           anchorRef ??= merged.ref;
           node = merged.value;
@@ -436,7 +459,7 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
       } else if (isPair(node)) {
         // Items of a !!pairs sequence are Pair nodes that convert to one-key objects.
         if (typeof key !== "string") return undefined;
-        if (propertyName(node.key) !== key || !isSupportedKey(node.key)) return undefined;
+        if (probeKey(node.key, "property") !== key || !isSupportedKey(node.key)) return undefined;
         steps.push(0);
         node = node.value;
       } else {
