@@ -327,6 +327,105 @@ z: {<<: {1: a, "1": b}}
     });
   });
 
+  it.each([
+    {
+      name: "a nested numeric key occurs before a distinct string key",
+      yaml: `%YAML 1.1
+---
+base: &base
+  1: |
+    field: nested
+out:
+  <<:
+    <<: *base
+    "1": |
+      field: local
+`,
+      value: "nested",
+      carrierLine: 8,
+      fieldLine: 5,
+    },
+    {
+      name: "an alias key overwrites a pair with the same raw key",
+      yaml: `%YAML 1.1
+---
+one: &one 1
+out:
+  <<:
+    1: |
+      field: first
+    *one : |
+      field: second
+`,
+      value: "second",
+      carrierLine: 8,
+      fieldLine: 9,
+    },
+  ])("locates the winning literal block when $name", ({ yaml, value, carrierLine, fieldLine }) => {
+    const doc = parseStructured("merge.yaml", yaml, "yaml");
+    const carrier = doc.select("$.out['1']")[0]!;
+    expect(carrier).toMatchObject({ value: `field: ${value}\n`, locator: { line: carrierLine } });
+    const decoded = carrier.decode("yaml");
+    expect(decoded).toMatchObject({ ok: true, degraded: false });
+    if (!decoded.ok) return;
+    expect(decoded.doc.select("$.field")[0]).toMatchObject({ value, locator: { line: fieldLine } });
+  });
+
+  it("does not locate a merged mapping key at a later source with the same property name", () => {
+    const yaml = `%YAML 1.1
+---
+base: &base
+  ? {x: 1}
+  : |
+    field: mapping
+fallback: &fallback
+  '[object Object]': |
+    field: literal
+out:
+  <<: [*base, *fallback]
+`;
+    const doc = parseStructured("merge.yaml", yaml, "yaml");
+    const carrier = doc.select("$.out['[object Object]']")[0]!;
+    expect(carrier.value).toBe("field: mapping\n");
+    expect(carrier.locator.line).toBeUndefined();
+    expect(carrier.locator.column).toBeUndefined();
+    const decoded = carrier.decode("yaml");
+    expect(decoded).toMatchObject({ ok: true, degraded: true });
+    if (!decoded.ok) return;
+    const field = decoded.doc.select("$.field")[0]!;
+    expect(field.value).toBe("mapping");
+    expect(field.locator.line).toBeUndefined();
+  });
+
+  it("does not confuse a symbol key with a string of the same spelling", () => {
+    const yaml = `%YAML 1.1
+---
+symbol: &key !!merge <<
+out:
+  <<:
+    *key : hidden
+    "Symbol(<<)": visible
+`;
+    const doc = parseStructured("merge.yaml", yaml, "yaml");
+    expect(doc.select("$.out['Symbol(<<)']")[0]).toMatchObject({
+      value: "visible",
+      locator: { line: 7 },
+    });
+  });
+
+  it("does not attribute a property supplied by a tagged merge source to a later map", () => {
+    const yaml = `%YAML 1.1
+---
+base: &base !!set {ab}
+fallback: &fallback {a: later}
+out: {<<: [*base, *fallback]}
+`;
+    const doc = parseStructured("merge.yaml", yaml, "yaml");
+    const node = doc.select("$.out.a")[0]!;
+    expect(node.value).toBe("b");
+    expect(node.locator.line).toBeUndefined();
+  });
+
   it("leaves the line out of order messages for content decoded through an alias", async () => {
     const dir = mkdtempSync(join(tmpdir(), "xlinter-alias-decode-order-"));
     try {
