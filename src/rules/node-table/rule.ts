@@ -62,7 +62,7 @@ const options = z
         if (BARE_FIELD.test(field)) continue;
         ctx.addIssue({
           code: "custom",
-          message: `field ${JSON.stringify(field)} is neither a declared column, a '$...' selector, nor a bare field name`,
+          message: `field ${JSON.stringify(field)} is neither a declared column, a '$...' selector, nor a bare field name. Use a bracket selector such as $['name'] for a literal key.`,
           path: ["rows", row, field],
         });
       }
