@@ -1,3 +1,4 @@
+import path from "node:path";
 import type {
   RawConfig,
   ResolvedConfig,
@@ -13,7 +14,8 @@ import { XlinterConfigError } from "./types.js";
  *   last layer that sets one wins; a layer that omits it keeps the inherited value.
  * - Defaults apply once, after merging: discovery `auto`, adapter severity and
  *   onUnavailable `error`, and the root `.` when no layer adds a root.
- * - ignore / roots: concatenate + dedupe.
+ * - ignore / roots: concatenate, keeping the first occurrence. Root identity
+ *   is the lexical path resolved from the entry config directory.
  * - plugins: keep declarations in layer order for module loading.
  * - exemptions: concatenate in layer order for the lint audit.
  * - rules: keyed by FULL instance id. A bare name is qualified with the defining
@@ -32,6 +34,8 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
   const ignore: string[] = [];
   const plugins: ResolvedConfig["plugins"] = [];
   const roots: { path: string; kind: string }[] = [];
+  const rootBase = path.dirname(last.file);
+  const seenRootPaths = new Set<string>();
   const exemptions: ResolvedConfig["exemptions"] = [];
   let discovery: ResolvedConfig["discovery"] = "auto";
   let discoveryDefinedIn: string | undefined;
@@ -49,7 +53,10 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
       plugins.push({ specifier, definedIn: layer.file });
     }
     for (const r of layer.roots ?? []) {
-      if (!roots.some((x) => x.path === r.path)) roots.push(r);
+      const rootPath = path.resolve(rootBase, r.path);
+      if (seenRootPaths.has(rootPath)) continue;
+      seenRootPaths.add(rootPath);
+      roots.push(r);
     }
     exemptions.push(...layer.exemptions);
 
