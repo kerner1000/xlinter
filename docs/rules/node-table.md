@@ -36,7 +36,10 @@ each citing its own key).
 Field names in `rows` cells resolve in this order: a name defined in `columns` → the bound
 column node; a name starting with `$` → a node-relative selector; a bare identifier `name` →
 shorthand for `$.name`. A field name that is not a declared column, a valid `$` selector, or a
-bare identifier is a config error at load time (exit 2).
+bare identifier is a config error at load time (exit 2). A bare identifier starts with an ASCII
+letter or `_`, followed by zero or more ASCII letters, digits, `_`, or `-`. For any other literal
+key, use a bracket selector. For example, `$['a.b']` selects the literal key `a.b`, while `$.a.b`
+selects the key `b` under `a`.
 
 Value checks are the shared assertion vocabulary (`eq`, `regex`, `enum`, `contains`,
 `notContains`, `notMatch`, `containsCount`, `scan`, `absent`) — see [nodes](nodes.md).
