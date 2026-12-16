@@ -81,9 +81,10 @@ Evaluation notes:
   `other` finding. Such nodes are keys merged in by a `<<` key (YAML 1.1, or `!!merge <<` in any
   version) and everything under them, nodes under a key that is a collection or a YAML 1.1
   timestamp or binary value, and the content of a decoded document whose carrier is one of these
-  nodes. Findings on merged keys and on everything under them carry the line of the first alias on
-  the way to the merge source, or their own line when no alias leads there (an inline merged
-  mapping).
+  nodes. When the winning merge source can be identified, findings carry the line of the first
+  alias on the way to that source, or the node's own line for an inline source with no alias.
+  Findings under a merged key can have no line if a key's spelling depends on an alias to a
+  collection that is still being built.
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
 - A failing `required` or `absent` check short-circuits the remaining checks of that assertion;
   the value checks (`eq`, `regex`, `enum`, `contains`, `notContains`) each run against every value
@@ -137,8 +138,8 @@ Notes:
 - Positions map exactly for literal block scalars, including explicit indentation indicators
   such as `|2-`. Folded (`>`) and quoted scalars re-wrap or unescape their source, so inner line N
   is not outer line N + k: those degrade to the carrier's own position and emit an advisory note
-  saying so. A literal block reached through an alias or a YAML 1.1 `<<` key maps onto the lines
-  where its anchor writes it.
+  saying so. A literal block reached through an alias or a `<<` merge key maps to the lines
+  where the block is written when its source can be identified.
 
 ## Examples
 

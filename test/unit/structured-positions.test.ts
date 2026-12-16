@@ -397,6 +397,140 @@ out:
     expect(field.locator.line).toBeUndefined();
   });
 
+  it("omits order and decoded positions when a winning merge key uses an in-progress anchor", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "xlinter-merge-anchor-order-"));
+    const carrierPath = "$.sequence[1].out.item";
+    try {
+      writeFileSync(
+        join(dir, ".xlinter.yaml"),
+        `version: 1
+discovery: walk
+rules:
+  decoded:
+    type: nodes
+    targets: { include: [doc.yaml] }
+    parse: yaml
+    decode: { path: '${carrierPath}', as: yaml }
+    select: '$'
+    assert: [{ path: '$.field', eq: expected }]
+  ordered:
+    type: nodes
+    targets: { include: [doc.yaml] }
+    parse: yaml
+    select: '$'
+    assert: [{ path: '$.sequence', required: true }]
+    order: [{ before: '${carrierPath}', after: '$.sequence[0]' }]
+`,
+      );
+      writeFileSync(
+        join(dir, "doc.yaml"),
+        `%YAML 1.1
+---
+sequence: &keys
+  - item
+  - out:
+      <<:
+        - ? *keys
+          : |
+            field: winner
+        - item: |
+            field: fallback
+`,
+      );
+
+      const run = await lintProject({ cwd: dir });
+      expect(run.findings).toHaveLength(2);
+      expect(run.findings.find((finding) => finding.ruleId === "local/ordered")).toMatchObject({
+        kind: "other",
+        locator: { file: "doc.yaml", docPath: carrierPath },
+      });
+      expect(run.findings.find((finding) => finding.ruleId === "local/decoded")).toMatchObject({
+        kind: "mismatch",
+        found: '"winner"',
+        locator: { file: "doc.yaml", docPath: "$.field", embeddedIn: carrierPath },
+      });
+      for (const finding of run.findings) {
+        expect(finding.locator.line).toBeUndefined();
+        expect(finding.locator.column).toBeUndefined();
+      }
+      expect(run.notes).toEqual([expect.objectContaining({
+        message: expect.stringContaining("positions degraded"),
+        locator: { file: "doc.yaml", docPath: carrierPath },
+      })]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps locations before an ambiguous key in nested merge sources", () => {
+    const doc = parseStructured(
+      "merge.yaml",
+      `%YAML 1.1
+---
+sequence: &keys
+  - item
+  - out:
+      <<:
+        - known: kept
+          <<:
+            ? [*keys]
+            : winner
+        - item: fallback
+`,
+      "yaml",
+    );
+
+    expect(doc.select("$.sequence[1].out.known")[0]).toMatchObject({
+      value: "kept",
+      locator: { line: 7 },
+    });
+    const node = doc.select("$.sequence[1].out.item")[0]!;
+    expect(node.value).toBe("winner");
+    expect(node.locator.line).toBeUndefined();
+    expect(node.locator.column).toBeUndefined();
+  });
+
+  it("locates no source when a mapping alias cannot be coerced after conversion", () => {
+    const doc = parseStructured(
+      "merge.yaml",
+      `%YAML 1.1
+---
+mapping: &keys
+  out:
+    <<:
+      - ? *keys
+        : winner
+      - '[object Object]': fallback
+  toString: later
+`,
+      "yaml",
+    );
+
+    const node = doc.select("$.mapping.out['[object Object]']")[0]!;
+    expect(node.value).toBe("winner");
+    expect(node.locator.line).toBeUndefined();
+    expect(node.locator.column).toBeUndefined();
+  });
+
+  it("follows transitive anchor references in tagged merge sources", () => {
+    const doc = parseStructured(
+      "merge.yaml",
+      `%YAML 1.1
+---
+sequence: &keys
+  - item
+  - bound: &earlier [[*keys], winner]
+    out: {<<: [!!set {? *earlier}, {item: fallback}]}
+`,
+      "yaml",
+    );
+
+    const node = doc.select("$.sequence[1].out.item")[0]!;
+    expect(node.value).toBe("winner");
+    expect(node.locator.line).toBeUndefined();
+    expect(node.locator.column).toBeUndefined();
+  });
+
   it("does not confuse a symbol key with a string of the same spelling", () => {
     const yaml = `%YAML 1.1
 ---
