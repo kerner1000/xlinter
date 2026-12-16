@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { mergeConfigs } from "../../src/config/merge.js";
 import { validateRawConfig } from "../../src/config/schema.js";
@@ -183,6 +184,26 @@ describe("mergeConfigs — list and adapter merging", () => {
     const a = layer({ file: "/cfg/a.yaml", ignore: ["a/**", "b/**"] });
     const b = layer({ file: "/cfg/b.yaml", ignore: ["b/**", "c/**"] });
     expect(mergeConfigs([a, b]).ignore).toEqual(["a/**", "b/**", "c/**"]);
+  });
+
+  it("keeps the first root declaration by path resolved from the entry config", () => {
+    const entryDir = path.resolve("consumer");
+    const presetRoot = { path: "a", kind: "preset" };
+    const otherPresetRoot = { path: "b", kind: "preset" };
+    const entryRoot = { path: "c", kind: "entry" };
+    const resolved = mergeConfigs([
+      layer({ file: path.resolve("preset", "base.yaml"), roots: [presetRoot, otherPresetRoot] }),
+      layer({
+        file: path.join(entryDir, ".xlinter.yaml"),
+        roots: [
+          { path: "./a/", kind: "entry" },
+          { path: path.join(entryDir, "a"), kind: "entry" },
+          entryRoot,
+          { path: "unused/../b", kind: "entry" },
+        ],
+      }),
+    ]);
+    expect(resolved.roots).toEqual([presetRoot, otherPresetRoot, entryRoot]);
   });
 
   it("concatenates exemptions in layer order without deduping", () => {

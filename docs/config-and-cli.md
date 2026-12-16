@@ -71,7 +71,9 @@ config loads last. For `discovery`, `engine`, and the markdownlint adapter's `co
 `severity`, and `onUnavailable`, the last config that sets a value wins. A config that omits one
 of these keys keeps the value from the configs it extends. Layers accumulate `ignore`,
 `plugins`, `roots`, and `exemptions`, and merge the adapter's `rules` by rule key. Duplicate
-ignore patterns and root paths keep their first occurrence.
+ignore patterns keep their first occurrence. Roots with the same lexical path after resolution
+from the entry config directory keep the first declaration's spelling and `kind`. Symlink aliases
+with different lexical paths remain distinct roots.
 
 Defaults apply after merging. `discovery` is `auto`, and the adapter's `severity` and
 `onUnavailable` are `error`, when no config sets them. A config that omits `roots` or sets

@@ -346,6 +346,28 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(code).toBe(0);
   });
 
+  it("reports one passing rollup for lexical aliases of the same root", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-root-alias-"));
+    fixtureDirs.push(cwd);
+    await mkdir(path.join(cwd, "a"));
+    await writeFile(path.join(cwd, "a", "good.md"), "# Example\n");
+    await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery: "walk",
+      roots: [{ path: "a" }, { path: "./a/" }],
+      rules: { names: { type: "file-name", onEmpty: "error", pattern: "^[a-z-]+[.]md$" } },
+    }));
+
+    const { code, stdout, stderr } = await runCli(["--format", "json"], cwd);
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toMatchObject({
+      failed: false,
+      findings: [],
+      instances: [{ ruleId: "local/names", outcome: "pass", findingCount: 0, targetsMatched: 1 }],
+    });
+    expect(code).toBe(0);
+  });
+
   it("counts note findings in JSON and human output without failing on warnings", async () => {
     const cwd = repo("note-finding");
     const [json, human] = await Promise.all([
