@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { adapterNamed, adapterPrefixOf } from "../adapters/names.js";
 import { ENGINE_RANGE_PATTERN, formatEngineRangeError } from "./engine-range.js";
 import type { RawConfig, RawRuleEntry } from "./types.js";
 import { XlinterConfigError } from "./types.js";
@@ -26,6 +27,15 @@ const ruleEntry = z
     onEmpty: z.enum(["na", "warn", "error"]).optional(),
   });
 
+// A key containing "/" names a full instance ID, so an adapter's prefix would make an instance
+// whose ID collides with the adapter's findings.
+const ruleKey = z.string().refine((key) => adapterPrefixOf(key) === undefined, {
+  error: (iss) => {
+    const adapter = adapterPrefixOf(String(iss.input));
+    return `rule instance "${String(iss.input)}" uses the "${adapter}/" prefix reserved for the ${adapter} adapter — set adapter rules under adapters.${adapter}.rules, or name the instance in your own namespace`;
+  },
+});
+
 // Keys a layer inherits when it omits them carry no default here: mergeConfigs
 // applies their defaults once, after merging, so an omitted key keeps the
 // value an extended layer set.
@@ -47,6 +57,10 @@ export const rawConfigSchema = z.strictObject({
   namespace: z
     .string()
     .regex(/^[a-z0-9][a-z0-9-]*$/, "namespace must be kebab-case")
+    .refine((name) => adapterNamed(name) === undefined, {
+      error: (iss) =>
+        `namespace "${String(iss.input)}" is reserved for the ${String(iss.input)} adapter's rule IDs — choose another namespace`,
+    })
     .default("local"),
   extends: z.array(z.string()).default([]),
   roots: z
@@ -54,7 +68,7 @@ export const rawConfigSchema = z.strictObject({
     .optional(),
   discovery: z.enum(["auto", "tracked", "walk"]).optional(),
   ignore: z.array(z.string()).default([]),
-  rules: z.record(z.string(), z.union([ruleEntry, z.literal("off")])).default({}),
+  rules: z.record(ruleKey, z.union([ruleEntry, z.literal("off")])).default({}),
   exemptions: z
     .array(
       z.strictObject({
@@ -75,7 +89,8 @@ export function validateRawConfig(data: unknown, file: string): RawConfig {
   if (!parsed.success) {
     throw new XlinterConfigError(
       parsed.error.issues.map((i) => ({
-        message: i.message,
+        // A record key's own message is nested under zod's generic "Invalid key in record".
+        message: i.code === "invalid_key" ? i.issues.map((k) => k.message).join("; ") : i.message,
         file,
         ...(i.path.length ? { path: i.path.join(".") } : {}),
       })),

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RuleDescriptor } from "./types.js";
+import { adapterNamed } from "../adapters/names.js";
 import { XlinterConfigError, type ResolvedPlugin } from "../config/types.js";
 import { crossFileRule } from "../rules/cross-file/rule.js";
 import { fileNameRule } from "../rules/file-name/rule.js";
@@ -84,6 +85,13 @@ function addRule(
   const aliases: string[] = [];
   const seen = new Set<string>();
   for (const alias of rule.meta.aliases ?? []) {
+    const adapter = adapterNamed(alias);
+    if (adapter !== undefined) {
+      throw XlinterConfigError.single(
+        `rule alias "${alias}" for "${rule.type}" is reserved for the ${adapter} adapter — choose another alias`,
+        where,
+      );
+    }
     if (alias === rule.type || registry.types.has(alias)) {
       throw XlinterConfigError.single(
         `rule alias "${alias}" for "${rule.type}" conflicts with rule type "${alias}"${at(alias, "registered by")}`,

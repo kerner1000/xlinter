@@ -42,7 +42,15 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
     throw XlinterConfigError.single("explain needs a rule type, instance id, adapter name, or adapter rule id");
   }
 
+  // The adapter owns its name and its "<name>/" prefix: configs and plugins cannot claim them,
+  // so these need no config.
   const lowerId = id.toLowerCase();
+  if (lowerId === "markdownlint") {
+    const docs = new URL("../../../docs/adapters/markdownlint.md", import.meta.url);
+    process.stdout.write(await readFile(docs, "utf8"));
+    return 0;
+  }
+
   if (lowerId.startsWith("markdownlint/")) {
     const url = await markdownlintRuleDoc(id.slice("markdownlint/".length));
     if (url === undefined) {
@@ -119,12 +127,6 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
   const asType = resolveType(registry, id);
   if (asType) {
     process.stdout.write(await readDocs(registry, asType));
-    return 0;
-  }
-
-  if (lowerId === "markdownlint") {
-    const docs = new URL("../../../docs/adapters/markdownlint.md", import.meta.url);
-    process.stdout.write(await readFile(docs, "utf8"));
     return 0;
   }
 
