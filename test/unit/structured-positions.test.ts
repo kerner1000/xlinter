@@ -603,3 +603,69 @@ rules:
     }
   });
 });
+
+describe("decode notes", () => {
+  it("name the reason positions degraded, and none is emitted when they map", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "xlinter-decode-notes-"));
+    try {
+      writeFileSync(
+        join(dir, ".xlinter.yaml"),
+        `version: 1
+discovery: walk
+ignore: [.xlinter.yaml]
+rules:
+  yaml:
+    type: nodes
+    targets: { include: ["*.yaml"] }
+    parse: yaml
+    decode: { path: '$.values', as: yaml }
+    select: '$'
+    assert: [{ path: '$.mode', eq: strict }]
+  keyed:
+    type: nodes
+    targets: { include: [keyed.yml] }
+    parse: yaml
+    decode: { path: "$['[ k ]']", as: yaml }
+    select: '$'
+    assert: [{ path: '$.mode', eq: strict }]
+  frontmatter:
+    type: nodes
+    targets: { include: [page.md] }
+    parse: frontmatter
+    decode: { path: '$.values', as: yaml }
+    select: '$'
+    assert: [{ path: '$.mode', eq: strict }]
+`,
+      );
+      writeFileSync(join(dir, "folded.yaml"), "values: >\n  mode: lax\n");
+      writeFileSync(join(dir, "bare-cr.yaml"), "values: |\n  mode: lax # a\rb\n");
+      writeFileSync(join(dir, "crlf.yaml"), "values: |\r\n  pad: 0\r\n  mode: lax\r\n");
+      writeFileSync(join(dir, "keyed.yml"), "? [k]\n: |\n  mode: lax\n");
+      writeFileSync(join(dir, "page.md"), "---\nvalues: |\n  pad: 0\n  mode: lax\n---\n# Page\n");
+
+      const run = await lintProject({ cwd: dir });
+      const lines = Object.fromEntries(
+        run.findings.map((finding) => [finding.locator.file, finding.locator.line]),
+      );
+      expect(lines).toEqual({
+        "bare-cr.yaml": 1,
+        "crlf.yaml": 3,
+        "folded.yaml": 1,
+        "keyed.yml": undefined,
+        "page.md": 4,
+      });
+      const suffix = ", so inner line numbers cannot be mapped";
+      expect(run.notes.map((note) => note.message).sort()).toEqual([
+        "positions degraded to the containing scalar: $.values in bare-cr.yaml " +
+          "contains a carriage return that does not end a CRLF line break" + suffix,
+        "positions degraded to the containing scalar: $.values in folded.yaml " +
+          "is not a literal block scalar (|)" + suffix,
+        "positions degraded to the containing scalar: $['[ k ]'] in keyed.yml " +
+          "cannot be traced to one place in the source (a key on its path is a collection, " +
+          "timestamp or binary value, or a merge supplies it ambiguously)" + suffix,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

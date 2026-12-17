@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { selectorString } from "../../selector/schema.js";
-import type { StructuredDoc } from "../../structured/doc.js";
+import type { DegradeReason, StructuredDoc } from "../../structured/doc.js";
 import type { Locator, ReportInput } from "../../rule/types.js";
 
 /**
@@ -28,6 +28,17 @@ export const decodeOption = z.strictObject({
 });
 
 export type DecodeOptions = z.infer<typeof decodeOption>;
+
+/** What the advisory note says about a carrier, by the reason it degraded. */
+const degradeExplanation: Record<DegradeReason, string> = {
+  "not-literal": "is not a literal block scalar (|)",
+  untraceable:
+    "cannot be traced to one place in the source (a key on its path is a collection, " +
+    "timestamp or binary value, or a merge supplies it ambiguously)",
+  "bare-cr": "contains a carriage return that does not end a CRLF line break",
+  empty: "is an empty block scalar",
+  unlocatable: "has a source the parser did not record",
+};
 
 /**
  * Merge several structured documents into one. Multiple decoded scalars in a
@@ -100,7 +111,7 @@ export function applyDecode(
     if (result.degraded) {
       note(
         `positions degraded to the containing scalar: ${locator.docPath ?? decode.path} ` +
-          `in ${file} is not a literal block scalar (|), so inner line numbers cannot be mapped`,
+          `in ${file} ${degradeExplanation[result.degradedReason]}, so inner line numbers cannot be mapped`,
         locator,
       );
     }
