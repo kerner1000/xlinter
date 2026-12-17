@@ -10,7 +10,7 @@ working directory unless absolute. For editor assistance, the package exports `x
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `version` | Required | Config format version. Use `1`. |
-| `namespace` | `local` | Prefix for bare rule instance names. Use lowercase letters, digits, and hyphens, starting with a letter or digit. |
+| `namespace` | `local` | Prefix for bare rule instance names. Use lowercase letters, digits, and hyphens, starting with a letter or digit. `markdownlint` is reserved for the [markdownlint adapter](adapters/markdownlint.md). |
 | `engine` | Unset | Range of xlinter versions that can load the config. |
 | `extends` | `[]` | Config files or npm presets to load before this config. |
 | `roots` | `[{ path: ".", kind: "repo" }]` when no config adds a root | Directories to scan. Each entry requires `path` and has an optional `kind` label, available to rules. |
@@ -55,7 +55,9 @@ the options each built-in type accepts.
 | `onEmpty` | `na` | For each root with no matching targets, use `na` for a not-applicable outcome or `warn`/`error` for an empty-scope finding. |
 
 The full instance ID is `<namespace>/<name>`, for example `local/doc-heading`. Use it in
-exemptions and CLI filters. Quote patterns starting with `*` or `!` in YAML.
+exemptions and CLI filters. Quote patterns starting with `*` or `!` in YAML. IDs starting with
+`markdownlint/`, in any letter case, belong to the markdownlint adapter's findings, so a rule key
+with that prefix is a config error. Configure adapter rules under `adapters.markdownlint.rules`.
 
 ## Presets and overrides
 
@@ -172,7 +174,7 @@ error (exit `2`). It reports every such ID together, before any plugin loads.
 | `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Then load its plugins and check every enabled instance's rule type and options, reporting the config errors lint would. An explicit positional file takes precedence over `--config`. |
 | `xlinter rules` | List built-in rule types and any rule types from configured plugins (uses `--config` or the nearest `.xlinter.yaml`). Add `--check-docs` to verify built-in packaged doc pages. |
 | `xlinter explain <id>` | Show built-in or plugin rule docs or resolved instance settings. Plugin types and instance IDs come from `--config` or the nearest `.xlinter.yaml`. |
-| `xlinter explain markdownlint` | Print docs for a configured plugin alias with that name, or fall back to the packaged markdownlint adapter page. |
+| `xlinter explain markdownlint` | Print the packaged markdownlint adapter page. |
 | `xlinter explain markdownlint/<id-or-alias>` | Link to the canonical rule page for the pinned markdownlint version. |
 
 | Exit code | Meaning |
@@ -254,7 +256,8 @@ its rules once per specifier.
 `meta.aliases` lists former names of a rule type. A config that uses an alias still runs, with a
 note that names the qualified type to use instead. Aliases are not qualified: rule types and
 aliases share one namespace, and loading two that claim the same name is a config error. A rule
-loaded under two specifiers claims its aliases once, for the qualified type registered first.
+loaded under two specifiers claims its aliases once, for the qualified type registered first. The
+alias `markdownlint`, in any letter case, is reserved for the markdownlint adapter.
 
 ```yaml
 version: 1

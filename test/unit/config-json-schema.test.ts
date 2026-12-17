@@ -80,6 +80,45 @@ describe("published config schema", () => {
     }
   });
 
+  it("reserves the markdownlint adapter's name and rule ID prefix", () => {
+    const namespace = schema.properties?.["namespace"] as z.core.JSONSchema.BaseSchema | undefined;
+    expect(namespace?.not).toEqual({ enum: ["markdownlint"] });
+    expect(() => validateRawConfig({ version: 1, namespace: "markdownlint" }, "c.yaml")).toThrow(
+      expect.objectContaining({
+        details: [{
+          message: `namespace "markdownlint" is reserved for the markdownlint adapter's rule IDs — choose another namespace`,
+          file: "c.yaml",
+          path: "namespace",
+        }],
+      }),
+    );
+    for (const name of ["markdownlint-extra", "markdown", "lint"]) {
+      expect(validateRawConfig({ version: 1, namespace: name }, "c.yaml").namespace).toBe(name);
+    }
+
+    const rules = schema.properties?.["rules"] as z.core.JSONSchema.BaseSchema | undefined;
+    const propertyNames = rules?.propertyNames as z.core.JSONSchema.BaseSchema | undefined;
+    const reserved = new RegExp((propertyNames?.not as { pattern: string }).pattern);
+    for (const key of ["markdownlint/MD013", "MarkdownLint/title", "markdownlint/"]) {
+      expect(reserved.test(key), key).toBe(true);
+      for (const entry of [{ type: "file-name", pattern: "^x" }, "off"]) {
+        expect(() => validateRawConfig({ version: 1, rules: { [key]: entry } }, "c.yaml"), key).toThrow(
+          expect.objectContaining({
+            details: [{
+              message: `rule instance "${key}" uses the "markdownlint/" prefix reserved for the markdownlint adapter — set adapter rules under adapters.markdownlint.rules, or name the instance in your own namespace`,
+              file: "c.yaml",
+              path: `rules.${key}`,
+            }],
+          }),
+        );
+      }
+    }
+    for (const key of ["markdownlint", "MD013", "markdownlint-extra/title", "local/markdownlint"]) {
+      expect(reserved.test(key), key).toBe(false);
+      expect(Object.keys(validateRawConfig({ version: 1, rules: { [key]: "off" } }, "c.yaml").rules)).toEqual([key]);
+    }
+  });
+
   it("accepts kebab-case and qualified plugin rule types and rejects malformed ones", () => {
     const rules = schema.properties?.["rules"] as z.core.JSONSchema.BaseSchema | undefined;
     const ruleEntry = (rules?.additionalProperties as z.core.JSONSchema.BaseSchema | undefined)

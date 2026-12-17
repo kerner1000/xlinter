@@ -1048,38 +1048,52 @@ describe("markdownlint explanations through the built CLI", () => {
     return runCli(["explain", ref, "--config", "missing.yaml"], cwd);
   }
 
-  it("prints the adapter page verbatim when no plugin claims the name", async () => {
+  it("prints the adapter page verbatim without reading a config", async () => {
     const docs = await readFile(path.join(projectRoot, "docs/adapters/markdownlint.md"), "utf8");
     const config = path.join(cwd, "no-alias.yaml");
     await writeFile(config, "version: 1\n");
     const expected = { code: 0, stdout: docs, stderr: "" };
     expect(await runCli(["explain", "markdownlint"], cwd)).toEqual(expected);
-    expect(await runCli(["explain", "markdownlint", "--config", config], cwd)).toEqual(expected);
+    expect(await runCli(["explain", "MarkdownLint", "--config", config], cwd)).toEqual(expected);
+    expect(await explain("markdownlint")).toEqual(expected);
   });
 
-  it("prints the configured plugin's docs for its markdownlint alias", async () => {
+  it("reserves the adapter's name for plugin aliases", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "xlinter-markdownlint-alias-"));
     fixtureDirs.push(dir);
-    const docs = "# Plugin rule\n";
     const config = path.join(dir, ".xlinter.yaml");
     await Promise.all([
       writeFile(config, "version: 1\nplugins: [./pack.mjs]\n"),
-      writeFile(path.join(dir, "plugin.md"), docs),
-      writeFile(
-        path.join(dir, "pack.mjs"),
-        pluginPackSource("plugin-rule", { aliases: ["markdownlint"], docFile: "./plugin.md" }),
-      ),
+      writeFile(path.join(dir, "pack.mjs"), pluginPackSource("plugin-rule", { aliases: ["markdownlint"] })),
     ]);
-    const expected = { code: 0, stdout: docs, stderr: "" };
-    expect(await runCli(["explain", "markdownlint"], dir)).toEqual(expected);
-    expect(await runCli(["explain", "markdownlint", "--config", config], cwd)).toEqual(expected);
+    const docs = await readFile(path.join(projectRoot, "docs/adapters/markdownlint.md"), "utf8");
+    expect(await runCli(["explain", "markdownlint"], dir)).toEqual({ code: 0, stdout: docs, stderr: "" });
+
+    const validated = await runCli(["validate-config"], dir);
+    expect(validated).toMatchObject({ code: 2, stdout: "" });
+    expect(validated.stderr).toContain(
+      'rule alias "markdownlint" for "./pack.mjs:plugin-rule" is reserved for the markdownlint adapter',
+    );
   });
 
-  it("reports a selected config error when looking up the markdownlint alias", async () => {
-    const { code, stdout, stderr } = await explain("markdownlint");
-    expect(code).toBe(2);
-    expect(stdout).toBe("");
-    expect(stderr).toContain("missing.yaml");
+  it.each([
+    ["a namespace", "namespace: markdownlint\nrules:\n  title:\n", 'namespace "markdownlint" is reserved'],
+    ["a full instance ID", "rules:\n  markdownlint/title:\n", 'rule instance "markdownlint/title" uses the "markdownlint/" prefix'],
+  ])("rejects %s that would collide with the adapter's rule IDs", async (_label, head, message) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "xlinter-markdownlint-namespace-"));
+    fixtureDirs.push(dir);
+    await writeFile(
+      path.join(dir, ".xlinter.yaml"),
+      `version: 1\ndiscovery: walk\n${head}    type: file-name\n    pattern: "^[a-z]"\n`,
+    );
+    for (const args of [["validate-config"], ["."], ["explain", "markdownlint/title"]]) {
+      const result = await runCli(args, dir);
+      expect(result, args.join(" ")).toMatchObject({ code: 2, stdout: "" });
+      // explain sends the adapter's prefix to the adapter without reading the config.
+      expect(result.stderr, args.join(" ")).toContain(
+        args[0] === "explain" ? 'unknown markdownlint rule "markdownlint/title"' : message,
+      );
+    }
   });
 
   it.each([

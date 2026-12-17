@@ -96,6 +96,18 @@ describe("registry plugin loading and uniqueness", () => {
     await expect(loadPlugins(builtinRegistry(), [{ specifier: "./dup.mjs", definedIn: cfg }])).rejects.toThrow(/duplicate rule alias "same"/);
   });
 
+  it.each(["markdownlint", "MarkdownLint"])("rejects the adapter name %s as an alias", async (alias) => {
+    const dir = await writePlugins({ "pack.mjs": packSource("my-rule", [alias]) });
+    const configFile = path.join(dir, ".xlinter.yaml");
+    await expect(loadPlugins(builtinRegistry(), [{ specifier: "./pack.mjs", definedIn: configFile }])).rejects.toMatchObject({
+      name: "XlinterConfigError",
+      details: [{
+        message: `rule alias "${alias}" for "./pack.mjs:my-rule" is reserved for the markdownlint adapter — choose another alias`,
+        file: configFile,
+      }],
+    });
+  });
+
   it("lets one module declared under two specifiers keep its aliases", async () => {
     const dir = await writePlugins({ "pack.mjs": packSource("my-rule", ["old-name"]) });
     const registry = builtinRegistry();
