@@ -24,11 +24,15 @@ working directory unless absolute. For editor assistance, the package exports `x
 Relative root paths resolve from the entry config's directory, including roots inherited from a
 preset. Patterns match root-relative paths with `/` separators.
 
-- `auto` uses `tracked` for roots inside a Git work tree and `walk` otherwise. It therefore skips
-  untracked files under any root inside a work tree; set `discovery: walk` to include them.
+- `auto` uses `tracked` for a root with a `.git` entry or a root that Git discovers inside a work
+  tree. It uses `walk` otherwise. Set `discovery: walk` to include untracked files in a work tree.
 - `tracked` lists Git-tracked files that still exist under each root. A root can be the top of a
-  Git work tree or any subdirectory within it.
+  Git work tree or a subdirectory where Git can discover that work tree.
 - `walk` scans the filesystem, honors the root's `.gitignore`, and skips nested Git checkouts.
+
+Git's discovery boundaries, including `GIT_CEILING_DIRECTORIES`, apply when finding a subdirectory's
+work tree. When listing tracked files, xlinter uses the checkout's index and ignores caller overrides
+such as `GIT_INDEX_FILE`, even when the configured root is the top of the work tree.
 
 Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
 `>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`, with no space between an operator and its
