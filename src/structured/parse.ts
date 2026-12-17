@@ -80,7 +80,7 @@ export function parseStructured(
             value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
             orderOf,
-            ...(format === "yaml" ? { sourceOf: sourceLookup(lookup, lineCounter) } : {}),
+            sourceOf: sourceLookup(lookup, lineCounter),
           },
         ],
         embedded,
@@ -120,12 +120,19 @@ export function parseStructured(
         if (!p || p.line === undefined) return p;
         return { ...p, line: p.line + fm.lineOffset };
       };
+      const blockSource = sourceLookup(lookup, lineCounter);
+      const sourceOf: SourceOf = (path) => {
+        const s = blockSource(path);
+        if (typeof s === "string") return s;
+        return { ...s, contentStartLine: s.contentStartLine + fm.lineOffset };
+      };
       return makeDoc(
         file,
         [{
           value,
           positionOf: relocate(offset),
           orderOf,
+          sourceOf,
         }],
         embedded,
       );
@@ -159,29 +166,31 @@ function relocator(
  * Locate the content of literal block scalars (`|`, `|-`) so a decoded inner
  * document's positions can be mapped back exactly. Folded (`>`) and quoted
  * scalars re-wrap or unescape their source, so inner line N is not outer line
- * N + k for any k — they get no entry and the decode degrades instead of
- * reporting a confidently wrong position.
+ * N + k for any k — they get a reason instead, and the decode degrades rather
+ * than report a confidently wrong position.
  */
 function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): SourceOf {
   return (path) => {
     const found = lookup(path, { followMerges: true, resolveFinalAlias: true });
-    const node = found?.node;
-    if (!isScalar(node) || node.type !== "BLOCK_LITERAL") return undefined;
+    if (!found) return "untraceable";
+    const node = found.node;
+    if (!isScalar(node) || node.type !== "BLOCK_LITERAL") return "not-literal";
     const src = node.srcToken;
-    if (!src || src.type !== "block-scalar") return undefined;
-    // Carriage returns make the inner parser's column arithmetic diverge from
-    // the outer source; do not pretend to map them.
-    if (src.source.includes("\r")) return undefined;
+    if (!src || src.type !== "block-scalar") return "unlocatable";
+    // yaml normalizes a CRLF line break to "\n" in the value, so CRLF content keeps
+    // its lines and columns. A lone CR stays in the value without starting a
+    // line, so inner lines would no longer be outer lines.
+    if (/\r(?!\n)/.test(src.source)) return "bare-cr";
     const lastProp = src.props[src.props.length - 1] as
       | { offset?: number; source?: string }
       | undefined;
-    if (!lastProp || typeof lastProp.offset !== "number") return undefined;
-    if (typeof lastProp.source !== "string") return undefined;
+    if (!lastProp || typeof lastProp.offset !== "number") return "unlocatable";
+    if (typeof lastProp.source !== "string") return "unlocatable";
     const contentStart = lastProp.offset + lastProp.source.length;
-    const firstContentLine = src.source.split("\n").find((line) => /[^ ]/.test(line));
-    if (firstContentLine === undefined) return undefined;
+    const firstContentLine = src.source.split(/\r?\n/).find((line) => /[^ ]/.test(line));
+    if (firstContentLine === undefined) return "empty";
     const header = src.props[0];
-    if (header?.type !== "block-scalar-header") return undefined;
+    if (header?.type !== "block-scalar-header") return "unlocatable";
     const explicitIndent = /[1-9]/.exec(header.source)?.[0];
     // The parser strips parent indentation plus an explicit indicator; any
     // remaining spaces already contribute to the inner parser's columns.
@@ -526,7 +535,10 @@ function extractFrontmatter(
   for (let i = 1; i < lines.length; i++) {
     const t = lines[i]?.trim();
     if (t === "---" || t === "...") {
-      return { block: lines.slice(1, i).join("\n"), lineOffset: 1 };
+      // The line break before the closing delimiter is not part of the block.
+      // Splitting on "\n" leaves a CRLF break's "\r" behind; drop it as well.
+      const block = lines.slice(1, i).join("\n").replace(/\r$/, "");
+      return { block, lineOffset: 1 };
     }
   }
   return undefined;

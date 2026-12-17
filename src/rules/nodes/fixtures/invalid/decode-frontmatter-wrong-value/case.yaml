@@ -1,0 +1,19 @@
+# A literal block in markdown frontmatter maps exactly, like the same block in
+# a YAML file: the finding lands on outer line 5, which holds `mode: lax`, and
+# not on line 2, which holds the carrier key.
+options:
+  parse: frontmatter
+  decode: { path: "$.values", as: yaml }
+  select: '$'
+  assert:
+    - { path: '$.mode', eq: strict, required: true }
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: page.md
+      kind: mismatch
+      line: 5
+      docPath: '$.mode'
+      embeddedIn: '$.values'
+      messageIncludes: has the wrong value

@@ -46,7 +46,7 @@ export type EmbeddedFormat = "yaml";
 /**
  * Where a block scalar's content begins in the *outer* file, so inner
  * positions can be mapped back onto it. Only literal blocks (`|`, `|-`)
- * preserve their source line-for-line; see `decode()`.
+ * preserve their source line-for-line; see `DegradeReason` for the rest.
  */
 export interface EmbeddedSource {
   /** 1-based line of the block scalar's first content line. */
@@ -60,19 +60,46 @@ export interface EmbeddedSource {
   throughAlias?: boolean;
 }
 
+/**
+ * Why a decoded document's positions could not be mapped onto the outer file:
+ * - `not-literal`: the carrier is a folded, quoted or plain scalar, whose
+ *   source is re-wrapped or unescaped rather than kept line for line.
+ * - `untraceable`: the carrier's path has no single place in the source (a key
+ *   on it is a collection, a YAML 1.1 timestamp or binary value, or a merge
+ *   supplies it ambiguously).
+ * - `bare-cr`: the block contains a carriage return that does not end a CRLF
+ *   line break, so its lines are not the outer file's lines.
+ * - `empty`: the block has no content lines to map.
+ * - `unlocatable`: the parser did not record the block's source.
+ */
+export type DegradeReason =
+  | "not-literal"
+  | "untraceable"
+  | "bare-cr"
+  | "empty"
+  | "unlocatable";
+
+/** Where a carrier's content is written, or why that cannot be known. */
 export type SourceOf = (
   path: readonly (string | number)[],
-) => EmbeddedSource | undefined;
+) => EmbeddedSource | DegradeReason;
 
 export type DecodeResult =
   | {
       ok: true;
       doc: StructuredDoc;
+      /** Inner positions map exactly onto the outer file. */
+      degraded: false;
+    }
+  | {
+      ok: true;
+      doc: StructuredDoc;
       /**
-       * True when inner positions could not be mapped and every inner finding
-       * carries the containing scalar's own position instead.
+       * Inner positions could not be mapped, so every inner finding carries
+       * the containing scalar's own position instead.
        */
-      degraded: boolean;
+      degraded: true;
+      degradedReason: DegradeReason;
     }
   | { ok: false; reason: "not-a-string"; found: string }
   | { ok: false; reason: "parse-error"; message: string };
@@ -219,7 +246,8 @@ function makeNode(
       if (typeof value !== "string") {
         return { ok: false, reason: "not-a-string", found: typeName(value) };
       }
-      const source = ctx.sourceOf?.(path);
+      const located = ctx.sourceOf?.(path) ?? "unlocatable";
+      const source = typeof located === "string" ? undefined : located;
       try {
         const inner = parseStructured(ctx.file, value, format, {
           ...(source ? { offset: source } : {}),
@@ -240,7 +268,9 @@ function makeNode(
                 },
               }),
         });
-        return { ok: true, doc: inner, degraded: source === undefined };
+        return typeof located === "string"
+          ? { ok: true, doc: inner, degraded: true, degradedReason: located }
+          : { ok: true, doc: inner, degraded: false };
       } catch (e) {
         return {
           ok: false,
