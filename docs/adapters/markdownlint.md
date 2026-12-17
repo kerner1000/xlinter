@@ -64,6 +64,10 @@ Each upstream error becomes a finding with:
 - upstream `fixInfo` passed through verbatim as the finding's `fix` field in JSON output, so
   autofix tooling can apply it without re-linting.
 
+The adapter owns the name `markdownlint` and the `markdownlint/` prefix, in any letter case, so
+its rule IDs cannot collide with a config's own. A config namespace `markdownlint`, a rule instance
+key starting with `markdownlint/`, or a plugin alias `markdownlint` is a config error.
+
 ## Availability
 
 If the markdownlint library cannot be loaded, the `onUnavailable` contract decides the outcome:

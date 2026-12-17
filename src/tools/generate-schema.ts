@@ -7,6 +7,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { z } from "zod";
+import { ADAPTER_NAMES } from "../adapters/names.js";
 import { rawConfigSchema } from "../config/schema.js";
 import { builtinRules } from "../rule/registry.js";
 
@@ -27,6 +28,21 @@ const ruleEntry = typeof rules === "object" && typeof rules.additionalProperties
   ? rules.additionalProperties.anyOf?.find((entry) => entry.type === "object")
   : undefined;
 if (!ruleEntry?.properties) throw new Error("Expected an object schema for rule entries");
+
+// The refinements that reserve adapter names do not convert, so state them for editors.
+// JSON Schema patterns have no case-insensitive flag, so each letter becomes a class. Adapter
+// names are kebab-case, and digits and "-" match themselves outside a class.
+const caseless = (name: string): string =>
+  [...name].map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join("");
+const namespaceProperty = schema.properties?.["namespace"];
+if (typeof namespaceProperty !== "object" || typeof rules !== "object") {
+  throw new Error("Expected object schemas for namespace and rules");
+}
+namespaceProperty.not = { enum: [...ADAPTER_NAMES] };
+rules.propertyNames = {
+  type: "string",
+  not: { pattern: `^(?:${ADAPTER_NAMES.map(caseless).join("|")})/` },
+};
 
 const controlNames = Object.keys(ruleEntry.properties);
 const allowedControls = Object.fromEntries(controlNames.map((name) => [name, true]));
