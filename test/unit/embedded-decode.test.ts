@@ -157,3 +157,64 @@ describe("decode — explicit literal indentation preserves columns", () => {
     expect(content.split("\n")[1]!.slice(column - 1)).toBe("80");
   });
 });
+
+describe("decode — CRLF and frontmatter literals map exactly", () => {
+  function decodeValues(content: string, format: "yaml" | "frontmatter"): DocNode {
+    const node = parseStructured("doc", content, format).select("$.values")[0]!;
+    const result = node.decode("yaml");
+    if (!result.ok) throw new Error("expected a successful decode");
+    expect(result.degraded).toBe(false);
+    return result.doc.select("$.mode")[0]!;
+  }
+
+  function at(content: string, line: number, column: number): string {
+    return content.split(/\r?\n/)[line - 1]!.slice(column - 1);
+  }
+
+  it.each([
+    { name: "LF", content: "values: |\n  pad: 0\n\n  mode: lax\n", line: 4 },
+    { name: "CRLF", content: "values: |\r\n  pad: 0\r\n\r\n  mode: lax\r\n", line: 4 },
+    // A blank CRLF line is "\r" after splitting on "\n"; it must not be taken
+    // for the first content line, whose indentation the parser strips.
+    { name: "CRLF after a blank line", content: "values: |\r\n\r\n  mode: lax\r\n", line: 3 },
+  ])("yaml: $name", ({ content, line }) => {
+    const found = decodeValues(content, "yaml");
+    expect(found.locator).toMatchObject({ line, column: 9 });
+    expect(at(content, line, 9)).toBe("lax");
+  });
+
+  it.each([
+    { name: "LF", content: "---\nvalues: |\n  pad: 0\n  mode: lax\n---\n# Page\n" },
+    { name: "CRLF", content: "---\r\nvalues: |\r\n  pad: 0\r\n  mode: lax\r\n---\r\n# Page\r\n" },
+  ])("frontmatter: $name", ({ content }) => {
+    const found = decodeValues(content, "frontmatter");
+    expect(found.locator).toMatchObject({ line: 4, column: 9 });
+    expect(at(content, 4, 9)).toBe("lax");
+  });
+});
+
+describe("decode — a degraded decode names its reason", () => {
+  it.each([
+    { name: "a folded scalar", content: "values: >\n  mode: lax\n", reason: "not-literal" },
+    { name: "a quoted scalar", content: 'values: "mode: lax\\n"\n', reason: "not-literal" },
+    { name: "a plain scalar", content: "values: 'mode: lax'\n", reason: "not-literal" },
+    { name: "an empty literal", content: "values: |\nnext: 1\n", reason: "empty" },
+    { name: "a lone carriage return", content: "values: |\n  mode: lax # a\rb\n", reason: "bare-cr" },
+  ])("$name", ({ content, reason }) => {
+    const node = parseStructured("doc.yaml", content, "yaml").select("$.values")[0]!;
+    expect(node.decode("yaml")).toMatchObject({ ok: true, degraded: true, degradedReason: reason });
+  });
+
+  it("a JSON string", () => {
+    const node = parseStructured("doc.json", '{"values": "mode: lax\\n"}', "json").select("$.values")[0]!;
+    expect(node.decode("yaml")).toMatchObject({ ok: true, degraded: true, degradedReason: "not-literal" });
+  });
+
+  it("a literal under a collection key", () => {
+    const node = parseStructured("doc.yaml", "? [k]\n: |\n  mode: lax\n", "yaml").select("$['[ k ]']")[0]!;
+    const result = node.decode("yaml");
+    expect(result).toMatchObject({ ok: true, degraded: true, degradedReason: "untraceable" });
+    if (!result.ok) return;
+    expect(result.doc.select("$.mode")[0]!.locator.line).toBeUndefined();
+  });
+});

@@ -136,10 +136,13 @@ Notes:
 - Findings inside an embedded document carry `embeddedIn` (the outer path of the carrier) while
   `docPath` stays relative to the embedded document, so it round-trips against it.
 - Positions map exactly for literal block scalars, including explicit indentation indicators
-  such as `|2-`. Folded (`>`) and quoted scalars re-wrap or unescape their source, so inner line N
-  is not outer line N + k: those degrade to the carrier's own position and emit an advisory note
-  saying so. A literal block reached through an alias or a `<<` merge key maps to the lines
-  where the block is written when its source can be identified.
+  such as `|2-`, CRLF line endings, and blocks in `parse: frontmatter` content. Folded (`>`) and
+  quoted scalars re-wrap or unescape their source, so inner line N is not outer line N + k: those
+  degrade to the carrier's own position and emit an advisory note saying so. A literal block reached
+  through an alias or a `<<` merge key maps to the lines where the block is written when its source
+  can be identified. A literal block also degrades, and the note names the reason, when a key on its
+  path is a collection, timestamp or binary value, when a merge supplies it ambiguously, when it
+  contains a carriage return that does not end a CRLF line break, or when it is empty.
 
 ## Examples
 
