@@ -345,10 +345,10 @@ describe("aggregate — multiple invocations sharing a ruleId", () => {
 describe("aggregate — root identification and ordering", () => {
   it("omits root on findings, notes, and rollups when '.' is the only root", () => {
     const inv = mkInv("ns/r", [mkFinding("ns/r", "mismatch", "a.md")], {
-      root: "./",
+      root: ".",
       notes: [{ message: "rule note", ruleId: "ns/r" }],
     });
-    const result = aggregate([inv], [], "error", [{ message: "config note" }]);
+    const result = aggregate([inv], [], "error", { configNotes: [{ message: "config note" }] });
 
     expect(result.findings[0]).not.toHaveProperty("root");
     expect(result.instances[0]).not.toHaveProperty("root");
@@ -359,8 +359,11 @@ describe("aggregate — root identification and ordering", () => {
     const fFile = mkFinding("ns/r", "mismatch", "!first.md");
     const fRoot = mkFinding("ns/r", "mismatch", ".");
     const invNote = { message: "rule note", ruleId: "ns/r" };
-    const inv = mkInv("ns/r", [fFile, fRoot], { root: "./docs/", notes: [invNote] });
-    const result = aggregate([inv], [], "error", [{ message: "run note" }]);
+    const inv = mkInv("ns/r", [fFile, fRoot], { root: "docs", notes: [invNote] });
+    const result = aggregate([inv], [], "error", {
+      configNotes: [{ message: "run note" }],
+      emitRoot: true,
+    });
 
     expect(result.findings.map((f) => [f.root, f.locator.file])).toEqual([
       ["docs", "."],
@@ -389,7 +392,7 @@ describe("aggregate — root identification and ordering", () => {
       [dotInv, aInv],
       [exemption("ns/r", "stale.md")],
       "error",
-      [{ message: "alias note", ruleId: "ns/r" }],
+      { configNotes: [{ message: "alias note", ruleId: "ns/r" }], emitRoot: true },
     );
 
     const audit = result.findings.find((f) => f.ruleType === "exemptions");
@@ -426,7 +429,9 @@ describe("aggregate — root identification and ordering", () => {
       ],
       { root: "a" },
     );
-    const result = aggregate([invB, invAB, invA], [exemption("ns/r", "a/b/c.md")], "error");
+    const result = aggregate([invB, invAB, invA], [exemption("ns/r", "a/b/c.md")], "error", {
+      emitRoot: true,
+    });
 
     expect(result.findings.map((f) => [f.root, f.locator.file, f.ruleType])).toEqual([
       [undefined, "a/b/c.md", "exemptions"],
@@ -438,26 +443,26 @@ describe("aggregate — root identification and ordering", () => {
     ]);
   });
 
-  it("emits one exempted note per root when one exemption suppresses absences in several roots", () => {
-    const invA = mkInv("ns/r", [mkFinding("ns/r", "absence", "AGENTS.md")], { root: "a" });
-    const invB = mkInv("ns/r", [mkFinding("ns/r", "absence", "AGENTS.md")], { root: "b" });
-    const result = aggregate([invA, invB], [exemption("ns/r", "AGENTS.md")], "error");
+  it("keeps one note per suppressed absence when one exemption matches several roots", () => {
+    const findings = [
+      mkFinding("ns/r", "absence", "AGENTS.md", { message: "first required text is missing" }),
+      mkFinding("ns/r", "absence", "AGENTS.md", { message: "second required text is missing" }),
+    ];
+    const invA = mkInv("ns/r", findings, { root: "a" });
+    const invB = mkInv("ns/r", findings, { root: "b" });
+    const result = aggregate([invA, invB], [exemption("ns/r", "AGENTS.md")], "error", {
+      emitRoot: true,
+    });
 
     expect(result.findings).toEqual([]);
-    expect(result.notes).toEqual([
-      {
-        message: "exempted: absence finding on AGENTS.md (legacy debt)",
+    expect(result.notes).toEqual(["a", "b"].flatMap((root) =>
+      findings.map(({ message }) => ({
+        message: `exempted: ${message} (legacy debt)`,
         ruleId: "ns/r",
-        root: "a",
+        root,
         locator: { file: "AGENTS.md" },
-      },
-      {
-        message: "exempted: absence finding on AGENTS.md (legacy debt)",
-        ruleId: "ns/r",
-        root: "b",
-        locator: { file: "AGENTS.md" },
-      },
-    ]);
+      })),
+    ));
   });
 
   it("attaches root to blocked unreported findings, their exempted notes, and onEmpty guards", () => {
@@ -469,7 +474,9 @@ describe("aggregate — root identification and ordering", () => {
       blockedBy: new Set([blocked, blockedExempt]),
     });
     const invB = mkInv("ns/r", [], { root: "b", targetsMatched: 0, onEmpty: "error" });
-    const result = aggregate([invA, invB], [exemption("ns/r", "exempt.md")], "error");
+    const result = aggregate([invA, invB], [exemption("ns/r", "exempt.md")], "error", {
+      emitRoot: true,
+    });
 
     expect(result.findings.map((f) => [f.root, f.locator.file, f.kind])).toEqual([
       ["a", ".", "mismatch"],

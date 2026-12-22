@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatHuman } from "../../src/cli/formats/human.js";
 import type { RunResult } from "../../src/engine/aggregate.js";
@@ -23,10 +24,22 @@ describe("normalizeRootPath", () => {
     ["/.", "/"],
     ["/abs/path/", "/abs/path"],
     ["/abs//path/./sub/../leaf/", "/abs/path/leaf"],
+    ["C:/", "C:"],
+    [String.raw`./docs\archive/`, String.raw`docs\archive`],
+  ])("normalizes %j to %j", (input, expected) => {
+    expect(normalizeRootPath(input, path.posix)).toBe(expected);
+  });
+
+  it.each([
     ["C:/", "C:/"],
     ["C:/repo/sub/", "C:/repo/sub"],
-  ])("normalizes %j to %j", (input, expected) => {
-    expect(normalizeRootPath(input)).toBe(expected);
+    [String.raw`C:\folder\..\..`, "C:/"],
+    [String.raw`C:folder\..`, "C:."],
+    [String.raw`\\server\share\docs\..\..`, "//server/share"],
+    [String.raw`\\server\share\docs`, "//server/share/docs"],
+    [String.raw`\server\share\docs`, "/server/share/docs"],
+  ])("normalizes Windows path %j to %j", (input, expected) => {
+    expect(normalizeRootPath(input, path.win32)).toBe(expected);
   });
 });
 
@@ -43,8 +56,20 @@ describe("joinRootPath", () => {
     ["../shared", ".", "../shared"],
     ["/abs/a", "Bad.md", "/abs/a/Bad.md"],
     ["/abs/a", ".", "/abs/a"],
+    [String.raw`docs\archive`, String.raw`file\name.md`, String.raw`docs\archive/file\name.md`],
   ])("joins (%j, %j) to %j", (root, file, expected) => {
-    expect(joinRootPath(root, file)).toBe(expected);
+    expect(joinRootPath(root, file, path.posix)).toBe(expected);
+  });
+
+  it.each([
+    ["C:/", "../Bad.md", "C:/Bad.md"],
+    ["C:/", ".", "C:/"],
+    ["C:.", "Bad.md", "C:Bad.md"],
+    ["//server/share", "../Bad.md", "//server/share/Bad.md"],
+    ["//server/share", ".", "//server/share"],
+    ["C:/repo", String.raw`D:\preset\markdownlint.yaml`, "D:/preset/markdownlint.yaml"],
+  ])("joins Windows paths (%j, %j) to %j", (root, file, expected) => {
+    expect(joinRootPath(root, file, path.win32)).toBe(expected);
   });
 });
 

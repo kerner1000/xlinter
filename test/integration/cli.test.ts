@@ -1563,6 +1563,36 @@ describe("lint paths through the built CLI", () => {
 });
 
 describe("multi-root CLI output", () => {
+  it.each([
+    { roots: undefined, expected: ["./z.md", "a.md", "foo!", "foo/"] },
+    { roots: [{ path: "docs" }], expected: ["a.md", "foo!", "foo/", "./z.md"] },
+    { roots: [{ path: "." }, { path: "docs" }], expected: ["a.md", "foo!", "foo/", "./z.md"] },
+  ])("orders run-level exemption findings with roots $roots", async ({ roots, expected }) => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-audit-order-"));
+    fixtureDirs.push(cwd);
+    await mkdir(path.join(cwd, "docs"));
+    await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery: "walk",
+      roots,
+      exemptions: ["./z.md", "a.md", "foo/", "foo!"].map((file) => ({
+        rule: "local/old",
+        file,
+        reason: "stale",
+      })),
+    }));
+
+    const [json, human] = await Promise.all([runCli(["--format", "json"], cwd), runCli([], cwd)]);
+    expect(json.code).toBe(1);
+    expect(human.code).toBe(1);
+    const result = JSON.parse(json.stdout) as RunResult;
+    expect(result.findings.map((f) => f.locator.file)).toEqual(expected);
+    for (const finding of result.findings) expect(finding).not.toHaveProperty("root");
+    expect(human.stdout.split("\n").filter((line) => line.includes(": [error]"))).toEqual(
+      expected.map((file) => expect.stringContaining(`${file}: [error] local/old`)),
+    );
+  });
+
   it("normalizes a single non-'.' root in JSON, human output, and --list-targets", async () => {
     const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-single-root-"));
     fixtureDirs.push(cwd);
