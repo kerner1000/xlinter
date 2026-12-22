@@ -196,8 +196,9 @@ describe("decode — CRLF and frontmatter literals map exactly", () => {
 describe("decode — a degraded decode names its reason", () => {
   it.each([
     { name: "a folded scalar", content: "values: >\n  mode: lax\n", reason: "not-literal" },
-    { name: "a quoted scalar", content: 'values: "mode: lax\\n"\n', reason: "not-literal" },
-    { name: "a plain scalar", content: "values: 'mode: lax'\n", reason: "not-literal" },
+    { name: "a double-quoted scalar", content: 'values: "mode: lax\\n"\n', reason: "not-literal" },
+    { name: "a single-quoted scalar", content: "values: 'mode: lax'\n", reason: "not-literal" },
+    { name: "a plain scalar", content: "values: mode\n", reason: "not-literal" },
     { name: "an empty literal", content: "values: |\nnext: 1\n", reason: "empty" },
     { name: "a lone carriage return", content: "values: |\n  mode: lax # a\rb\n", reason: "bare-cr" },
   ])("$name", ({ content, reason }) => {
