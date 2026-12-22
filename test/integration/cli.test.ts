@@ -364,7 +364,7 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(JSON.parse(stdout)).toMatchObject({
       failed: false,
       findings: [],
-      instances: [{ ruleId: "local/names", outcome: "pass", findingCount: 0, targetsMatched: 1 }],
+      instances: [{ ruleId: "local/names", root: "a", outcome: "pass", findingCount: 0, targetsMatched: 1 }],
     });
     expect(code).toBe(0);
   });
@@ -1559,5 +1559,124 @@ describe("lint paths through the built CLI", () => {
       };
     }));
     expect(actual).toEqual(cases);
+  });
+});
+
+describe("multi-root CLI output", () => {
+  it("normalizes a single non-'.' root in JSON, human output, and --list-targets", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-single-root-"));
+    fixtureDirs.push(cwd);
+    await mkdir(path.join(cwd, "docs"));
+    await writeFile(path.join(cwd, "docs", "Bad_X.md"), "# Bad\n");
+    await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery: "walk",
+      roots: [{ path: "./docs/" }],
+      rules: { names: { type: "file-name", pattern: "^[a-z-]+\\.md$" } },
+    }));
+
+    const [json, human, listed] = await Promise.all([
+      runCli(["--format", "json"], cwd),
+      runCli([], cwd),
+      runCli(["--list-targets"], cwd),
+    ]);
+    expect(json.code).toBe(1);
+    expect(json.stderr).toBe("");
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      schemaVersion: 1,
+      findings: [{ root: "docs", locator: { file: "Bad_X.md" } }],
+      instances: [{ ruleId: "local/names", root: "docs", outcome: "error" }],
+    });
+    expect(human.code).toBe(1);
+    expect(human.stdout).toContain("docs/Bad_X.md: [error] local/names");
+    expect(listed).toEqual({ code: 0, stderr: "", stdout: "docs/Bad_X.md\n" });
+  });
+
+  it("identifies roots across JSON, human output, and --list-targets in multi-root configs", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-multi-root-"));
+    fixtureDirs.push(cwd);
+    await Promise.all([
+      mkdir(path.join(cwd, "b")),
+      mkdir(path.join(cwd, "a")),
+      mkdir(path.join(cwd, "empty")),
+    ]);
+    await Promise.all([
+      writeFile(path.join(cwd, "b", "Bad_B.md"), "# B\n"),
+      writeFile(path.join(cwd, "b", "AGENTS.md"), "# B agents\n"),
+      writeFile(path.join(cwd, "a", "z.md"), "# Z\n"),
+      writeFile(path.join(cwd, "a", "Bad_A.md"), "# A\n"),
+      writeFile(path.join(cwd, "a", "AGENTS.md"), "# A agents\n"),
+      writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+        version: 1,
+        discovery: "walk",
+        roots: [{ path: "./b/" }, { path: "a" }, { path: "empty" }],
+        rules: {
+          names: {
+            type: "file-name",
+            onEmpty: "error",
+            targets: { include: ["*.md"], exclude: ["AGENTS.md"] },
+            pattern: "^[a-z-]+\\.md$",
+          },
+          pairing: {
+            type: "file-pairing",
+            targets: { include: ["AGENTS.md", "CLAUDE.md"] },
+            left: "AGENTS.md",
+            right: "CLAUDE.md",
+          },
+          "missing/off-rule": "off",
+        },
+        exemptions: [
+          { rule: "local/pairing", file: "AGENTS.md", reason: "migration" },
+          { rule: "local/pairing", file: "stale.md", reason: "leftover" },
+        ],
+      })),
+    ]);
+
+    const [json, human, listed] = await Promise.all([
+      runCli(["--format", "json"], cwd),
+      runCli([], cwd),
+      runCli(["--list-targets"], cwd),
+    ]);
+
+    expect(json.code).toBe(1);
+    expect(json.stderr).toBe("");
+    const result = JSON.parse(json.stdout) as RunResult;
+    expect(result.schemaVersion).toBe(1);
+    expect(result.findings.map((f) => [f.root, f.locator.file, f.ruleId])).toEqual([
+      ["a", "Bad_A.md", "local/names"],
+      ["b", "Bad_B.md", "local/names"],
+      ["empty", ".", "local/names"],
+      [undefined, "stale.md", "local/pairing"],
+    ]);
+    expect(result.findings.at(-1)).not.toHaveProperty("root");
+    expect(result.notes).toEqual([
+      expect.objectContaining({ ruleId: "missing/off-rule" }),
+      expect.objectContaining({ ruleId: "local/pairing", root: "b", locator: { file: "AGENTS.md" } }),
+      expect.objectContaining({ ruleId: "local/pairing", root: "a", locator: { file: "AGENTS.md" } }),
+    ]);
+    expect(result.notes[0]).not.toHaveProperty("root");
+    expect(result.instances.map((i) => [i.ruleId, i.root, i.outcome])).toEqual([
+      ["local/names", "b", "error"],
+      ["local/names", "a", "error"],
+      ["local/names", "empty", "error"],
+      ["local/pairing", "b", "pass"],
+      ["local/pairing", "a", "pass"],
+      ["local/pairing", "empty", "na"],
+    ]);
+
+    expect(human.code).toBe(1);
+    expect(human.stdout).toContain("a/Bad_A.md: [error] local/names");
+    expect(human.stdout).toContain("b/Bad_B.md: [error] local/names");
+    expect(human.stdout).toContain("empty: [error] local/names — no targets matched");
+    expect(human.stdout).toContain('NOTE: unmatched "off" for rule instance "missing/off-rule"');
+    expect(human.stdout).toContain("NOTE: [b] exempted: AGENTS.md has no sibling CLAUDE.md (migration)");
+    expect(human.stdout).toContain("NOTE: [a] exempted: AGENTS.md has no sibling CLAUDE.md (migration)");
+    expect(human.stdout).toContain("n/a: local/pairing [empty] (no targets matched)");
+
+    expect(listed).toEqual({
+      code: 0,
+      stderr: "",
+      stdout: "a/AGENTS.md\na/Bad_A.md\na/z.md\nb/AGENTS.md\nb/Bad_B.md\n",
+    });
   });
 });

@@ -1,9 +1,11 @@
 import type { RunResult } from "../../engine/aggregate.js";
+import { joinRootPath } from "../../engine/root-path.js";
 
 export function formatHuman(result: RunResult): string {
   const out: string[] = [];
   for (const f of result.findings) {
-    const loc = f.locator.line !== undefined ? `${f.locator.file}:${f.locator.line}` : f.locator.file;
+    const file = f.root !== undefined ? joinRootPath(f.root, f.locator.file) : f.locator.file;
+    const loc = f.locator.line !== undefined ? `${file}:${f.locator.line}` : file;
     const docPath = f.locator.docPath ? ` at ${f.locator.docPath}` : "";
     out.push(`${loc}: [${f.severity}] ${f.ruleId} — ${f.message}${docPath}`);
     if (f.locator.embeddedIn) {
@@ -18,13 +20,16 @@ export function formatHuman(result: RunResult): string {
   }
   if (result.notes.length > 0) {
     out.push("");
-    for (const n of result.notes) out.push(`NOTE: ${n.message}`);
+    for (const n of result.notes) {
+      out.push(`NOTE: ${n.root !== undefined ? `[${n.root}] ` : ""}${n.message}`);
+    }
   }
   const quiet = result.instances.filter((i) => i.outcome === "skipped" || i.outcome === "na");
   if (quiet.length > 0) {
     out.push("");
     for (const i of quiet) {
-      out.push(`${i.outcome === "na" ? "n/a" : "skipped"}: ${i.ruleId}${i.reason ? ` (${i.reason})` : ""}`);
+      const root = i.root !== undefined ? ` [${i.root}]` : "";
+      out.push(`${i.outcome === "na" ? "n/a" : "skipped"}: ${i.ruleId}${root}${i.reason ? ` (${i.reason})` : ""}`);
     }
   }
   out.push("");

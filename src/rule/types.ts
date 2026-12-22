@@ -53,6 +53,11 @@ export interface Finding {
   ruleId: string;
   /** Rule type id (`file-name`, …) or adapter name (`markdownlint`). */
   ruleType: string;
+  /**
+   * Lexically normalized configured root path. Omitted when `.` is the run's only
+   * root, and absent on run-level exemption audit findings; consumers read missing as `.`.
+   */
+  root?: string;
   severity: Severity;
   kind: FindingKind;
   message: string;
@@ -75,6 +80,11 @@ export interface Finding {
 export interface Note {
   message: string;
   ruleId?: string;
+  /**
+   * Lexically normalized configured root path for root-tied notes when `.` is not
+   * the run's only root. Absent on run-level notes (config and deprecated-alias notes).
+   */
+  root?: string;
   locator?: Locator;
 }
 

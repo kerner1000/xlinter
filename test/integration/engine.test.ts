@@ -776,6 +776,7 @@ describe("lintProject narrowed runs", () => {
       expect(reported(result)).toEqual([
         expect.stringContaining(`local/names ${file}: exemption for local/names on ${file} suppressed nothing`),
       ]);
+      expect(result.findings[0]).not.toHaveProperty("root");
     },
   );
 
@@ -1051,10 +1052,12 @@ describe("lintProject narrowed runs", () => {
     expect(reported(result)).toEqual([
       'local/names Bad_A.md: file name "Bad_A.md" does not match the required pattern',
     ]);
+    expect(result.findings[0]?.root).toBe("a");
     expect(result.instances).toEqual([
       {
         ruleId: "local/names",
         ruleType: "file-name",
+        root: "a",
         outcome: "error",
         findingCount: 1,
         targetsMatched: 1,
@@ -1062,6 +1065,7 @@ describe("lintProject narrowed runs", () => {
       {
         ruleId: "local/names",
         ruleType: "file-name",
+        root: "b",
         outcome: "pass",
         findingCount: 0,
         targetsMatched: 1,
@@ -1090,13 +1094,14 @@ describe("lintProject narrowed runs", () => {
 
     const result = await lintProject({ cwd: dir });
     expect(result.failed).toBe(true);
-    expect(result.findings.map((f) => [f.ruleId, f.locator.file])).toEqual([
-      ["markdownlint/MD018", "dirty.md"],
+    expect(result.findings.map((f) => [f.root, f.ruleId, f.locator.file])).toEqual([
+      ["a", "markdownlint/MD018", "dirty.md"],
     ]);
     expect(result.instances).toEqual([
       {
         ruleId: "markdownlint",
         ruleType: "markdownlint",
+        root: "a",
         outcome: "error",
         findingCount: 1,
         targetsMatched: 1,
@@ -1104,6 +1109,7 @@ describe("lintProject narrowed runs", () => {
       {
         ruleId: "markdownlint",
         ruleType: "markdownlint",
+        root: "b",
         outcome: "pass",
         findingCount: 0,
         targetsMatched: 1,
@@ -1134,9 +1140,10 @@ describe("lintProject narrowed runs", () => {
     expect(reported(result)).toEqual([
       "local/names .: no targets matched this rule instance — its scope may have rotted",
     ]);
-    expect(result.instances.map((i) => [i.outcome, i.findingCount, i.targetsMatched])).toEqual([
-      ["error", 1, 0],
-      ["pass", 0, 1],
+    expect(result.findings[0]?.root).toBe("empty");
+    expect(result.instances.map((i) => [i.root, i.outcome, i.findingCount, i.targetsMatched])).toEqual([
+      ["empty", "error", 1, 0],
+      ["matched", "pass", 0, 1],
     ]);
     expect(result.summary).toMatchObject({ errors: 1, instances: 2, pass: 1 });
   });
