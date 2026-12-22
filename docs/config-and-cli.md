@@ -122,10 +122,10 @@ exemptions:
     issue: "DOC-123"
 ```
 
-Exemptions suppress only `absence` findings reported by a rule. A matching absence becomes a note.
-An exemption matches its rule and file in every configured root; when it suppresses absences in
-several roots, the run emits one note per root. A later entry for the same rule and file is a lint
-error, even if its reason or issue differs. The first entry in config layer order supplies the
+Exemptions suppress only `absence` findings reported by a rule. Each suppressed absence becomes a
+note with its root when the run emits root identifiers. An exemption matches its rule and file in
+every configured root. A later entry for the same rule and file is a lint error, even if its reason
+or issue differs. The first entry in config layer order supplies the
 reason and issue for the suppression note. An exemption that suppresses nothing is an error. A lint
 run restricted by paths audits only the exemptions whose file is in its paths, including one whose
 rule does not exist. A run restricted by `--rules` audits only the exemptions for the listed
@@ -163,9 +163,11 @@ checked. The run reports it at the root (`.`), or notes it if it is exempted:
 | `--list-targets` | Print all discovered target paths, one per line, and exit without running rules. Paths are root-relative when `.` is the only root and joined with their normalized root otherwise. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
 | `--help`, `-h` | Print usage and exit. |
 
-`--list-targets` sorts by its printed path. Findings sort by `posix.join(root ?? ".", locator.file)`,
-then numeric line (with missing lines treated as zero), then rule ID, then `root`. Paths, rule IDs,
-and roots use UTF-16 code-unit order regardless of the process locale.
+`--list-targets` sorts by its printed path. When `.` is the only root, findings sort by
+`locator.file`. Other runs sort findings by the path formed by joining `root` and `locator.file`,
+using `.` when `root` is absent. Joined paths use `/` separators and preserve Windows drive and
+share roots. Ties break by numeric line (missing lines count as zero), rule ID, then `root`. Paths,
+rule IDs, and roots use UTF-16 code-unit order regardless of the process locale.
 
 `--rules` rejects an ID that names no enabled instance, including a disabled one, as a usage
 error (exit `2`). It reports every such ID together, before any plugin loads.
@@ -204,7 +206,8 @@ In the schema-version 1 JSON lint result, `findings`, `notes`, and `instances` c
 top-level `root` field. Its value is the configured `roots[].path` normalized lexically with `/`
 separators, no leading `./`, no trailing `/`, and `.` for the entry config directory (relative roots
 stay relative to the entry config directory, and absolute roots stay absolute). `locator.file` stays
-relative to its root.
+relative to its root. A markdownlint config error on another Windows volume uses an absolute file
+path.
 
 When `.` is the run's only root, no item carries `root`, so default output is unchanged. Otherwise
 every finding, note, and instance rollup tied to a root carries `root`. Run-level items (config

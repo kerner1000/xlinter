@@ -6,18 +6,19 @@ import type { ResolvedConfig } from "../config/types.js";
  * no trailing `/` (except `/` itself or a Windows drive root), and `.` for the
  * entry config directory. Does not inspect the filesystem.
  */
-export function normalizeRootPath(raw: string): string {
-  const posix = raw.split(path.sep).join("/");
-  const normalized = path.posix.normalize(posix);
-  if (normalized === "/" || /^[A-Za-z]:\/$/.test(normalized)) return normalized;
-  return normalized.length > 1 && normalized.endsWith("/")
-    ? normalized.slice(0, -1)
-    : normalized;
+export function normalizeRootPath(raw: string, paths = path): string {
+  const slashed = paths.normalize(raw).split(paths.sep).join("/");
+  if (paths.sep === "\\" && /^[A-Za-z]:\/$/.test(slashed)) return slashed;
+  return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
 }
 
 /** Join a normalized root (missing reads as `.`) with a root-relative POSIX file path. */
-export function joinRootPath(root: string | undefined, file: string): string {
-  return path.posix.join(root ?? ".", file);
+export function joinRootPath(root: string | undefined, file: string, paths = path): string {
+  const base = root ?? ".";
+  if (file === ".") return base;
+  // A markdownlint config on another Windows volume has an absolute locator.
+  const joined = paths.isAbsolute(file) ? paths.normalize(file) : paths.join(base, file);
+  return joined.split(paths.sep).join("/");
 }
 
 /** True unless `.` is the run's only normalized root. */

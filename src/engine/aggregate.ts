@@ -2,7 +2,7 @@ import type { RawExemption } from "../config/types.js";
 import type { Finding, Note, RuleOutcome } from "../rule/types.js";
 import { deriveOutcome, failsRun } from "../report/lattice.js";
 import { compareStrings } from "./compare-strings.js";
-import { joinRootPath, normalizeRootPath, shouldEmitRoot } from "./root-path.js";
+import { joinRootPath } from "./root-path.js";
 
 const EXEMPTION_AUDIT_RULE_TYPE = "exemptions";
 
@@ -83,14 +83,19 @@ export function aggregate(
   invocations: readonly InvocationResult[],
   exemptions: readonly RawExemption[],
   failOn: "error" | "warn",
-  configNotes: readonly Note[] = [],
-  audited: (exemption: RawExemption) => boolean = () => true,
+  {
+    configNotes = [],
+    audited = () => true,
+    emitRoot = false,
+  }: {
+    configNotes?: readonly Note[];
+    audited?: (exemption: RawExemption) => boolean;
+    emitRoot?: boolean;
+  } = {},
 ): RunResult {
   const notes = [...configNotes];
   const findings: Finding[] = [];
   const instances: InstanceRollup[] = [];
-  const invRoots = invocations.map((inv) => normalizeRootPath(inv.root ?? "."));
-  const emitRoot = shouldEmitRoot(invRoots);
 
   // Only the first entry for each target participates in suppression.
   const firstExemptionByTarget = new Map<string, { entry: RawExemption; suppressed: boolean }>();
@@ -120,7 +125,7 @@ export function aggregate(
   const invIndicesByRule = new Map<string, number[]>();
 
   for (const [index, inv] of invocations.entries()) {
-    const invRoot = invRoots[index] ?? ".";
+    const invRoot = inv.root ?? ".";
     const kept: Finding[] = [];
     for (const f of inv.unreported ?? []) {
       const match = exemptionFor(f);
@@ -188,7 +193,7 @@ export function aggregate(
 
   // Step 3: per-invocation onEmpty guard + rollups.
   for (const [index, inv] of invocations.entries()) {
-    const invRoot = invRoots[index] ?? ".";
+    const invRoot = inv.root ?? ".";
     const invocationFindings = keptByInvocation[index] ?? [];
     if (
       inv.targetsMatched === 0 &&
@@ -230,9 +235,10 @@ export function aggregate(
     findings.push(...invocationFindings);
   }
 
+  const sortPath = (f: Finding) => emitRoot ? joinRootPath(f.root, f.locator.file) : f.locator.file;
   findings.sort(
     (a, b) =>
-      compareStrings(joinRootPath(a.root, a.locator.file), joinRootPath(b.root, b.locator.file)) ||
+      compareStrings(sortPath(a), sortPath(b)) ||
       (a.locator.line ?? 0) - (b.locator.line ?? 0) ||
       compareStrings(a.ruleId, b.ruleId) ||
       compareStrings(a.root ?? "", b.root ?? ""),

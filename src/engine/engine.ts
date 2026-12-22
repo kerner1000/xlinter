@@ -35,7 +35,7 @@ import { parseStructured } from "../structured/parse.js";
 import { realServices, type Services } from "./services.js";
 import { resolveTargets, scopeMatcher } from "./targets.js";
 import { aggregate, type InvocationResult, type RunResult } from "./aggregate.js";
-import { rootPathMap } from "./root-path.js";
+import { rootPathMap, shouldEmitRoot } from "./root-path.js";
 import { runMarkdownlint } from "../adapters/markdownlint/index.js";
 
 export interface LintOptions {
@@ -172,7 +172,11 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
     ...config.notes,
     ...instances.filter((i) => i.viaAlias).map(aliasNote),
   ];
-  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", runNotes, audited);
+  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", {
+    configNotes: runNotes,
+    audited,
+    emitRoot: shouldEmitRoot(rootPaths.values()),
+  });
 }
 
 const NOT_IN_PATHS = "no targets in the lint paths";
