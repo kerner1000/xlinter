@@ -78,8 +78,12 @@ afterAll(async () => {
   }
 });
 
+const packageTrackedFile = `${packagePath}/${trackedFile}`;
+
 it.each(["tracked", "auto"])("%s discovery scopes a declared subdirectory root", async (mode) => {
-  await expect(runCli(repo, mode, ["--list-targets"])).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
+  await expect(runCli(repo, mode, ["--list-targets"])).resolves.toMatchObject({
+    stdout: `${packageTrackedFile}\n`,
+  });
 });
 
 it.each(["tracked", "auto"])("%s discovery uses the package config directory as the default root", async (mode) => {
@@ -94,7 +98,7 @@ it.each(["tracked", "auto"])("%s discovery succeeds for a subdirectory without i
 
 it("keeps walking the filesystem when walk is explicit", async () => {
   await expect(runCli(repo, "walk", ["--list-targets"]))
-    .resolves.toMatchObject({ stdout: `${trackedFile}\nuntracked.md\n` });
+    .resolves.toMatchObject({ stdout: `${packageTrackedFile}\n${packagePath}/untracked.md\n` });
 });
 
 it("reports tracked findings relative to the configured subdirectory", async () => {
@@ -102,17 +106,17 @@ it("reports tracked findings relative to the configured subdirectory", async () 
   expect(result).toMatchObject({ code: 1, stdout: expect.any(String) });
   const { stdout } = result as { stdout: string };
   expect(JSON.parse(stdout)).toMatchObject({
-    findings: [{ locator: { file: trackedFile } }],
+    findings: [{ root: packagePath, locator: { file: trackedFile } }],
   });
 });
 
 it.each(["tracked", "auto"])("%s discovery ignores relative and absolute GIT_DIR overrides for subdirectories", async (mode) => {
   await expect(
     runCli(repo, mode, ["--list-targets"], { GIT_DIR: ".git", GIT_INDEX_FILE: ".git/index" }),
-  ).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
+  ).resolves.toMatchObject({ stdout: `${packageTrackedFile}\n` });
   await expect(
     runCli(repo, mode, ["--list-targets"], { GIT_DIR: path.join(repo, ".git") }),
-  ).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
+  ).resolves.toMatchObject({ stdout: `${packageTrackedFile}\n` });
 });
 
 // Git resolves a relative GIT_INDEX_FILE from the top of the work tree, so only an absolute one
@@ -120,10 +124,10 @@ it.each(["tracked", "auto"])("%s discovery ignores relative and absolute GIT_DIR
 it.each(["tracked", "auto"])("%s discovery ignores GIT_INDEX_FILE and GIT_WORK_TREE overrides for subdirectories", async (mode) => {
   await expect(
     runCli(repo, mode, ["--list-targets"], { GIT_INDEX_FILE: path.join(outside, "missing-index") }),
-  ).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
+  ).resolves.toMatchObject({ stdout: `${packageTrackedFile}\n` });
   await expect(
     runCli(repo, mode, ["--list-targets"], { GIT_WORK_TREE: outside }),
-  ).resolves.toMatchObject({ stdout: `${trackedFile}\n` });
+  ).resolves.toMatchObject({ stdout: `${packageTrackedFile}\n` });
 });
 
 it("ignores GIT_DIR overrides for non-git roots in auto and tracked", async () => {

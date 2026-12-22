@@ -341,3 +341,147 @@ describe("aggregate — multiple invocations sharing a ruleId", () => {
     expect(result.summary).toMatchObject({ errors: 2, exemptionErrors: 1, instances: 2, pass: 1 });
   });
 });
+
+describe("aggregate — root identification and ordering", () => {
+  it("omits root on findings, notes, and rollups when '.' is the only root", () => {
+    const inv = mkInv("ns/r", [mkFinding("ns/r", "mismatch", "a.md")], {
+      root: "./",
+      notes: [{ message: "rule note", ruleId: "ns/r" }],
+    });
+    const result = aggregate([inv], [], "error", [{ message: "config note" }]);
+
+    expect(result.findings[0]).not.toHaveProperty("root");
+    expect(result.instances[0]).not.toHaveProperty("root");
+    for (const note of result.notes) expect(note).not.toHaveProperty("root");
+  });
+
+  it("emits root for a single non-'.' root and sorts root-level findings before '!'-prefixed files", () => {
+    const fFile = mkFinding("ns/r", "mismatch", "!first.md");
+    const fRoot = mkFinding("ns/r", "mismatch", ".");
+    const invNote = { message: "rule note", ruleId: "ns/r" };
+    const inv = mkInv("ns/r", [fFile, fRoot], { root: "./docs/", notes: [invNote] });
+    const result = aggregate([inv], [], "error", [{ message: "run note" }]);
+
+    expect(result.findings.map((f) => [f.root, f.locator.file])).toEqual([
+      ["docs", "."],
+      ["docs", "!first.md"],
+    ]);
+    expect(result.instances[0]?.root).toBe("docs");
+    expect(result.notes).toEqual([
+      { message: "run note" },
+      { message: "rule note", ruleId: "ns/r", root: "docs" },
+    ]);
+    // Input objects are not mutated.
+    expect(fFile).not.toHaveProperty("root");
+    expect(invNote).not.toHaveProperty("root");
+  });
+
+  it("emits root (including '.') on multi-root items while leaving run-level notes and exemption audits without root", () => {
+    const dotInv = mkInv("ns/r", [mkFinding("ns/r", "mismatch", "z.md")], {
+      root: ".",
+      notes: [{ message: "dot note", ruleId: "ns/r" }],
+    });
+    const aInv = mkInv("ns/r", [mkFinding("ns/r", "mismatch", "a.md")], {
+      root: "a",
+      notes: [{ message: "a note", ruleId: "ns/r" }],
+    });
+    const result = aggregate(
+      [dotInv, aInv],
+      [exemption("ns/r", "stale.md")],
+      "error",
+      [{ message: "alias note", ruleId: "ns/r" }],
+    );
+
+    const audit = result.findings.find((f) => f.ruleType === "exemptions");
+    expect(audit).toBeDefined();
+    expect(audit).not.toHaveProperty("root");
+    expect(result.findings.map((f) => [f.root, f.locator.file, f.ruleType])).toEqual([
+      ["a", "a.md", "file-name"],
+      [undefined, "stale.md", "exemptions"],
+      [".", "z.md", "file-name"],
+    ]);
+    expect(result.instances.map((i) => i.root)).toEqual([".", "a"]);
+    expect(result.notes).toEqual([
+      { message: "alias note", ruleId: "ns/r" },
+      { message: "dot note", ruleId: "ns/r", root: "." },
+      { message: "a note", ruleId: "ns/r", root: "a" },
+    ]);
+  });
+
+  it("sorts findings by joined path, line, ruleId, then root on colliding joined paths", () => {
+    const invB = mkInv(
+      "ns/r",
+      [
+        mkFinding("ns/r", "mismatch", "../shared.md", { locator: { file: "../shared.md", line: 2 } }),
+        mkFinding("ns/r", "mismatch", "c.md"),
+      ],
+      { root: "b" },
+    );
+    const invAB = mkInv("ns/r", [mkFinding("ns/r", "mismatch", "c.md")], { root: "a/b" });
+    const invA = mkInv(
+      "ns/r",
+      [
+        mkFinding("ns/r", "mismatch", "../shared.md", { locator: { file: "../shared.md", line: 2 } }),
+        mkFinding("ns/r", "mismatch", "b/c.md"),
+      ],
+      { root: "a" },
+    );
+    const result = aggregate([invB, invAB, invA], [exemption("ns/r", "a/b/c.md")], "error");
+
+    expect(result.findings.map((f) => [f.root, f.locator.file, f.ruleType])).toEqual([
+      [undefined, "a/b/c.md", "exemptions"],
+      ["a", "b/c.md", "file-name"],
+      ["a/b", "c.md", "file-name"],
+      ["b", "c.md", "file-name"],
+      ["a", "../shared.md", "file-name"],
+      ["b", "../shared.md", "file-name"],
+    ]);
+  });
+
+  it("emits one exempted note per root when one exemption suppresses absences in several roots", () => {
+    const invA = mkInv("ns/r", [mkFinding("ns/r", "absence", "AGENTS.md")], { root: "a" });
+    const invB = mkInv("ns/r", [mkFinding("ns/r", "absence", "AGENTS.md")], { root: "b" });
+    const result = aggregate([invA, invB], [exemption("ns/r", "AGENTS.md")], "error");
+
+    expect(result.findings).toEqual([]);
+    expect(result.notes).toEqual([
+      {
+        message: "exempted: absence finding on AGENTS.md (legacy debt)",
+        ruleId: "ns/r",
+        root: "a",
+        locator: { file: "AGENTS.md" },
+      },
+      {
+        message: "exempted: absence finding on AGENTS.md (legacy debt)",
+        ruleId: "ns/r",
+        root: "b",
+        locator: { file: "AGENTS.md" },
+      },
+    ]);
+  });
+
+  it("attaches root to blocked unreported findings, their exempted notes, and onEmpty guards", () => {
+    const blocked = mkFinding("ns/r", "mismatch", "index.md");
+    const blockedExempt = mkFinding("ns/r", "absence", "exempt.md");
+    const invA = mkInv("ns/r", [], {
+      root: "a",
+      unreported: [blocked, blockedExempt],
+      blockedBy: new Set([blocked, blockedExempt]),
+    });
+    const invB = mkInv("ns/r", [], { root: "b", targetsMatched: 0, onEmpty: "error" });
+    const result = aggregate([invA, invB], [exemption("ns/r", "exempt.md")], "error");
+
+    expect(result.findings.map((f) => [f.root, f.locator.file, f.kind])).toEqual([
+      ["a", ".", "mismatch"],
+      ["b", ".", "absence"],
+    ]);
+    expect(result.notes).toEqual([
+      {
+        message: "exempted: absence finding on exempt.md (legacy debt)",
+        ruleId: "ns/r",
+        root: "a",
+        locator: { file: "exempt.md" },
+      },
+    ]);
+  });
+});

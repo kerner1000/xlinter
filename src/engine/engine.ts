@@ -35,6 +35,7 @@ import { parseStructured } from "../structured/parse.js";
 import { realServices, type Services } from "./services.js";
 import { resolveTargets, scopeMatcher } from "./targets.js";
 import { aggregate, type InvocationResult, type RunResult } from "./aggregate.js";
+import { rootPathMap } from "./root-path.js";
 import { runMarkdownlint } from "../adapters/markdownlint/index.js";
 
 export interface LintOptions {
@@ -94,6 +95,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
 
   const services = realServices();
   const { roots, targets } = await resolveTargets(config);
+  const rootPaths = rootPathMap(config);
 
   // Lint paths narrow the report, not what rules read: a rule that judges a set of files, such as
   // an index or a cross-file relation, still needs the files outside the paths.
@@ -113,6 +115,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
       inPaths !== undefined &&
       config.exemptions.some((ex) => ex.rule === instance.entry.id && audited(ex));
     for (const root of roots) {
+      const rootName = rootPaths.get(root.absPath);
       const matched = targets.filter((t) => t.root === root && matches(t.relPath));
       const targetsInPaths = inPaths ? matched.filter((t) => inPaths(t.absPath)) : matched;
       let inv: InvocationResult;
@@ -120,6 +123,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
         inv = {
           ruleId: instance.entry.id,
           ruleType: instance.canonical,
+          ...(rootName !== undefined ? { root: rootName } : {}),
           findings: [],
           unreported: [],
           notes: [],
@@ -138,9 +142,11 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
           matched,
           services,
         );
+        const ranInv: InvocationResult =
+          rootName !== undefined ? { ...ran.inv, root: rootName } : ran.inv;
         inv = inPaths
-          ? narrowReport(ran.inv, root, targetsInPaths, inPaths, ran.prerequisites)
-          : ran.inv;
+          ? narrowReport(ranInv, root, targetsInPaths, inPaths, ran.prerequisites)
+          : ranInv;
       }
       invocations.push(inv);
     }
@@ -149,16 +155,16 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   if (config.adapters.markdownlint) {
     // markdownlint judges each file on its own, so it reads only the files in the paths.
     for (const root of roots) {
-      invocations.push(
-        await runMarkdownlint(
-          config.adapters.markdownlint,
-          root,
-          targets.filter(
-            (t) =>
-              t.root === root && t.relPath.endsWith(".md") && (!inPaths || inPaths(t.absPath)),
-          ),
+      const rootName = rootPaths.get(root.absPath);
+      const mdInv = await runMarkdownlint(
+        config.adapters.markdownlint,
+        root,
+        targets.filter(
+          (t) =>
+            t.root === root && t.relPath.endsWith(".md") && (!inPaths || inPaths(t.absPath)),
         ),
       );
+      invocations.push(rootName !== undefined ? { ...mdInv, root: rootName } : mdInv);
     }
   }
 
@@ -206,6 +212,7 @@ function narrowReport(
     return {
       ruleId: inv.ruleId,
       ruleType: inv.ruleType,
+      ...(inv.root !== undefined ? { root: inv.root } : {}),
       findings: [],
       unreported: inv.findings,
       notes: [],

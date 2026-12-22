@@ -2,12 +2,15 @@ import type { RawExemption } from "../config/types.js";
 import type { Finding, Note, RuleOutcome } from "../rule/types.js";
 import { deriveOutcome, failsRun } from "../report/lattice.js";
 import { compareStrings } from "./compare-strings.js";
+import { joinRootPath, normalizeRootPath, shouldEmitRoot } from "./root-path.js";
 
 const EXEMPTION_AUDIT_RULE_TYPE = "exemptions";
 
 export interface InvocationResult {
   ruleId: string;
   ruleType: string;
+  /** Lexically normalized configured root path; omitted defaults to ".". */
+  root?: string;
   findings: Finding[];
   notes: Note[];
   targetsMatched: number;
@@ -27,6 +30,8 @@ export interface InvocationResult {
 export interface InstanceRollup {
   ruleId: string;
   ruleType: string;
+  /** Lexically normalized configured root path when `.` is not the run's only root. */
+  root?: string;
   outcome: RuleOutcome;
   findingCount: number;
   targetsMatched: number;
@@ -84,6 +89,8 @@ export function aggregate(
   const notes = [...configNotes];
   const findings: Finding[] = [];
   const instances: InstanceRollup[] = [];
+  const invRoots = invocations.map((inv) => normalizeRootPath(inv.root ?? "."));
+  const emitRoot = shouldEmitRoot(invRoots);
 
   // Only the first entry for each target participates in suppression.
   const firstExemptionByTarget = new Map<string, { entry: RawExemption; suppressed: boolean }>();
@@ -100,9 +107,10 @@ export function aggregate(
       ? firstExemptionByTarget.get(exemptionKey(f.ruleId, f.locator.file))
       : undefined;
 
-  const exemptedNote = (f: Finding, ex: RawExemption): Note => ({
+  const exemptedNote = (f: Finding, ex: RawExemption, root: string): Note => ({
     message: `exempted: ${f.message} (${ex.reason}${ex.issue ? `, ${ex.issue}` : ""})`,
     ruleId: f.ruleId,
+    ...(emitRoot ? { root } : {}),
     locator: f.locator,
   });
 
@@ -112,19 +120,21 @@ export function aggregate(
   const invIndicesByRule = new Map<string, number[]>();
 
   for (const [index, inv] of invocations.entries()) {
+    const invRoot = invRoots[index] ?? ".";
     const kept: Finding[] = [];
     for (const f of inv.unreported ?? []) {
       const match = exemptionFor(f);
       if (match) match.suppressed = true;
       if (!inv.blockedBy?.has(f)) continue;
       if (match) {
-        notes.push(exemptedNote(f, match.entry));
+        notes.push(exemptedNote(f, match.entry, invRoot));
         continue;
       }
       const { file, line } = f.locator;
       const where = line === undefined ? file : `${file}:${line}`;
       kept.push({
         ...f,
+        ...(emitRoot ? { root: invRoot } : {}),
         message: `stopped at ${where} and may not have checked every target in the lint paths: ${f.message}`,
         locator: { file: "." },
       });
@@ -133,16 +143,16 @@ export function aggregate(
       const match = exemptionFor(f);
       if (match) {
         match.suppressed = true;
-        notes.push(exemptedNote(f, match.entry));
+        notes.push(exemptedNote(f, match.entry, invRoot));
         continue;
       }
-      kept.push(f);
+      kept.push(emitRoot ? { ...f, root: invRoot } : f);
     }
     keptByInvocation.push(kept);
     const indices = invIndicesByRule.get(inv.ruleId);
     if (indices) indices.push(index);
     else invIndicesByRule.set(inv.ruleId, [index]);
-    notes.push(...inv.notes);
+    notes.push(...(emitRoot ? inv.notes.map((n) => ({ ...n, root: invRoot })) : inv.notes));
   }
 
   // Exemption audit — anti-monotone ratchet: an entry that suppressed nothing
@@ -178,6 +188,7 @@ export function aggregate(
 
   // Step 3: per-invocation onEmpty guard + rollups.
   for (const [index, inv] of invocations.entries()) {
+    const invRoot = invRoots[index] ?? ".";
     const invocationFindings = keptByInvocation[index] ?? [];
     if (
       inv.targetsMatched === 0 &&
@@ -188,6 +199,7 @@ export function aggregate(
       invocationFindings.push({
         ruleId: inv.ruleId,
         ruleType: inv.ruleType,
+        ...(emitRoot ? { root: invRoot } : {}),
         severity: inv.onEmpty,
         kind: "absence",
         message: `no targets matched this rule instance — its scope may have rotted`,
@@ -209,6 +221,7 @@ export function aggregate(
     instances.push({
       ruleId: inv.ruleId,
       ruleType: inv.ruleType,
+      ...(emitRoot ? { root: invRoot } : {}),
       outcome,
       findingCount: invocationFindings.length,
       targetsMatched: inv.targetsMatched,
@@ -219,9 +232,10 @@ export function aggregate(
 
   findings.sort(
     (a, b) =>
-      compareStrings(a.locator.file, b.locator.file) ||
+      compareStrings(joinRootPath(a.root, a.locator.file), joinRootPath(b.root, b.locator.file)) ||
       (a.locator.line ?? 0) - (b.locator.line ?? 0) ||
-      compareStrings(a.ruleId, b.ruleId),
+      compareStrings(a.ruleId, b.ruleId) ||
+      compareStrings(a.root ?? "", b.root ?? ""),
   );
 
   const bySeverity = { error: 0, warn: 0, note: 0 };

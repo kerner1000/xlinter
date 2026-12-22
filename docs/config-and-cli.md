@@ -123,12 +123,13 @@ exemptions:
 ```
 
 Exemptions suppress only `absence` findings reported by a rule. A matching absence becomes a note.
-A later entry for the same rule and file is a lint error, even if its reason or issue differs.
-The first entry in config layer order supplies the reason and issue for the suppression note.
-An exemption that suppresses nothing is an error. A lint run restricted by paths audits only the
-exemptions whose file is in its paths, including one whose rule does not exist. A run restricted
-by `--rules` audits only the exemptions for the listed instances. Run the full configured scope
-when auditing exemptions.
+An exemption matches its rule and file in every configured root; when it suppresses absences in
+several roots, the run emits one note per root. A later entry for the same rule and file is a lint
+error, even if its reason or issue differs. The first entry in config layer order supplies the
+reason and issue for the suppression note. An exemption that suppresses nothing is an error. A lint
+run restricted by paths audits only the exemptions whose file is in its paths, including one whose
+rule does not exist. A run restricted by `--rules` audits only the exemptions for the listed
+instances. Run the full configured scope when auditing exemptions.
 
 ## CLI
 
@@ -159,12 +160,12 @@ checked. The run reports it at the root (`.`), or notes it if it is exempted:
 | `--format human\|json` | Choose human-readable output (default) or a JSON envelope with `schemaVersion`, including for config and usage errors. |
 | `--fail-on error\|warn` | Fail on errors by default. Use `warn` to fail on both warnings and errors. |
 | `--rules <id,id>` | Run only the listed config instances, by comma-separated full IDs. Configured adapters still run. Only exemptions for the listed instances are audited. |
-| `--list-targets` | Print all discovered root-relative paths, one per line, and exit without running rules. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
+| `--list-targets` | Print all discovered target paths, one per line, and exit without running rules. Paths are root-relative when `.` is the only root and joined with their normalized root otherwise. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
 | `--help`, `-h` | Print usage and exit. |
 
-`--list-targets` sorts by path. Findings sort by file path, then numeric line (with missing lines
-treated as zero), then rule ID. Paths and rule IDs use UTF-16 code-unit order regardless of the
-process locale.
+`--list-targets` sorts by its printed path. Findings sort by `posix.join(root ?? ".", locator.file)`,
+then numeric line (with missing lines treated as zero), then rule ID, then `root`. Paths, rule IDs,
+and roots use UTF-16 code-unit order regardless of the process locale.
 
 `--rules` rejects an ID that names no enabled instance, including a disabled one, as a usage
 error (exit `2`). It reports every such ID together, before any plugin loads.
@@ -196,6 +197,22 @@ to its instance's `findingCount` and leaves both the instance outcome and the ex
 owns these findings, so they are counted outside the referenced rule's instance rollup.
 The human footer displays nonzero note-finding and audit counts. Older version-1 lint results
 may omit `noteFindings` and `exemptionErrors`.
+
+### Multi-root output
+
+In the schema-version 1 JSON lint result, `findings`, `notes`, and `instances` carry an optional
+top-level `root` field. Its value is the configured `roots[].path` normalized lexically with `/`
+separators, no leading `./`, no trailing `/`, and `.` for the entry config directory (relative roots
+stay relative to the entry config directory, and absolute roots stay absolute). `locator.file` stays
+relative to its root.
+
+When `.` is the run's only root, no item carries `root`, so default output is unchanged. Otherwise
+every finding, note, and instance rollup tied to a root carries `root`. Run-level items (config
+notes, deprecated-alias notes, and exemption audit findings) never carry `root`. Consumers should
+read a missing `root` as `.`.
+
+Human output prints the joined path for findings (`a/Bad_X.md`, or `a` for a root-level `.` finding)
+and shows `[<root>]` on root-tied notes and on `n/a` and `skipped` rollups.
 
 ## Rule packs
 
