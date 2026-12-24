@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseStructured } from "../../src/structured/parse.js";
-import type { DocNode } from "../../src/structured/doc.js";
+import type { DocFormat } from "../../src/rule/types.js";
+import { lineFollowsOrder, type DegradeReason, type DocNode, type StructuredDoc } from "../../src/structured/doc.js";
 
 /**
  * The parts of `decode` the fixture harness cannot assert: the exact position
@@ -66,6 +67,89 @@ describe("decode — literal block scalars map positions exactly", () => {
     const found = result.doc.select("$.ports.web.hostPort")[0];
     expect(found!.locator.embeddedIn).toBe("$.spec.valuesContent");
     expect(found!.locator.docPath).toBe("$.ports.web.hostPort");
+  });
+});
+
+describe("nested decode", () => {
+  const literal = "outer: |\n  pad: 0\n  inner: |\n    mode: lax\n";
+
+  function decode(doc: StructuredDoc, path: string, reason?: DegradeReason): StructuredDoc {
+    const result = doc.select(path)[0]!.decode("yaml");
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.degraded).toBe(reason !== undefined);
+    if (result.degraded) expect(result.degradedReason).toBe(reason);
+    return result.doc;
+  }
+
+  it.each<{ name: string; content: string; format?: DocFormat; path?: string; line: number; column: number }>([
+    { name: "literal", content: literal, line: 4, column: 11 },
+    { name: "CRLF", content: literal.replaceAll("\n", "\r\n"), line: 4, column: 11 },
+    { name: "frontmatter", content: "---\n" + literal + "---\n", format: "frontmatter", line: 5, column: 11 },
+    { name: "second document", content: "---\nzero: 0\n---\n" + literal, format: "yaml-multi", line: 7, column: 11 },
+    { name: "explicit indent", content: "outer: |2\n    inner: |2\n        mode: lax\n", line: 3, column: 15 },
+    {
+      name: "nested mapping",
+      content: "a:\n  b:\n    outer: |\n      pad: 0\n      inner: |\n        mode: lax\n",
+      path: "$.a.b.outer", line: 6, column: 15,
+    },
+  ])("$name maps both levels into the file", ({ content, format = "yaml", path = "$.outer", line, column }) => {
+    const doc = parseStructured("release.yaml", content, format);
+    const outer = decode(doc, path);
+    const mode = decode(outer, "$.inner").select("$.mode")[0]!;
+    expect(mode.locator).toEqual({ file: "release.yaml", docPath: "$.mode", embeddedIn: "$.inner", line, column });
+    expect(content.split(/\r?\n/)[line - 1]!.slice(column - 1)).toBe("lax");
+  });
+
+  it("composes three literal blocks", () => {
+    const doc = parseStructured("doc.yaml", "outer: |\n  inner: |\n    middle: |\n      mode: lax\n", "yaml");
+    const middle = decode(decode(doc, "$.outer"), "$.inner");
+    expect(decode(middle, "$.middle").select("$.mode")[0]!.locator).toMatchObject({ line: 4, column: 13 });
+  });
+
+  it.each([
+    { name: "quoted", content: 'outer: "pad: 0\\ninner: |\\n  mode: lax\\n"\n', reason: "not-literal" },
+    { name: "folded", content: "outer: >\n  pad: 0\n\n  inner: |\n    mode: lax\n", reason: "not-literal" },
+    { name: "bare CR", content: "outer: |\n  pad: 0 # a\rb\n  inner: |\n    mode: lax\n", reason: "bare-cr" },
+  ] as const)("retains the $name carrier's pin and reason", ({ content, reason }) => {
+    const doc = parseStructured("doc.yaml", content, "yaml");
+    const outer = decode(doc, "$.outer", reason);
+    const inner = decode(outer, "$.inner", reason);
+    expect(inner.select("$.mode")[0]!.locator).toMatchObject({ line: 1, column: 8 });
+  });
+
+  it("keeps an absent position absent under a collection key", () => {
+    const doc = parseStructured("doc.yaml", "? [k]\n: |\n  inner: |\n    mode: lax\n", "yaml");
+    const outer = decode(doc, "$['[ k ]']", "untraceable");
+    const inner = decode(outer, "$.inner", "untraceable");
+    expect(inner.select("$.mode")[0]!.locator).toEqual({ file: "doc.yaml", docPath: "$.mode", embeddedIn: "$.inner" });
+  });
+
+  it("pins at the first degraded carrier inside a literal and keeps its reason", () => {
+    const doc = parseStructured("doc.yaml", 'outer: |\n  inner: "middle: |\\n  mode: lax\\n"\n', "yaml");
+    const inner = decode(decode(doc, "$.outer"), "$.inner", "not-literal");
+    const middle = decode(inner, "$.middle", "not-literal");
+    expect(middle.select("$.mode")[0]!.locator).toMatchObject({ line: 2, column: 10 });
+  });
+
+  it("locates aliased content at its anchor and orders it at the alias", () => {
+    const doc = parseStructured("doc.yaml", "base: &block |\n  inner: |\n    mode: lax\nouter: *block\n", "yaml");
+    const mode = decode(decode(doc, "$.outer"), "$.inner").select("$.mode")[0]!;
+    expect(mode.locator).toMatchObject({ line: 3, column: 11 });
+    expect(mode.order).toEqual([0, 1, 0, 0, 0, 0]);
+    expect(lineFollowsOrder(mode)).toBe(false);
+  });
+
+  it("locates merged content at its source without assigning it an order", () => {
+    const doc = parseStructured("doc.yaml", "base: &base\n  outer: |\n    inner: |\n      mode: lax\n<<: *base\n", "yaml");
+    const mode = decode(decode(doc, "$.outer"), "$.inner").select("$.mode")[0]!;
+    expect(mode.locator).toMatchObject({ line: 4, column: 13 });
+    expect(mode.order).toBeUndefined();
+  });
+
+  it("returns a parse error for malformed inner YAML even when the outer decode degraded", () => {
+    const doc = parseStructured("doc.yaml", 'outer: "inner: |\\n  mode: [\\n"\n', "yaml");
+    const outer = decode(doc, "$.outer", "not-literal");
+    expect(outer.select("$.inner")[0]!.decode("yaml")).toMatchObject({ ok: false, reason: "parse-error" });
   });
 });
 
