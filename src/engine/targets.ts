@@ -1,6 +1,6 @@
 import { execFile, type ExecFileException } from "node:child_process";
 import { promisify } from "node:util";
-import { lstat, readdir, realpath, readFile } from "node:fs/promises";
+import { lstat, readdir, realpath, readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import ignoreFactory from "ignore";
@@ -41,6 +41,11 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
     const absPath = path.resolve(baseDir, rootSpec.path);
     if (!existsSync(absPath)) {
       throw XlinterConfigError.single(`root does not exist: ${rootSpec.path} (${absPath})`, {
+        file: config.file,
+      });
+    }
+    if (!(await stat(absPath)).isDirectory()) {
+      throw XlinterConfigError.single(`root is not a directory: ${rootSpec.path} (${absPath})`, {
         file: config.file,
       });
     }
