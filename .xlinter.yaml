@@ -45,6 +45,17 @@ rules:
     targets: { include: ["AGENTS.md", "CLAUDE.md"] }
     left: AGENTS.md
     right: CLAUDE.md
+  # A tag can move without a commit here, so every workflow step names an action by commit.
+  pinned-actions:
+    type: nodes
+    targets: { include: [".github/workflows/ci.yml", ".github/workflows/release.yml"] }
+    parse: yaml
+    select: "$"
+    requireMatch: true
+    assert:
+      - path: "$.jobs.*.steps[*].uses"
+        required: true
+        regex: '@[0-9a-f]{40}$'
   # Only the publish job can get an OIDC token for npm, and it runs nothing but npm on the tarball the
   # build job packed after the publish gate. npm runs no scripts for a tarball, so the build job is the
   # only place that gate runs. CI never runs a workflow that fires on a tag, so this is its automated check.
@@ -69,9 +80,6 @@ rules:
       - path: "$.jobs.publish.steps[*].uses"
         required: true
         regex: '^actions/(setup-node|download-artifact)@'
-      - path: "$.jobs.*.steps[*].uses"
-        required: true
-        regex: '@[0-9a-f]{40}$'
     order:
       - before: "$.jobs.build.steps[?@.run == 'npm run prepublishOnly']"
         after: "$.jobs.build.steps[?@.run == 'npm pack --ignore-scripts']"

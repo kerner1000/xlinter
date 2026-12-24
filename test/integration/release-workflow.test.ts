@@ -83,12 +83,6 @@ const edits: [string, (workflow: Workflow) => void][] = [
   ["another action in the publish job", (w) => {
     w.jobs.publish.steps.unshift({ uses: `actions/checkout@${"a".repeat(40)}` });
   }],
-  ["an action on a movable tag in the publish job", (w) => {
-    w.jobs.publish.steps.unshift({ uses: "actions/setup-node@v7" });
-  }],
-  ["an action on a movable tag in the build job", (w) => {
-    w.jobs.build.steps.unshift({ uses: "actions/checkout@v7" });
-  }],
   ["no publish gate in the build job", (w) => {
     w.jobs.build.steps = w.jobs.build.steps.filter((step) => step.run !== "npm run prepublishOnly");
   }],
