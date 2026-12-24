@@ -318,9 +318,10 @@ expected:
 
 `options` defaults to an empty object. The optional `include` and `exclude` lists use the same
 patterns as `targets`. The required `expected` object has an `outcome` of `pass` (default),
-`error`, `warn`, or `na`. `findings` defaults to an empty list. Each expected finding requires
-`file` and can also match `kind`, `line`, `messageIncludes`, `nodeId`, `docPath`, or `embeddedIn`.
-The match is one-to-one. Unexpected findings and missing expected findings both fail the case.
+`error`, `warn`, `na`, or `skipped`. `findings` defaults to an empty list. Each expected finding
+requires `file` and can also match `kind`, `line`, `messageIncludes`, `nodeId`, `docPath`, or
+`embeddedIn`. The match is one-to-one. Unexpected findings and missing expected findings both fail
+the case.
 
 `runFixtureCase` returns the lint `result` and a `problems` array that should be empty. Save
 this as `check-fixture.mjs` beside `pack.mjs` and run it from that directory.

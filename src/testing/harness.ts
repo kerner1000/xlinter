@@ -20,7 +20,7 @@ import type { ResolvedConfig } from "../config/types.js";
  *   options: { ... }              # rule options
  *   include: ["*.md"]             # optional instance scope (default: everything)
  *   expected:
- *     outcome: pass | error | warn | na
+ *     outcome: pass | error | warn | na | skipped
  *     findings:                   # invalid cases: EXACT set (over-reporting fails)
  *       - file: bad.md
  *         kind: mismatch
@@ -32,7 +32,7 @@ const caseSchema = z.strictObject({
   include: z.array(z.string()).optional(),
   exclude: z.array(z.string()).optional(),
   expected: z.strictObject({
-    outcome: z.enum(["pass", "error", "warn", "na"]).default("pass"),
+    outcome: z.enum(["pass", "error", "warn", "na", "skipped"]).default("pass"),
     findings: z
       .array(
         z.strictObject({
