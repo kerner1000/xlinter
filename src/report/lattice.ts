@@ -18,23 +18,6 @@ export function deriveOutcome(
   return "pass";
 }
 
-/** Worst-of ordering used for run summaries. */
-const ORDER: Record<RuleOutcome, number> = {
-  error: 4,
-  warn: 3,
-  skipped: 2,
-  na: 1,
-  pass: 0,
-};
-
-export function worstOutcome(outcomes: readonly RuleOutcome[]): RuleOutcome {
-  let worst: RuleOutcome = "pass";
-  for (const o of outcomes) {
-    if (ORDER[o] > ORDER[worst]) worst = o;
-  }
-  return worst;
-}
-
 /** Exit-code contribution: only error findings fail a run (warn under --fail-on warn). */
 export function failsRun(
   findings: readonly Finding[],

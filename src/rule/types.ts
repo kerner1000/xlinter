@@ -149,7 +149,6 @@ export interface RuleContext<O = unknown> {
    */
   readDoc(target: Target, format: DocFormat): Promise<StructuredDoc>;
   stat(target: Target): Promise<FsNodeInfo>;
-  /** List paths (relative, POSIX) that exist under the root and match the instance scope. */
 
   report(finding: ReportInput): void;
   note(message: string, locator?: Locator): void;

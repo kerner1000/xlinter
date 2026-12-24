@@ -7,10 +7,9 @@ defaultSeverity: error
 
 ## Summary
 
-Dumb literal containment over plain text: `require` literals must appear somewhere in the file,
-`forbid` literals must not. No boundaries, no parsing, no cleverness — reach for
-[forbidden-tokens](forbidden-tokens.md) when you need boundary semantics or allowed-form
-stripping.
+`require` and `forbid` check literal text anywhere in the file. `requireMatch` and `forbidMatch`
+check regular expressions one line at a time. For token boundaries or allowed-form stripping,
+use [forbidden-tokens](forbidden-tokens.md).
 
 ## Why
 

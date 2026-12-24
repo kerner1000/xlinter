@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -989,16 +988,11 @@ describe("built CLI (dist/cli/main.js)", () => {
     ]);
   });
 
-  // The docs pages are authored separately; tolerate their absence at run time.
-  const fileNameDocs = path.join(projectRoot, "docs", "rules", "file-name.md");
-  it.runIf(existsSync(fileNameDocs))(
-    "explain file-name exits 0 and prints the doc page",
-    async () => {
-      const { code, stdout } = await runCli(["explain", "file-name"], projectRoot);
-      expect(code).toBe(0);
-      expect(stdout.trim().length).toBeGreaterThan(0);
-    },
-  );
+  it("explain file-name exits 0 and prints the doc page", async () => {
+    const { code, stdout } = await runCli(["explain", "file-name"], projectRoot);
+    expect(code).toBe(0);
+    expect(stdout).toContain("# file-name");
+  });
 });
 
 function pluginPackSource(

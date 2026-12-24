@@ -684,5 +684,3 @@ export async function runInstanceForTesting(
   const matched = targets.filter((t) => matches(t.relPath));
   return (await runInstance(rule, rule.type, entry, options, root, matched, services)).inv;
 }
-
-export type { RunResult } from "./aggregate.js";

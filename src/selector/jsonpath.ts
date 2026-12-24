@@ -60,7 +60,7 @@ export function parseSelector(input: string): Segment[] {
     if (ch === ".") {
       if (src[i + 1] === ".") {
         throw new SelectorError(
-          "recursive descent '..' is reserved for a future xlinter version (node-table milestone)",
+          "recursive descent '..' is reserved for a future xlinter version",
           input,
           col,
         );
@@ -274,34 +274,4 @@ function findClose(src: string, open: number, original: string): number {
     if (c === "]") return j;
   }
   throw new SelectorError("unclosed '['", original, open + 1);
-}
-
-/** Render segments back to canonical form (used in docPath construction). */
-export function renderPath(segments: readonly Segment[]): string {
-  let out = "$";
-  for (const s of segments) {
-    if (s.kind === "key") {
-      out += /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(s.key) ? `.${s.key}` : `['${s.key}']`;
-    } else if (s.kind === "index") {
-      out += `[${s.index}]`;
-    } else if (s.kind === "wildcard") {
-      out += "[*]";
-    } else {
-      const body = s.conjuncts
-        .map((c) => {
-          const path = `@.${c.members.join(".")}`;
-          if (c.op === undefined) return path;
-          const lit =
-            typeof c.literal === "number"
-              ? String(c.literal)
-              : String(c.literal).includes("'")
-                ? `"${c.literal}"`
-                : `'${c.literal}'`;
-          return `${path} ${c.op} ${lit}`;
-        })
-        .join(" && ");
-      out += `[?${body}]`;
-    }
-  }
-  return out;
 }

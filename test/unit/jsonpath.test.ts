@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseSelector,
-  renderPath,
-  SelectorError,
-  type Segment,
-} from "../../src/selector/jsonpath.js";
+import { parseSelector, SelectorError } from "../../src/selector/jsonpath.js";
 
 function errFor(input: string): SelectorError {
   try {
@@ -75,23 +70,14 @@ describe("parseSelector — valid forms", () => {
   it("trims surrounding whitespace", () => {
     expect(parseSelector("  $.name  ")).toEqual([{ kind: "key", key: "name" }]);
   });
-});
 
-describe("parseSelector — errors carry column info", () => {
-  it("rejects a selector not starting with '$' at column 1", () => {
-    const e = errFor("name");
-    expect(e.message).toContain("selector must start with '$'");
-    expect(e.column).toBe(1);
-    expect(e.selector).toBe("name");
+  it("accepts dashed keys in dotted and quoted names", () => {
+    const expected = [{ kind: "key", key: "foo-bar" }];
+    expect(parseSelector("$.foo-bar")).toEqual(expected);
+    expect(parseSelector("$['foo-bar']")).toEqual(expected);
   });
 
-  it("reserves recursive descent '..'", () => {
-    const e = errFor("$..a");
-    expect(e.message).toContain("recursive descent '..' is reserved");
-    expect(e.column).toBe(2);
-  });
-
-  it("parses filter selectors (0.2 grammar)", () => {
+  it("parses filter selectors", () => {
     expect(parseSelector("$[?(@.x)]")).toEqual([
       { kind: "filter", conjuncts: [{ members: ["x"] }] },
     ]);
@@ -146,6 +132,22 @@ describe("parseSelector — errors carry column info", () => {
         ],
       },
     ]);
+  });
+});
+
+describe("parseSelector — errors carry column info", () => {
+  it("rejects a selector not starting with '$' at column 1", () => {
+    const e = errFor("name");
+    expect(e.message).toContain("selector must start with '$'");
+    expect(e.column).toBe(1);
+    expect(e.selector).toBe("name");
+  });
+
+  it("reserves recursive descent '..'", () => {
+    const e = errFor("$..a");
+    expect(e.message).toContain("recursive descent '..' is reserved");
+    expect(e.message).not.toContain("node-table milestone");
+    expect(e.column).toBe(2);
   });
 
   it("rejects unsupported filter constructs precisely", () => {
@@ -214,42 +216,5 @@ describe("parseSelector — errors carry column info", () => {
     const e = errFor(selector);
     expect(e.message).toContain(`unrecognized bracket selector ${inner}`);
     expect(e.column).toBe(2);
-  });
-});
-
-describe("renderPath", () => {
-  it.each([
-    "$",
-    "$.name",
-    "$['quoted name']",
-    "$[0]",
-    "$[-1]",
-    "$[*]",
-    "$.groups[0].rules[2].uid",
-  ])("round-trips canonical selector %s", (s) => {
-    expect(renderPath(parseSelector(s))).toBe(s);
-  });
-
-  it("normalizes '.*' to the canonical '[*]'", () => {
-    expect(renderPath(parseSelector("$.*"))).toBe("$[*]");
-  });
-
-  it("normalizes a needlessly quoted simple name to dot form", () => {
-    expect(renderPath(parseSelector("$['simple']"))).toBe("$.simple");
-  });
-
-  it("quotes a dashed key (parseable via dot, but non-canonical) and stays stable", () => {
-    const rendered = renderPath(parseSelector("$.foo-bar"));
-    expect(rendered).toBe("$['foo-bar']");
-    expect(renderPath(parseSelector(rendered))).toBe(rendered);
-  });
-
-  it("renders hand-built segments", () => {
-    const segments: Segment[] = [
-      { kind: "key", key: "a b" },
-      { kind: "index", index: 3 },
-      { kind: "wildcard" },
-    ];
-    expect(renderPath(segments)).toBe("$['a b'][3][*]");
   });
 });
