@@ -1,0 +1,13 @@
+# b.md is unlisted and ghost.md is a dead link; only the second is reported.
+options:
+  index: INDEX.md
+  scope:
+    include: ["*.md"]
+  direction: index-to-files
+expected:
+  outcome: error
+  findings:
+    - file: INDEX.md
+      kind: mismatch
+      line: 4
+      messageIncludes: links to ghost.md, which does not exist

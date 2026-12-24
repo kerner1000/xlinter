@@ -1,0 +1,9 @@
+# The dead link to ghost.md is not checked in this direction.
+options:
+  index: INDEX.md
+  scope:
+    include: ["*.md"]
+  direction: files-to-index
+expected:
+  outcome: pass
+  findings: []
