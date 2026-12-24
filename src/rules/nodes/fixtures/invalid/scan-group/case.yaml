@@ -1,0 +1,14 @@
+# The finding names the captured group, not the whole match.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", scan: { extract: '--port=([0-9]+)', group: 1, setEq: ["80", "443"] } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.args"
+      messageIncludes: 'missing: [443]; unexpected: [8443]'

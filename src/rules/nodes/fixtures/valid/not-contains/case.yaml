@@ -1,0 +1,8 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.hosts[*]", notContains: "localhost" }
+expected:
+  outcome: pass
+  findings: []

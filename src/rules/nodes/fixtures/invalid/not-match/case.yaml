@@ -1,0 +1,13 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.images[*]", notMatch: ':latest$' }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: forbidden
+      line: 3
+      docPath: "$.images[1]"
+      messageIncludes: 'matches forbidden pattern /:latest$/'

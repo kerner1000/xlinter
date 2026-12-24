@@ -1,0 +1,9 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.query", scan: { extract: '\[[0-9]+[smh]\]', each: { eq: "[5m]" }, allowEmpty: true } }
+    - { path: "$.query", scan: { extract: '\[[0-9]+[smh]\]', first: { eq: "[5m]" }, allowEmpty: true } }
+expected:
+  outcome: pass
+  findings: []

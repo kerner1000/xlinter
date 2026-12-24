@@ -1,0 +1,9 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.route", containsCount: { substring: "Host(", eq: 2 } }
+    - { path: "$.route", containsCount: { substring: "Path(", eq: 0 } }
+expected:
+  outcome: pass
+  findings: []

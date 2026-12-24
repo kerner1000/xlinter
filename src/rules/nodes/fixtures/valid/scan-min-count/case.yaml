@@ -1,0 +1,10 @@
+# minCount: 0 lifts the one extraction that `each` requires by default.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.hosts", scan: { extract: '[a-z.]+\.example\.com', minCount: 2 } }
+    - { path: "$.note", scan: { extract: '[0-9]+', each: { eq: "1" }, minCount: 0 } }
+expected:
+  outcome: pass
+  findings: []

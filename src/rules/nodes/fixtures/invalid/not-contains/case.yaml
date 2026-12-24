@@ -1,0 +1,14 @@
+# Only the value holding the substring is reported.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.hosts[*]", notContains: "localhost" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: forbidden
+      line: 3
+      docPath: "$.hosts[1]"
+      messageIncludes: 'contains a forbidden substring'
