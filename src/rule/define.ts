@@ -11,6 +11,7 @@ export interface DefineRuleInput<O> {
     defaultSeverity: Severity;
     remediation: string;
     onUnobservable?: "skipped" | "error";
+    /** Descriptive metadata only. The engine does not check or enable capabilities. */
     requires?: string[];
     aliases?: string[];
     optionsSchema: ZodType<O>;

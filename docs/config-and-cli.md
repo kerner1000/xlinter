@@ -300,6 +300,30 @@ This run exits `1` because the rule's warning meets the configured failure thres
 npm exec -- xlinter --config .xlinter.yaml --rules local/marker --fail-on warn --format json
 ```
 
+### Rule capabilities and outcomes
+
+Use `ctx.readText`, `ctx.readDoc` and `ctx.stat` for matched targets. The filesystem service
+(`ctx.services.fs`) also accepts absolute paths. All methods on `ctx.services.git`,
+`ctx.services.http` and `ctx.services.exec` currently reject with `UnavailableError`.
+`defineRule` preserves `meta.requires` as descriptive metadata. Listing a capability neither
+enables it nor checks its availability before the rule runs.
+
+When Git discovery identifies a work tree, `ctx.root.git?.present` is true. In `walk` mode
+only a `.git` entry at the root sets this flag. The flag describes the root and says nothing
+about the availability of the Git service.
+
+If an `UnavailableError` escapes `check`, the default `meta.onUnobservable` policy reports an
+`unobservable` error finding. Set it to `"skipped"` to record a skipped check instead.
+The same policy applies when the rule throws `UnavailableError` itself.
+
+Call `ctx.markNotApplicable(reason)` when the rule does not apply to this root, or
+`ctx.markSkipped(reason)` when the rule applies but cannot finish. These calls set the outcome
+directly, independent of `onUnobservable`. An error or warning takes precedence over either
+mark, and `skipped` takes precedence over `na`. Neither mark alone fails a run.
+
+For a finding that spans lines, a rule can supply `locator.endLine` along with `locator.line`.
+The JSON result preserves the supplied range.
+
 ### Fixture cases
 
 Put each case in `fixtures/valid/<name>/` or `fixtures/invalid/<name>/`, with the input files and a
