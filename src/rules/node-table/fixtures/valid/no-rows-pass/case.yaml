@@ -1,0 +1,10 @@
+options:
+  parse: yaml
+  select: "$.rules[*]"
+  key: "$.id"
+  onNoRows: pass
+  common:
+    - { path: "$.state", eq: OK }
+expected:
+  outcome: pass
+  findings: []

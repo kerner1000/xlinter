@@ -1,0 +1,13 @@
+# onNoRows defaults to error: a selector that matches nothing is reported.
+options:
+  parse: yaml
+  select: "$.rules[*]"
+  key: "$.id"
+  common:
+    - { path: "$.state", eq: OK }
+expected:
+  outcome: error
+  findings:
+    - file: rules.yaml
+      kind: absence
+      messageIncludes: matched no rows

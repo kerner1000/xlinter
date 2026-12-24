@@ -1,0 +1,17 @@
+# onNoRows: pass excuses only an empty selection; selected rows are checked.
+options:
+  parse: yaml
+  select: "$.rules[*]"
+  key: "$.id"
+  onNoRows: pass
+  common:
+    - { path: "$.state", eq: OK }
+expected:
+  outcome: error
+  findings:
+    - file: rules.yaml
+      kind: mismatch
+      line: 3
+      nodeId: a
+      docPath: "$.rules[0].state"
+      messageIncludes: has the wrong value
