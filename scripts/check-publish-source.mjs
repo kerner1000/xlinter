@@ -137,7 +137,7 @@ try {
 if (problems.length > 0) {
   console.error("xlinter publish refused:");
   for (const problem of problems) console.error(`  - ${problem}`);
-  console.error('Release from a clean checkout of the version tag on remote main. See "Releasing" in AGENTS.md.');
+  console.error('Release from a clean checkout of the version tag on remote main. See RELEASING.md.');
   process.exitCode = 1;
 } else {
   console.log(`publish source OK: ${head} is ${tag} on main of ${remote}`);
