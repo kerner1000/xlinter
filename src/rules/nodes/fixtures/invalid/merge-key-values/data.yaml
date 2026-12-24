@@ -1,0 +1,9 @@
+x-defaults: &defaults
+  privileged: true
+  restart: never
+services:
+  web:
+    <<: *defaults
+    image: nginx
+  api:
+    restart: always

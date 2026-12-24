@@ -3,16 +3,20 @@ import {
   LineCounter,
   Pair,
   YAMLMap,
+  YAMLSeq,
   isAlias,
   isCollection,
   isPair,
   isScalar,
   isMap,
+  isNode,
   isSeq,
   parseDocument,
   parseAllDocuments,
   visit,
   type Document,
+  type Node,
+  type Scalar,
 } from "yaml";
 import { toJS, type ToJSContext } from "yaml/util";
 import { DocParseError, type DocFormat } from "../rule/types.js";
@@ -44,6 +48,10 @@ export interface EmbeddedOptions extends Embedding {
  * leading `---` block of a markdown file and parses it as YAML with line
  * offsets preserved.
  *
+ * `<<` merge keys are applied in every format but JSON, where `<<` is a key
+ * like any other. YAML 1.2 dropped them from its schemas, but the tools that
+ * read such files (Compose, GitLab CI, Helm) still merge.
+ *
  * Malformed content throws DocParseError — the engine converts that into an
  * ERROR finding (kind "parse-error") attributed to the requesting instance;
  * it is never routed through onUnobservable.
@@ -59,8 +67,9 @@ export function parseStructured(
     case "json":
     case "yaml": {
       const lineCounter = new LineCounter();
-      const doc = parseDocument(content, { lineCounter, keepSourceTokens: true });
-      throwOnErrors(doc, file);
+      const merge = format === "yaml";
+      const doc = parseDocument(content, { lineCounter, keepSourceTokens: true, merge });
+      throwOnErrors(doc, file, lineCounter);
       if (format === "json") {
         // Enforce actual JSON syntax: the YAML parser is laxer; re-check with JSON.parse.
         try {
@@ -88,8 +97,12 @@ export function parseStructured(
     }
     case "yaml-multi": {
       const lineCounter = new LineCounter();
-      const docs = parseAllDocuments(content, { lineCounter, keepSourceTokens: true });
-      for (const d of docs) throwOnErrors(d, file);
+      const docs = parseAllDocuments(content, {
+        lineCounter,
+        keepSourceTokens: true,
+        merge: true,
+      });
+      for (const d of docs) throwOnErrors(d, file, lineCounter);
       return makeDoc(
         file,
         docs.map((d, i) => {
@@ -111,8 +124,8 @@ export function parseStructured(
         throw new DocParseError("no frontmatter block found", file, 1);
       }
       const lineCounter = new LineCounter();
-      const doc = parseDocument(fm.block, { lineCounter, keepSourceTokens: true });
-      throwOnErrors(doc, file, fm.lineOffset);
+      const doc = parseDocument(fm.block, { lineCounter, keepSourceTokens: true, merge: true });
+      throwOnErrors(doc, file, lineCounter, fm.lineOffset);
       const { value, lookup, orderOf } = convertDocument(doc);
       const base = positionLookup(lookup, lineCounter);
       const offset: PositionOf = (path) => {
@@ -205,7 +218,12 @@ function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): Sourc
   };
 }
 
-function throwOnErrors(doc: Document, file: string, lineOffset = 0): void {
+function throwOnErrors(
+  doc: Document,
+  file: string,
+  lineCounter: LineCounter,
+  lineOffset = 0,
+): void {
   const err = doc.errors[0];
   if (err) {
     const line = err.linePos?.[0]?.line;
@@ -215,6 +233,89 @@ function throwOnErrors(doc: Document, file: string, lineOffset = 0): void {
       line === undefined ? undefined : line + lineOffset,
     );
   }
+  checkMerges(doc, (message, node) => {
+    const start = node.range?.[0];
+    const line = start === undefined ? undefined : lineCounter.linePos(start).line + lineOffset;
+    throw new DocParseError(message, file, line);
+  });
+}
+
+/** Most merges one document may expand to; see `checkMerges`. */
+const MAX_MERGES = 100_000;
+
+/**
+ * Reject the merges that yaml's conversion cannot survive. yaml throws a plain
+ * error without a position when a merge source is not a mapping, and overflows
+ * the stack when a mapping merges one that contains it. It also converts a
+ * source again for every merge, outside its alias limit, so mappings that each
+ * merge the previous one twice double the work per level.
+ */
+function checkMerges(doc: Document, fail: (message: string, node: Node) => never): void {
+  const ctx: ToJSContext = {
+    anchors: new Map(),
+    doc,
+    keep: true,
+    mapAsMap: false,
+    mapKeyWarned: true,
+    maxAliasCount: -1,
+  };
+  const emptyMap = new YAMLMap();
+  // yaml decides what a merge key is: merging an empty map adds no property.
+  const isMergeKey = (key: unknown): key is Scalar =>
+    isScalar(key) &&
+    (key.value === "<<" || typeof key.value === "symbol") &&
+    Object.keys(new Pair(key, emptyMap).toJSON("", ctx)).length === 0;
+
+  const counted = new Map<unknown, number>();
+
+  /** How many merges converting `node` performs. */
+  function countMerges(node: unknown): number {
+    if (isPair(node)) return countMerges(node.key) + countMerges(node.value);
+    if (!isMap(node) && !isSeq(node)) return 0;
+    const known = counted.get(node);
+    if (known !== undefined) return known;
+    // !!omap converts its pairs itself and does not merge.
+    const merges = isMap(node) || node.toJSON === YAMLSeq.prototype.toJSON;
+    let count = 0;
+    for (const item of node.items) {
+      count += merges && isPair(item) && isMergeKey(item.key)
+        ? countSources(item.key, item.value)
+        : countMerges(item);
+      if (count > MAX_MERGES) {
+        const at = isPair(item) ? item.key : item;
+        fail(
+          `merge keys (<<) expand to more than ${MAX_MERGES} merges`,
+          isNode(at) ? at : node,
+        );
+      }
+    }
+    counted.set(node, count);
+    return count;
+  }
+
+  function countSources(key: Scalar, value: unknown): number {
+    const list = isAlias(value) ? value.resolve(doc, ctx) : value;
+    let count = 0;
+    for (const item of isSeq(list) ? list.items : [value]) {
+      const source = isAlias(item) ? item.resolve(doc, ctx) : item;
+      const at = isNode(item) ? item : key;
+      if (isAlias(item) && source === undefined) {
+        fail(`merge key (<<) uses alias *${item.source}, which has no anchor before it`, at);
+      }
+      if (!isMap(source)) {
+        fail("the value of a merge key (<<) must be a mapping or a list of mappings", at);
+      }
+      // Aliases only point backwards, so only a mapping that is still open
+      // around the merge key can lead back to it.
+      if (key.range && source.range && key.range[0] >= source.range[0] && key.range[0] < source.range[1]) {
+        fail("a merge key (<<) merges a mapping that contains it", at);
+      }
+      count += 1 + countMerges(source);
+    }
+    return count;
+  }
+
+  countMerges(doc.contents);
 }
 
 function positionLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): PositionOf {

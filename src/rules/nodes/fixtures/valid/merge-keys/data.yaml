@@ -1,0 +1,14 @@
+x-defaults: &defaults
+  restart: always
+x-limits: &limits
+  restart: on-failure
+  memory: 512
+services:
+  web:
+    <<: *defaults
+    image: nginx
+  worker:
+    restart: never
+    <<: [*defaults, *limits]
+  quoted:
+    "<<": *defaults

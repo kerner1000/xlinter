@@ -54,6 +54,16 @@ Evaluation notes:
   `[?@.field]`, `[?@.field == 'value']`, `[?@.a != 3]`, conjoined with `&&` (`@.a` or `@.a.b`
   paths, number or quoted-string literals only). Recursive descent (`..`), slices, and unions
   are reserved and rejected as config errors.
+- YAML merge keys (`<<`) are applied in every format except `json`, so a selector sees the
+  merged mapping: with `web: { <<: *defaults, image: nginx }`, `$.web.restart` finds the value
+  from `defaults`. A mapping's own keys win over merged ones, and an earlier merge source wins over
+  a later one. The merge key itself is not a node, so `$.web['<<']` matches nothing; select
+  the merged fields instead. A quoted `"<<"`, and `<<` in JSON, is an ordinary key. Other scalars
+  still follow YAML 1.2: `yes` stays a string. Findings on merged values carry the line of the alias
+  that merges them, or their own line when the merged mapping is written inline.
+- A merge key is a `parse-error` when its value is not a mapping or a list of mappings, when it
+  uses an alias with no anchor before it, when it merges a mapping that contains it, or when
+  nested merges expand to more than 100,000 in one document.
 - `scan` extracts every match of a regex (optionally a capture `group`, optionally `split` on a
   delimiter) from each value and then asserts: `first` (checks on the first extraction), `each`
   (checks on every extraction), `setEq` (the deduplicated set of all extractions across every
@@ -78,13 +88,12 @@ Evaluation notes:
   exception: its findings keep the lines where the anchor writes it, which are not where it is
   ordered, so order violations name such nodes without a line.
 - A matched node with no place of its own in the source cannot be ordered and produces an
-  `other` finding. Such nodes are keys merged in by a `<<` key (YAML 1.1, or `!!merge <<` in any
-  version) and everything under them, nodes under a key that is a collection or a YAML 1.1
-  timestamp or binary value, and the content of a decoded document whose carrier is one of these
-  nodes. When the winning merge source can be identified, findings carry the line of the first
-  alias on the way to that source, or the node's own line for an inline source with no alias.
-  Findings under a merged key can have no line if a key's spelling depends on an alias to a
-  collection that is still being built.
+  `other` finding. Such nodes are keys merged in by a `<<` key and everything under them, nodes
+  under a key that is a collection or a YAML 1.1 timestamp or binary value, and the content of a
+  decoded document whose carrier is one of these nodes. When the winning merge source can be
+  identified, findings carry the line of the first alias on the way to that source, or the node's
+  own line for an inline source with no alias. Findings under a merged key can have no line if a
+  key's spelling depends on an alias to a collection that is still being built.
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
 - A failing `required` or `absent` check short-circuits the remaining checks of that assertion;
   the value checks (`eq`, `regex`, `enum`, `contains`, `notContains`) each run against every value

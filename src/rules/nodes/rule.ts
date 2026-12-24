@@ -100,7 +100,7 @@ export const nodesRule = defineRule<Options>({
               found: "no place of its own in the source",
               remediation:
                 "Select nodes written at their own place in the file. Order cannot be checked " +
-                "for keys merged in by a YAML 1.1 << key or anything under them, for nodes " +
+                "for keys merged in by a << key or anything under them, for nodes " +
                 "under a key that is a collection or a YAML 1.1 timestamp or binary value, or " +
                 "for decoded content whose carrier is one of these. Write such content out " +
                 "where it is used, or change the order constraint.",

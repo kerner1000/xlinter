@@ -44,6 +44,9 @@ selects the key `b` under `a`.
 Value checks are the shared assertion vocabulary (`eq`, `regex`, `enum`, `contains`,
 `notContains`, `notMatch`, `containsCount`, `scan`, `absent`) — see [nodes](nodes.md).
 
+YAML merge keys (`<<`) are applied before rows are selected, so a field that a row receives through
+a merge satisfies its expectations like a field of its own. See [nodes](nodes.md#options).
+
 ## Examples
 
 ```yaml
