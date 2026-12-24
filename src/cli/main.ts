@@ -117,8 +117,35 @@ Usage:
   xlinter validate-config [f]   check config, rule types, options; exit 0/2
 `;
 
+/**
+ * A reader that closes early, such as `head`, does not change the result: the rest of the output
+ * is dropped and the exit code stays. Without a listener Node reports EPIPE as a crash with exit
+ * code 1. Any other output error still ends that way.
+ */
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code !== "EPIPE") throw err;
+  });
+}
+
+/**
+ * Exit once stdout and stderr have handed over everything written so far. Writes to a pipe are
+ * asynchronous on POSIX systems, and process.exit drops the ones still pending. Setting
+ * process.exitCode instead would wait for them too, but also for any handle a plugin left open.
+ */
+async function exitAfterOutput(code: number): Promise<void> {
+  await Promise.all(
+    [process.stdout, process.stderr].map(
+      // Writes finish in order. After a failed one the callback still runs, and the listener
+      // above has decided what the error means.
+      (stream) => new Promise<void>((resolve) => stream.write("", () => resolve())),
+    ),
+  );
+  process.exit(code);
+}
+
 main().then(
-  (code) => process.exit(code),
+  (code) => exitAfterOutput(code),
   (err) => {
     if (err instanceof XlinterConfigError) {
       if (wantsJson()) {
@@ -129,9 +156,9 @@ main().then(
           process.stderr.write(`config error: ${d.message}${where ? ` (${where})` : ""}\n`);
         }
       }
-      process.exit(2);
+      return exitAfterOutput(2);
     }
     process.stderr.write(`internal error: ${(err as Error).stack ?? String(err)}\n`);
-    process.exit(3);
+    return exitAfterOutput(3);
   },
 );
