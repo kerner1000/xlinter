@@ -8,6 +8,7 @@ options:
   rows:
     constructor:
       toString: { eq: built }
+      "$['__proto__']": { eq: { __proto__: 1 } }
     ok:
       v: { eq: 1 }
 expected:

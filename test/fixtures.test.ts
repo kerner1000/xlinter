@@ -1,8 +1,11 @@
 import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { builtinRules, type RuleDescriptor } from "../src/index.js";
+import { nodesRule } from "../src/rules/nodes/rule.js";
 import { listFixtureCases, runFixtureCase } from "../src/testing/harness.js";
 
 /**
@@ -17,6 +20,23 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 function fixturesDirFor(type: string): string {
   return path.join(repoRoot, "src", "rules", type, "fixtures");
 }
+
+it("reports prototype config keys in fixture options", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "xlinter-proto-"));
+  try {
+    await writeFile(path.join(dir, "case.yaml"), `options:
+  parse: yaml
+  select: "$"
+  assert: [{path: "$.name", required: true}]
+  __proto__: 1
+expected: {}
+`);
+    const result = await runFixtureCase(nodesRule as RuleDescriptor<unknown>, dir);
+    expect(result.problems).toEqual([expect.stringContaining("options.__proto__")]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 describe("fixture-first meta-test", () => {
   for (const rule of builtinRules) {

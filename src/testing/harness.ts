@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { configMapping } from "../config/mapping.js";
 import type { RuleDescriptor } from "../rule/types.js";
 import type { ResolvedRuleEntry } from "../config/types.js";
 import { realServices } from "../engine/services.js";
@@ -28,7 +29,7 @@ import type { ResolvedConfig } from "../config/types.js";
  */
 
 const caseSchema = z.strictObject({
-  options: z.record(z.string(), z.unknown()).default({}),
+  options: configMapping(z.record(z.string(), z.unknown())).prefault({}),
   include: z.array(z.string()).optional(),
   exclude: z.array(z.string()).optional(),
   expected: z.strictObject({

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { builtinRules } from "../../src/rule/registry.js";
-import { validateRawConfig } from "../../src/config/schema.js";
+import { parse } from "yaml";
+import { rawConfigSchema, validateRawConfig } from "../../src/config/schema.js";
 
 const schema = JSON.parse(
   readFileSync(new URL("../../schema/xlinter-config.schema.json", import.meta.url), "utf8"),
@@ -11,6 +12,53 @@ const schema = JSON.parse(
 
 const builtinOptions = schema.$defs?.["typedBuiltinOptions"];
 const builtinOptionsRef = { $ref: "#/$defs/typedBuiltinOptions" };
+
+describe("prototype config keys", () => {
+  it.each([
+    ["rules: {__proto__: off}", "rules.__proto__"],
+    ["rules: {test: {type: nodes, __proto__: 1}}", "rules.test.__proto__"],
+    ["adapters: {markdownlint: {rules: {__proto__: off}}}", "adapters.markdownlint.rules.__proto__"],
+    ["adapters: {markdownlint: {config: {__proto__: false}}}", "adapters.markdownlint.config.__proto__"],
+  ])("rejects %s before parsing drops it", (input, key) => {
+    const result = rawConfigSchema.safeParse(parse(`version: 1\n${input}`));
+    assert(!result.success);
+    expect(result.error.issues).toMatchObject([
+      { path: key.split("."), message: expect.stringContaining("__proto__") },
+    ]);
+  });
+
+  it("keeps literal data, including aliases and cycles", () => {
+    const input = parse(`version: 1
+rules:
+  constructor:
+    type: nodes
+    assert:
+      - {path: "$", eq: &value {__proto__: 1, self: *value}}
+      - {path: "$", eq: *value}
+`);
+    const parsed = rawConfigSchema.parse(input);
+    expect(parsed.rules.constructor).toEqual(input.rules.constructor);
+  });
+
+  it("reserves the key in editor schemas for rules and table entries", () => {
+    const reserved = { propertyNames: { not: { const: "__proto__" } } };
+    expect(schema.properties?.rules).toMatchObject({
+      default: {},
+      propertyNames: { allOf: [reserved.propertyNames] },
+      additionalProperties: reserved,
+    });
+    expect(schema.properties?.adapters).toMatchObject({
+      default: {},
+      properties: { markdownlint: { properties: { config: reserved, rules: { ...reserved, default: {} } } } },
+    });
+    expect(schema.$defs?.["ruleType:node-table"]).toMatchObject({
+      properties: {
+        columns: { ...reserved, default: {} },
+        rows: { ...reserved, default: {}, additionalProperties: reserved },
+      },
+    });
+  });
+});
 
 describe("published config schema", () => {
   it("checks required options even on control-only entries when inheritance is impossible", () => {

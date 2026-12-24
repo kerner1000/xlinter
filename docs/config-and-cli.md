@@ -59,6 +59,11 @@ exemptions and CLI filters. Quote patterns starting with `*` or `!` in YAML. IDs
 `markdownlint/`, in any letter case, belong to the markdownlint adapter's findings, so a rule key
 with that prefix is a config error. Configure adapter rules under `adapters.markdownlint.rules`.
 
+The literal key `__proto__` is reserved for rule instance names, direct rule options, and entries
+in `adapters.markdownlint.rules` and inline `adapters.markdownlint.config`. Use a qualified ID such
+as `local/__proto__` for that instance name. A reserved key produces a config error (exit 2).
+Literal comparison values such as `eq: { __proto__: 1 }` can contain the key.
+
 ## Presets and overrides
 
 `extends` accepts absolute paths, paths starting with `./` or `../` relative to the declaring

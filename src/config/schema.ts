@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { adapterNamed, adapterPrefixOf } from "../adapters/names.js";
 import { ENGINE_RANGE_PATTERN, formatEngineRangeError } from "./engine-range.js";
+import { configMapping } from "./mapping.js";
 import type { RawConfig, RawRuleEntry } from "./types.js";
 import { XlinterConfigError } from "./types.js";
 
@@ -40,9 +41,9 @@ const ruleKey = z.string().refine((key) => adapterPrefixOf(key) === undefined, {
 // applies their defaults once, after merging, so an omitted key keeps the
 // value an extended layer set.
 const markdownlintAdapter = z.strictObject({
-  config: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
+  config: configMapping(z.union([z.string(), z.record(z.string(), z.unknown())])).optional(),
   severity: severity.optional(),
-  rules: z.record(z.string(), z.union([severity, z.literal("off")])).default({}),
+  rules: configMapping(z.record(z.string(), z.union([severity, z.literal("off")]))).prefault({}),
   onUnavailable: z.enum(["error", "skipped"]).optional(),
 });
 
@@ -68,7 +69,8 @@ export const rawConfigSchema = z.strictObject({
     .optional(),
   discovery: z.enum(["auto", "tracked", "walk"]).optional(),
   ignore: z.array(z.string()).default([]),
-  rules: z.record(ruleKey, z.union([ruleEntry, z.literal("off")])).default({}),
+  // Input defaults survive JSON Schema conversion when a mapping uses preprocessing.
+  rules: configMapping(z.record(ruleKey, configMapping(z.union([ruleEntry, z.literal("off")])))).prefault({}),
   exemptions: z
     .array(
       z.strictObject({
@@ -79,7 +81,7 @@ export const rawConfigSchema = z.strictObject({
       }),
     )
     .default([]),
-  adapters: z.strictObject({ markdownlint: markdownlintAdapter.optional() }).default({}),
+  adapters: z.strictObject({ markdownlint: markdownlintAdapter.optional() }).prefault({}),
   plugins: z.array(z.string()).default([]),
 });
 
