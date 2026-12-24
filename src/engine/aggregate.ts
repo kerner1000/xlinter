@@ -62,8 +62,15 @@ export interface RunResult {
   failed: boolean;
 }
 
-function exemptionKey(ruleId: string, file: string): string {
-  return JSON.stringify([ruleId, file]);
+/** An exemption whose `root`, if it has one, was looked up among the configured roots. */
+export interface ResolvedExemption extends RawExemption {
+  /** Normalized path of the root that `root` names; absent when no configured root matches. */
+  rootName?: string;
+}
+
+/** Without a root, the key of the entry that covers every root no other entry names. */
+function exemptionKey(ruleId: string, file: string, rootName?: string): string {
+  return JSON.stringify(rootName === undefined ? [ruleId, file] : [ruleId, file, rootName]);
 }
 
 /**
@@ -81,7 +88,7 @@ function exemptionKey(ruleId: string, file: string): string {
  */
 export function aggregate(
   invocations: readonly InvocationResult[],
-  exemptions: readonly RawExemption[],
+  exemptions: readonly ResolvedExemption[],
   failOn: "error" | "warn",
   {
     configNotes = [],
@@ -89,7 +96,7 @@ export function aggregate(
     emitRoot = false,
   }: {
     configNotes?: readonly Note[];
-    audited?: (exemption: RawExemption) => boolean;
+    audited?: (exemption: ResolvedExemption) => boolean;
     emitRoot?: boolean;
   } = {},
 ): RunResult {
@@ -97,20 +104,25 @@ export function aggregate(
   const findings: Finding[] = [];
   const instances: InstanceRollup[] = [];
 
-  // Only the first entry for each target participates in suppression.
+  // Only the first entry for each target participates in suppression. An entry with a root and one
+  // without are different targets; one whose root is not configured has no target at all.
   const firstExemptionByTarget = new Map<string, { entry: RawExemption; suppressed: boolean }>();
   const exemptionAudit = exemptions.map((entry) => {
-    const key = exemptionKey(entry.rule, entry.file);
-    const duplicate = firstExemptionByTarget.has(key);
-    const audit = { entry, duplicate, suppressed: false };
-    if (!duplicate) firstExemptionByTarget.set(key, audit);
+    const unknownRoot = entry.root !== undefined && entry.rootName === undefined;
+    const key = exemptionKey(entry.rule, entry.file, entry.rootName);
+    const duplicate = !unknownRoot && firstExemptionByTarget.has(key);
+    const audit = { entry, unknownRoot, duplicate, suppressed: false };
+    if (!unknownRoot && !duplicate) firstExemptionByTarget.set(key, audit);
     return audit;
   });
 
-  const exemptionFor = (f: Finding) =>
-    f.kind === "absence"
-      ? firstExemptionByTarget.get(exemptionKey(f.ruleId, f.locator.file))
-      : undefined;
+  /** The entry for one root wins over the entry for every root, whatever their order. */
+  const exemptionAt = (rule: string, file: string, root: string) =>
+    firstExemptionByTarget.get(exemptionKey(rule, file, root)) ??
+    firstExemptionByTarget.get(exemptionKey(rule, file));
+
+  const exemptionFor = (f: Finding, root: string) =>
+    f.kind === "absence" ? exemptionAt(f.ruleId, f.locator.file, root) : undefined;
 
   const exemptedNote = (f: Finding, ex: RawExemption, root: string): Note => ({
     message: `exempted: ${f.message} (${ex.reason}${ex.issue ? `, ${ex.issue}` : ""})`,
@@ -128,7 +140,7 @@ export function aggregate(
     const invRoot = inv.root ?? ".";
     const kept: Finding[] = [];
     for (const f of inv.unreported ?? []) {
-      const match = exemptionFor(f);
+      const match = exemptionFor(f, invRoot);
       if (match) match.suppressed = true;
       if (!inv.blockedBy?.has(f)) continue;
       if (match) {
@@ -145,7 +157,7 @@ export function aggregate(
       });
     }
     for (const f of inv.findings) {
-      const match = exemptionFor(f);
+      const match = exemptionFor(f, invRoot);
       if (match) {
         match.suppressed = true;
         notes.push(exemptedNote(f, match.entry, invRoot));
@@ -162,21 +174,43 @@ export function aggregate(
 
   // Exemption audit — anti-monotone ratchet: an entry that suppressed nothing
   // is itself an error, diagnosed by sub-case.
-  for (const { entry: ex, duplicate, suppressed } of exemptionAudit) {
+  for (const audit of exemptionAudit) {
+    const { entry: ex, unknownRoot, duplicate, suppressed } = audit;
     if (suppressed || !audited(ex)) continue;
     const ruleIndices = invIndicesByRule.get(ex.rule);
+    const rooted = ex.root !== undefined;
+    const target = `${ex.rule} on ${ex.file}${rooted ? ` in root "${ex.root}"` : ""}`;
     let message: string;
-    if (duplicate) {
-      message = `duplicate exemption for ${ex.rule} on ${ex.file} — an earlier entry targets the same rule and file`;
+    let remediation = `Delete this exemptions entry, or fix its \`rule\`/\`file\`${rooted ? "/`root`" : ""} reference if it drifted.`;
+    if (unknownRoot) {
+      message = `exemption for ${ex.rule} on ${ex.file} names root "${ex.root}", which is not a configured root`;
+      remediation = "Set `root` to the path of an entry in `roots`, or delete this exemptions entry.";
+    } else if (duplicate) {
+      message = `duplicate exemption for ${target} — an earlier entry targets the same rule${rooted ? ", file, and root" : " and file"}`;
+      remediation = "Remove the later entry from `exemptions`.";
     } else if (!ruleIndices || ruleIndices.length === 0) {
       message = `stale exemption: no rule instance "${ex.rule}" ran`;
     } else {
-      const hadNonAbsence = ruleIndices.some((i) =>
-        (keptByInvocation[i] ?? []).some((f) => f.locator.file === ex.file),
+      // Judge the entry only by the roots it covers, not by those another entry covers.
+      const hadNonAbsence = ruleIndices.some(
+        (i) =>
+          exemptionAt(ex.rule, ex.file, invocations[i]?.root ?? ".") === audit &&
+          (keptByInvocation[i] ?? []).some((f) => f.locator.file === ex.file),
       );
+      const coveredByRooted =
+        !rooted &&
+        exemptionAudit.some(
+          (other) =>
+            other.suppressed &&
+            other.entry.root !== undefined &&
+            other.entry.rule === ex.rule &&
+            other.entry.file === ex.file,
+        );
       message = hadNonAbsence
-        ? `exemption for ${ex.rule} on ${ex.file} cannot cover a present-but-wrong value — exemptions suppress absence only`
-        : `exemption for ${ex.rule} on ${ex.file} suppressed nothing — the target passes or is out of scope; remove the entry (the list may only shrink)`;
+        ? `exemption for ${target} cannot cover a present-but-wrong value — exemptions suppress absence only`
+        : coveredByRooted
+          ? `exemption for ${target} suppressed nothing — entries with \`root\` cover it; remove the entry (the list may only shrink)`
+          : `exemption for ${target} suppressed nothing — the target passes or is out of scope; remove the entry (the list may only shrink)`;
     }
     findings.push({
       ruleId: ex.rule,
@@ -185,9 +219,7 @@ export function aggregate(
       kind: "other",
       message,
       locator: { file: ex.file },
-      remediation: duplicate
-        ? "Remove the later entry from `exemptions`."
-        : "Delete this exemptions entry, or fix its `rule`/`file` reference if it drifted.",
+      remediation,
     });
   }
 

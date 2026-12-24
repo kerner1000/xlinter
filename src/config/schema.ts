@@ -74,6 +74,7 @@ export const rawConfigSchema = z.strictObject({
       z.strictObject({
         rule: z.string(),
         file: z.string(),
+        root: z.string().min(1).optional(),
         reason: z.string().min(1),
         issue: z.string().optional(),
       }),
@@ -130,6 +131,7 @@ export function validateRawConfig(data: unknown, file: string): RawConfig {
       rule: e.rule,
       file: e.file,
       reason: e.reason,
+      ...(e.root !== undefined ? { root: e.root } : {}),
       ...(e.issue !== undefined ? { issue: e.issue } : {}),
     })),
     adapters: markdownlint

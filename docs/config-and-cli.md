@@ -114,7 +114,8 @@ JSON output includes these diagnostics in `notes` when present.
 An exemption matches the full instance ID and exact finding path. Use the file as shown in the
 finding's locator, typically a root-relative path. For a finding at the root (`.`) whose message
 starts with `stopped at <file>`, use that file without the line number. `reason` is required and
-non-empty. `issue` is an optional string for tracking the exception.
+non-empty. `issue` is an optional string for tracking the exception. `root` optionally limits the
+entry to one configured root.
 
 ```yaml
 exemptions:
@@ -122,16 +123,33 @@ exemptions:
     file: docs/AGENTS.md
     reason: The docs workspace still lacks its companion file.
     issue: "DOC-123"
+  - rule: local/agent-files
+    file: AGENTS.md
+    root: packages/web
+    reason: Only this root still lacks its companion file.
 ```
 
 Exemptions suppress only `absence` findings reported by a rule. Each suppressed absence becomes a
-note with its root when the run emits root identifiers. An exemption matches its rule and file in
-every configured root. A later entry for the same rule and file is a lint error, even if its reason
-or issue differs. The first entry in config layer order supplies the
-reason and issue for the suppression note. An exemption that suppresses nothing is an error. A lint
-run restricted by paths audits only the exemptions whose file is in its paths, including one whose
-rule does not exist. A run restricted by `--rules` audits only the exemptions for the listed
-instances. Run the full configured scope when auditing exemptions.
+note with its root when the run emits root identifiers. An exemption that suppresses nothing is an
+error.
+
+An exemption without `root` matches its rule and file in every configured root. One with `root`
+matches only there and takes precedence in that root over an entry without `root`, which then covers
+the remaining roots. The order of the two does not matter. If the entries with `root` leave the
+other entry nothing to suppress, that entry is an error.
+
+`root` resolves like the paths in `roots`, from the entry config's directory, also in an inherited
+exemption. `a`, `./a/`, and the absolute path name the same root. When several `roots` entries name
+one directory, any of their paths works. A `root` that names no configured root is a lint error.
+
+A later entry for the same rule, file, and root, or for the same rule and file when neither sets
+`root`, is a lint error, even if its reason or issue differs. The first entry in config layer order
+supplies the reason and issue for the suppression note.
+
+A lint run restricted by paths audits only the exemptions whose file is in its paths, including one
+whose rule does not exist. An exemption with `root` counts only by its file in that root. A run
+restricted by `--rules` audits only the exemptions for the listed instances. Run the full configured
+scope when auditing exemptions.
 
 ## CLI
 
