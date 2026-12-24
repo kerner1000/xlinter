@@ -21,8 +21,24 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      # The same checks gate npm publish through prepublishOnly.
+      # prepublishOnly also runs verify on the release build.
       - run: npm run verify
       # Outside verify, so the package-contract rule still runs if verify itself is edited down.
       - name: package contract
         run: node dist/cli/main.js .
+      # Vite and Rolldown need Node 22.12 on this line. Test the installed
+      # package without development dependencies on the oldest supported Node.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.node == 22
+        with:
+          node-version: '22.0.0'
+          package-manager-cache: false
+      - name: Test the tarball on Node 22.0.0
+        if: matrix.node == 22
+        run: |
+          test "$(node --version)" = v22.0.0
+          consumer=$(mktemp -d)
+          npm pack --ignore-scripts --silent --pack-destination "$consumer"
+          npm install --prefix "$consumer" --ignore-scripts --engine-strict --no-audit --no-fund "$consumer"/xlinter-*.tgz
+          cp scripts/check-consumer.mjs "$consumer/"
+          node "$consumer/check-consumer.mjs"

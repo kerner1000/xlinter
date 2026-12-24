@@ -7,10 +7,10 @@ with 2FA, and the published version carries a provenance attestation naming the 
 
 The `build` job runs `npm run prepublishOnly`. `scripts/check-publish-source.mjs` refuses anything but a
 checkout with no local changes at the commit tag `v<version>` names, with that commit on `main`, both in
-the repository `repository.url` declares. `npm run verify` then rebuilds `dist/` from empty and runs every
-CI check, and the source check runs again. Only the `publish` job can get an OIDC token for npm, and it
-only stages the tarball `build` packed; npm runs no scripts for a tarball. The `release-workflow` self-lint
-rule pins that split, because CI never runs this workflow.
+the repository `repository.url` declares. `npm run verify` then rebuilds `dist/` from empty and runs the
+test suite, self-lint, docs and schema checks. The source check runs again. Only the `publish` job can
+get an OIDC token for npm. It stages the tarball that `build` packed. npm runs no scripts for a tarball.
+The `release-workflow` self-lint rule pins that split because CI never runs this workflow.
 
 The `package-contract` self-lint rule requires the package identity, license, module type, Node minimum,
 repository URL, and release-gate scripts. It pins the exact `files` array; the packlist test separately
@@ -22,7 +22,8 @@ The trusted publisher on npmjs.com names `kerner1000/xlinter` and `release.yml`,
 allows `npm stage publish` only. Renaming the workflow file stops releases until the publisher is
 recreated. A new publisher expires unless its first publish succeeds within 2 days.
 
-1. Merge the version bump to `main` and wait for CI.
+1. Merge the version bump to `main` and wait for CI. The Node 22 job also installs and tests the tarball
+   on Node 22.0.0. This compatibility check runs only in CI, outside `prepublishOnly`.
 2. Tag the version bump as it landed on `main`. Rebase and merge gives a pull request's commits new SHAs,
    so the pull request's head is not on `main` and `build` refuses it. Find the bump in the log, check
    that it is on `main` (exit 0) and declares the version, then push the tag:
