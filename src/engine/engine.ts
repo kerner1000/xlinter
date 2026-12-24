@@ -35,7 +35,7 @@ import { parseStructured } from "../structured/parse.js";
 import { realServices, type Services } from "./services.js";
 import { resolveTargets, scopeMatcher } from "./targets.js";
 import { aggregate, type InvocationResult, type RunResult } from "./aggregate.js";
-import { rootPathMap, shouldEmitRoot } from "./root-path.js";
+import { shouldEmitRoot } from "./root-path.js";
 import { runMarkdownlint } from "../adapters/markdownlint/index.js";
 
 export interface LintOptions {
@@ -94,8 +94,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   const instances = await resolveInstances(config, selected);
 
   const services = realServices();
-  const { roots, targets } = await resolveTargets(config);
-  const rootPaths = rootPathMap(config);
+  const { roots, targets, rootPaths } = await resolveTargets(config);
 
   // Lint paths narrow the report, not what rules read: a rule that judges a set of files, such as
   // an index or a cross-file relation, still needs the files outside the paths.

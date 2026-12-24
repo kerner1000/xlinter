@@ -15,7 +15,8 @@ import { XlinterConfigError } from "./types.js";
  * - Defaults apply once, after merging: discovery `auto`, adapter severity and
  *   onUnavailable `error`, and the root `.` when no layer adds a root.
  * - ignore / roots: concatenate, keeping the first occurrence. Root identity
- *   is the lexical path resolved from the entry config directory.
+ *   is the lexical path resolved from the entry config directory. Aliases that
+ *   need the file system, such as symlinks, are dropped in `resolveTargets`.
  * - plugins: keep declarations in layer order for module loading.
  * - exemptions: concatenate in layer order for the lint audit.
  * - rules: keyed by FULL instance id. A bare name is qualified with the defining

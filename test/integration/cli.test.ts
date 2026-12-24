@@ -369,6 +369,32 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(code).toBe(0);
   });
 
+  it("omits root when every other root is a symlink to the config directory", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-root-symlink-"));
+    fixtureDirs.push(cwd);
+    await writeFile(path.join(cwd, "Bad_X.md"), "# Example\n");
+    await symlink(".", path.join(cwd, "self"));
+    await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery: "walk",
+      ignore: [".xlinter.yaml", "self"],
+      roots: [{ path: "." }, { path: "self" }],
+      rules: { names: { type: "file-name", onEmpty: "error", pattern: "^[a-z-]+[.]md$" } },
+    }));
+
+    const [json, listed] = await Promise.all([
+      runCli(["--format", "json"], cwd),
+      runCli(["--list-targets"], cwd),
+    ]);
+    const result = JSON.parse(json.stdout) as RunResult;
+    expect(result.findings.map((f) => f.locator.file)).toEqual(["Bad_X.md"]);
+    expect(result.findings[0]).not.toHaveProperty("root");
+    expect(result.instances).toHaveLength(1);
+    expect(result.instances[0]).not.toHaveProperty("root");
+    expect(json.code).toBe(1);
+    expect(listed).toEqual({ code: 0, stderr: "", stdout: "Bad_X.md\n" });
+  });
+
   it("counts note findings in JSON and human output without failing on warnings", async () => {
     const cwd = repo("note-finding");
     const [json, human] = await Promise.all([

@@ -1,5 +1,4 @@
 import path from "node:path";
-import type { ResolvedConfig } from "../config/types.js";
 
 /**
  * Normalize a configured root path lexically: `/` separators, no leading `./`,
@@ -25,12 +24,4 @@ export function joinRootPath(root: string | undefined, file: string, paths = pat
 export function shouldEmitRoot(normalizedRoots: Iterable<string>): boolean {
   const unique = new Set(normalizedRoots);
   return unique.size > 1 || (unique.size === 1 && !unique.has("."));
-}
-
-/** Map each resolved root's absolute lexical path to its normalized configured spelling. */
-export function rootPathMap(config: Pick<ResolvedConfig, "file" | "roots">): Map<string, string> {
-  const baseDir = path.dirname(config.file);
-  return new Map(
-    config.roots.map((r) => [path.resolve(baseDir, r.path), normalizeRootPath(r.path)]),
-  );
 }
