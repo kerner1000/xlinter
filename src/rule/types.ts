@@ -97,7 +97,7 @@ export interface TargetRoot {
 }
 
 export interface Target {
-  /** Absolute realpath — the dedup key across symlink-published trees. */
+  /** Absolute path under the configured root, preserving the target's symlink name. */
   absPath: string;
   /** Path relative to its root, POSIX separators — the locator path. */
   relPath: string;

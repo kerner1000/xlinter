@@ -30,6 +30,11 @@ preset. Patterns match root-relative paths with `/` separators.
   Git work tree or a subdirectory where Git can discover that work tree.
 - `walk` scans the filesystem, honors the root's `.gitignore`, and skips nested Git checkouts.
 
+Within a root, a regular file and each symlink to it are separate targets. A rule matching both
+names checks both. A lint path naming just one selects findings for that name. When paths in
+several roots resolve to the same file, the first root with a non-ignored path owns the file.
+Discovery lists directory symlinks inside a root once per destination and never descends into them.
+
 Git's discovery boundaries, including `GIT_CEILING_DIRECTORIES`, apply when finding a subdirectory's
 work tree. When listing tracked files, xlinter uses the checkout's index and ignores caller overrides
 such as `GIT_INDEX_FILE`, even when the configured root is the top of the work tree.

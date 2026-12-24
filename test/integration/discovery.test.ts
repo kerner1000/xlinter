@@ -1,10 +1,12 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import { lintProject, resolveConfigForCwd } from "../../src/engine/engine.js";
+import { resolveTargets } from "../../src/engine/targets.js";
 
 const execFileAsync = promisify(execFile);
 const cliPath = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
@@ -76,6 +78,83 @@ afterAll(async () => {
   for (const dir of [repo, outside, broken]) {
     if (dir) await rm(dir, { recursive: true, force: true });
   }
+});
+
+async function targetRepo() {
+  const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-targets-"));
+  onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+  await execFileAsync("git", ["init", "--quiet"], { cwd, env });
+  return cwd;
+}
+
+for (const discovery of ["walk", "tracked"]) {
+  it.each(["a.md", "z.md"])(`${discovery} keeps the file and its symlink to %s`, async (file) => {
+    const cwd = await targetRepo();
+    const link = "link.md";
+    await writeFile(path.join(cwd, file), "content\n");
+    await symlink(file, path.join(cwd, link));
+    await execFileAsync("git", ["add", "--", file, link], { cwd, env });
+    const check = (name: string) => ({
+      type: "text", targets: { include: [name] }, require: ["missing"],
+    });
+    await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+      version: 1, discovery, ignore: [".xlinter.yaml"],
+      rules: { file: check(file), link: check(link) },
+    }));
+
+    const { targets } = await resolveTargets(await resolveConfigForCwd({ cwd }));
+    expect.soft(targets.map((t) => t.relPath)).toEqual([file, link].sort());
+    expect.soft(targets.find((t) => t.relPath === link)?.nodeType).toBe("symlink");
+    const full = await lintProject({ cwd });
+    expect.soft(full.findings.map((f) => f.locator.file).sort()).toEqual([file, link].sort());
+    for (const [name, ruleId] of [[file, "local/file"], [link, "local/link"]] as const) {
+      const result = await lintProject({ cwd, paths: [name] });
+      expect(result.failed).toBe(true);
+      expect(result.findings).toMatchObject([{ ruleId, kind: "absence", locator: { file: name } }]);
+    }
+  });
+
+  it(`${discovery} keeps the first root and does not traverse directory links`, async () => {
+    const cwd = await targetRepo();
+    await mkdir(path.join(cwd, "first", "docs"), { recursive: true });
+    await mkdir(path.join(cwd, "second"));
+    await writeFile(path.join(cwd, "first/docs/file.md"), "content\n");
+    await symlink("first", path.join(cwd, "alias"));
+    await symlink("docs", path.join(cwd, "first/dir1"));
+    await symlink("docs", path.join(cwd, "first/dir2"));
+    await symlink("../first/docs/file.md", path.join(cwd, "second/link.md"));
+    await symlink("missing", path.join(cwd, "second/dangling"));
+    await execFileAsync("git", ["add", "--", "first", "alias", "second"], { cwd, env });
+    for (const [order, ignore, expected] of [
+      [["first", "alias", "second"], [], ["first/docs/file.md", "second/dangling"]],
+      [["second", "alias", "first"], [], ["second/dangling", "second/link.md"]],
+      [["first", "alias", "second"], ["docs/file.md"], ["second/dangling", "second/link.md"]],
+    ] as const) {
+      const roots = order.map((name) => ({ path: name }));
+      await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+        version: 1, discovery, roots, ignore,
+      }));
+      const resolved = await resolveTargets(await resolveConfigForCwd({ cwd }));
+      expect(resolved.roots).toHaveLength(2);
+      const names = resolved.targets.map((t) => `${resolved.rootPaths.get(t.root.absPath)}/${t.relPath}`);
+      const owner = order[0] === "first" ? "first" : "alias";
+      // Filesystem order may vary. Only one of the two links should appear.
+      expect(names.sort()).toEqual([expect.stringMatching(new RegExp(`^${owner}/dir[12]$`)), ...expected]);
+    }
+  });
+}
+
+it("tracked discovery lists an unmerged path once across index stages", async () => {
+  const cwd = await targetRepo();
+  await writeFile(path.join(cwd, "conflict.md"), "content\n");
+  const git = (args: string[], input?: string) =>
+    execFileSync("git", args, { cwd, env, input, encoding: "utf8" });
+  const oid = git(["hash-object", "-w", "conflict.md"]).trim();
+  git(["update-index", "--index-info"], `100644 ${oid} 2\tconflict.md\n100644 ${oid} 3\tconflict.md\n`);
+  expect(git(["ls-files"])).toBe("conflict.md\nconflict.md\n");
+  await writeConfig(cwd, "tracked");
+  const config = await resolveConfigForCwd({ cwd, configFile: "tracked.yaml" });
+  expect((await resolveTargets(config)).targets.map((t) => t.relPath)).toEqual(["conflict.md"]);
 });
 
 const packageTrackedFile = `${packagePath}/${trackedFile}`;
