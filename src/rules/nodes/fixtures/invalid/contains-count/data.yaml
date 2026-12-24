@@ -1,0 +1,4 @@
+routes:
+  - "Host(`a.example.com`) || Host(`b.example.com`)"
+  - "Host(`c.example.com`)"
+  - "Path(`/health`)"

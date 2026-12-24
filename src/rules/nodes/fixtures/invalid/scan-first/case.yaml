@@ -1,0 +1,14 @@
+# A later extraction with the right value does not satisfy `first`.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.query", scan: { extract: '\[[0-9]+[smh]\]', first: { eq: "[5m]" } } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.query"
+      messageIncludes: 'first extraction of $.query has the wrong value'

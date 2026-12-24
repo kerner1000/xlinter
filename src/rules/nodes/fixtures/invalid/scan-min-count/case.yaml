@@ -1,0 +1,13 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.hosts", scan: { extract: '[a-z.]+\.example\.com', minCount: 2 } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: absence
+      line: 1
+      docPath: "$.hosts"
+      messageIncludes: 'matched 1 time(s), expected at least 2'

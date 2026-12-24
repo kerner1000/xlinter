@@ -1,0 +1,9 @@
+# Pieces are trimmed, so spacing around the delimiter does not matter.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.scopes", scan: { extract: '.+', split: ",", setEq: [email, openid, profile] } }
+expected:
+  outcome: pass
+  findings: []

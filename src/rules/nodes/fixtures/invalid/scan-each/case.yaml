@@ -1,0 +1,14 @@
+# Every extraction is checked, not only the first.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.query", scan: { extract: '\[[0-9]+[smh]\]', each: { eq: "[5m]" } } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.query"
+      messageIncludes: 'extraction of $.query has the wrong value'

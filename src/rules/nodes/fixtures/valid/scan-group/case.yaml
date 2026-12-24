@@ -1,0 +1,8 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", scan: { extract: '--port=([0-9]+)', group: 1, setEq: ["80", "443"] } }
+expected:
+  outcome: pass
+  findings: []

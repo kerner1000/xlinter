@@ -1,0 +1,8 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.query", scan: { extract: '\[[0-9]+[smh]\]', each: { enum: ["[5m]", "[10m]"] } } }
+expected:
+  outcome: pass
+  findings: []

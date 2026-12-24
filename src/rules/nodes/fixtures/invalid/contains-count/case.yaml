@@ -1,0 +1,19 @@
+# The count is exact: one occurrence too many fails like one too few.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.routes[*]", containsCount: { substring: "Host(", eq: 1 } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 2
+      docPath: "$.routes[0]"
+      messageIncludes: '2 time(s), expected exactly 1'
+    - file: data.yaml
+      kind: mismatch
+      line: 4
+      docPath: "$.routes[2]"
+      messageIncludes: '0 time(s), expected exactly 1'

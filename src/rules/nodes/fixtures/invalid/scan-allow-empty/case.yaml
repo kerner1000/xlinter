@@ -1,0 +1,20 @@
+# allowEmpty defaults to false, and setting it still checks what was extracted.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.empty", scan: { extract: '\[[0-9]+[smh]\]', each: { eq: "[5m]" } } }
+    - { path: "$.query", scan: { extract: '\[[0-9]+[smh]\]', each: { eq: "[5m]" }, allowEmpty: true } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: absence
+      line: 1
+      docPath: "$.empty"
+      messageIncludes: 'matched 0 time(s), expected at least 1'
+    - file: data.yaml
+      kind: mismatch
+      line: 2
+      docPath: "$.query"
+      messageIncludes: 'extraction of $.query has the wrong value'

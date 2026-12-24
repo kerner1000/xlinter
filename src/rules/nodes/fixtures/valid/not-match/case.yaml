@@ -1,0 +1,9 @@
+# The pattern is anchored, so `latest` elsewhere in the value is allowed.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.images[*]", notMatch: ':latest$' }
+expected:
+  outcome: pass
+  findings: []

@@ -1,0 +1,2 @@
+empty: up == 0
+query: "rate(errors[1h])"

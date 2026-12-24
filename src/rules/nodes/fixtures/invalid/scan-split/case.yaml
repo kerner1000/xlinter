@@ -1,0 +1,13 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.scopes", scan: { extract: '.+', split: ",", setEq: [email, openid, profile] } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.scopes"
+      messageIncludes: 'missing: [email]; unexpected: [admin]'

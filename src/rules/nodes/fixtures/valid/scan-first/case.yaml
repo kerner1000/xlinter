@@ -1,0 +1,9 @@
+# Later extractions may differ from the first.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.query", scan: { extract: '\[[0-9]+[smh]\]', first: { eq: "[5m]" } } }
+expected:
+  outcome: pass
+  findings: []
