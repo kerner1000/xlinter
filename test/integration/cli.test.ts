@@ -325,6 +325,56 @@ describe("markdownlint config files", () => {
   });
 });
 
+describe("configured roots", () => {
+  async function rootFixture(discovery: string, root: string): Promise<string> {
+    const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-root-")));
+    fixtureDirs.push(cwd);
+    await writeFile(path.join(cwd, "good.md"), "# Example\n");
+    await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+      version: 1,
+      discovery,
+      roots: [{ path: root }],
+      rules: {},
+    }));
+    return cwd;
+  }
+
+  it.each(["walk", "auto", "tracked"])("rejects a file root with %s discovery", async (discovery) => {
+    const cwd = await rootFixture(discovery, "good.md");
+    const message = `root is not a directory: good.md (${path.join(cwd, "good.md")})`;
+    expect(await runCli([], cwd)).toEqual({
+      code: 2,
+      stdout: "",
+      stderr: `config error: ${message} (${path.join(cwd, ".xlinter.yaml")})\n`,
+    });
+  });
+
+  it("reports a symlink to a file by its configured name when listing targets", async () => {
+    const cwd = await rootFixture("walk", "alias.md");
+    await symlink("good.md", path.join(cwd, "alias.md"));
+    const { code, stdout, stderr } = await runCli(["--list-targets", "--format", "json"], cwd);
+    expect(code).toBe(2);
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toEqual({
+      schemaVersion: 1,
+      configErrors: [{
+        message: `root is not a directory: alias.md (${path.join(cwd, "alias.md")})`,
+        file: path.join(cwd, ".xlinter.yaml"),
+      }],
+    });
+  });
+
+  it("distinguishes a missing root from a file root", async () => {
+    const cwd = await rootFixture("walk", "missing");
+    const message = `root does not exist: missing (${path.join(cwd, "missing")})`;
+    expect(await runCli([], cwd)).toEqual({
+      code: 2,
+      stdout: "",
+      stderr: `config error: ${message} (${path.join(cwd, ".xlinter.yaml")})\n`,
+    });
+  });
+});
+
 describe("built CLI (dist/cli/main.js)", () => {
   it("lint on basic repo exits 1 and --format json emits the schemaVersion-1 envelope", async () => {
     const { code, stdout } = await runCli(["--format", "json"], repo("basic"));
