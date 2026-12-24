@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { lstat, readdir, realpath, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import ignoreFactory from "ignore";
+import ignoreFactory, { type Ignore } from "ignore";
 import type { ResolvedConfig } from "../config/types.js";
 import { XlinterConfigError } from "../config/types.js";
 import type { Target, TargetRoot } from "../rule/types.js";
@@ -152,14 +152,11 @@ async function gitLsFiles(rootAbs: string): Promise<string[]> {
 
 async function walk(rootAbs: string): Promise<string[]> {
   const out: string[] = [];
-  const gitignore = ignoreFactory();
-  try {
-    gitignore.add(await readFile(path.join(rootAbs, ".gitignore"), "utf8"));
-  } catch {
-    // no .gitignore — fine
-  }
-  async function recurse(dirAbs: string, dirRel: string): Promise<void> {
+  async function recurse(dirAbs: string, dirRel: string, inherited: Ignore): Promise<void> {
     const entries = await readdir(dirAbs, { withFileTypes: true });
+    const gitignore = entries.some((entry) => entry.name === ".gitignore")
+      ? await withGitignore(inherited, dirAbs, dirRel)
+      : inherited;
     for (const entry of entries) {
       const rel = dirRel === "" ? entry.name : `${dirRel}/${entry.name}`;
       if (entry.name === ".git") continue;
@@ -167,15 +164,53 @@ async function walk(rootAbs: string): Promise<string[]> {
         if (gitignore.ignores(`${rel}/`)) continue;
         // Prune nested checkouts: any non-root directory carrying its own .git.
         if (existsSync(path.join(dirAbs, entry.name, ".git"))) continue;
-        await recurse(path.join(dirAbs, entry.name), rel);
+        await recurse(path.join(dirAbs, entry.name), rel, gitignore);
       } else {
         if (gitignore.ignores(rel)) continue;
         out.push(rel);
       }
     }
   }
-  await recurse(rootAbs, "");
+  await recurse(rootAbs, "", ignoreFactory());
   return out;
+}
+
+/**
+ * Matcher for the paths below `dirRel`: the inherited patterns, then the directory's own.
+ * All patterns go into one root-relative matcher, so the last match wins across files as in
+ * Git. One matcher per file would not do: each applies its own parent exclusions, so a deeper
+ * file could not re-include a directory that a shallower one excludes.
+ */
+async function withGitignore(inherited: Ignore, dirAbs: string, dirRel: string): Promise<Ignore> {
+  let text: string;
+  try {
+    text = await readFile(path.join(dirAbs, ".gitignore"), "utf8");
+  } catch {
+    return inherited; // unreadable: no patterns
+  }
+  if (dirRel === "") return ignoreFactory().add(text);
+  const depth = dirRel.split("/").length;
+  const patterns = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  return ignoreFactory().add(inherited).add(patterns.flatMap((line) => rebasePattern(line, depth)));
+}
+
+/**
+ * Rewrite a `.gitignore` line from a directory `depth` levels below the root as a root-relative
+ * pattern. The directory is written as `*` per level, which needs no escaping of its name and is
+ * exact enough because the result only ever matches paths below that directory.
+ */
+function rebasePattern(line: string, depth: number): string[] {
+  if (line.startsWith("#")) return [];
+  const negation = line.startsWith("!") ? "!" : "";
+  const body = line.slice(negation.length);
+  // Rebased, a pattern without a name would match the directory itself.
+  if (/^\/?\s*$/.test(body)) return [];
+  // A slash before the end anchors a pattern to its directory; otherwise it matches at any depth.
+  const anchored = /\/(?!\s*$)/.test(body);
+  const below = (anchored ? body.replace(/^\//, "") : `**/${body}`)
+    // `ignore` lets a final `**/` match the directory before it; Git matches only those below.
+    .replace(/(^|\/)\*\*\/(?=\s*$)/, "$1**/*/");
+  return [`${negation}/${"*/".repeat(depth)}${below}`];
 }
 
 /** Instance-scope matcher over relPaths, gitignore-pattern semantics. */
