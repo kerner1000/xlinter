@@ -15,7 +15,7 @@ export type RuleOutcome = "error" | "warn" | "pass" | "na" | "skipped";
  * What failed, structurally. Exemptions may suppress only `absence` findings;
  * `parse-error` marks target content the rule asked for but could not parse
  * (always an error — the content is the thing under test); `unobservable`
- * marks a declared environmental capability that was unavailable.
+ * marks an unavailable capability or a rule that could not finish.
  */
 export type FindingKind =
   | "absence"
@@ -32,6 +32,7 @@ export interface Locator {
   file: string;
   line?: number;
   column?: number;
+  /** Optional end of a range supplied by the rule and preserved in JSON findings. */
   endLine?: number;
   endColumn?: number;
   /** Path into a structured document, e.g. "$.groups[0].rules[2].uid". */
@@ -148,7 +149,7 @@ export interface RuleContext<O = unknown> {
 
   report(finding: ReportInput): void;
   note(message: string, locator?: Locator): void;
-  /** Declare this invocation unobservable (reason required); lattice applies onUnobservable. */
+  /** Mark this invocation skipped directly, regardless of onUnobservable. */
   markSkipped(reason: string): void;
   /** Declare the rule inapplicable to this root (reason required). */
   markNotApplicable(reason: string): void;
@@ -162,9 +163,9 @@ export interface RuleMeta<O = unknown> {
   defaultSeverity: Severity;
   /** Default remediation used when a finding does not carry its own. */
   remediation: string;
-  /** Observability contract: what an unavailable declared capability becomes. */
+  /** How the engine handles an uncaught UnavailableError or rule crash. */
   onUnobservable: "skipped" | "error";
-  /** Declared environmental capabilities, e.g. ["network", "subprocess:kustomize"]. */
+  /** Descriptive capability names, e.g. ["network"]. The engine does not enforce them. */
   requires?: string[];
   /** Accepted historical names for this rule type. */
   aliases?: string[];
@@ -191,7 +192,7 @@ export class DocParseError extends Error {
   }
 }
 
-/** Thrown by Services stubs for undeclared/unavailable environmental capabilities. */
+/** A rule or service can signal an unavailable capability to the engine. */
 export class UnavailableError extends Error {
   constructor(readonly capability: string) {
     super(`capability unavailable: ${capability}`);

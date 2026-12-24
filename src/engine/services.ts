@@ -1,14 +1,6 @@
 import { readFile, lstat, readlink } from "node:fs/promises";
 import { UnavailableError, type FsNodeInfo } from "../rule/types.js";
 
-/**
- * The capability container rules observe the world through. M1 ships a real
- * filesystem service and THROWING stubs for git/http/exec — the interfaces
- * exist now so M3/M4 rules (diff-scope, GitHub-state, kustomize-materialized
- * inputs) arrive without changing the RuleContext contract. A rule that
- * declares `meta.requires` resolves stub throws through its declared
- * onUnobservable contract instead of crashing the run.
- */
 export interface FsService {
   readText(absPath: string): Promise<string>;
   stat(absPath: string): Promise<FsNodeInfo>;
@@ -28,6 +20,7 @@ export interface ExecService {
   run(cmd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
 }
 
+/** Filesystem operations are available. Git, HTTP and exec methods reject with UnavailableError. */
 export interface Services {
   fs: FsService;
   git: GitService;
