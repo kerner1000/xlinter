@@ -16,8 +16,8 @@ const execFileAsync = promisify(execFile);
  * Resolve every root's file targets. Discovery is `tracked` (git ls-files) or
  * a gitignore-aware `walk`; `auto` picks tracked for roots inside a Git work tree.
  * Nested checkouts are pruned, symlinked directories are never followed, and
- * targets are deduplicated by realpath across roots (symlink-published trees
- * must be linted once).
+ * the first root to discover a realpath owns it. Within that root, each
+ * distinct name for a regular file is a target, including symlinks.
  *
  * Roots are deduplicated by realpath too, keeping the first declaration, because a
  * second root for the same directory would own no targets and read as an empty scope.
@@ -34,7 +34,7 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
   const targets: Target[] = [];
   const rootPaths = new Map<string, string>();
   const nameByRealRoot = new Map<string, string>();
-  const seen = new Set<string>();
+  const ownerByRealPath = new Map<string, TargetRoot>();
   const ig = ignoreFactory().add(config.ignore);
 
   for (const rootSpec of config.roots) {
@@ -80,7 +80,9 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
     }
     const relPaths = mode === "tracked" ? await gitLsFiles(absPath, config) : await walk(absPath);
 
-    for (const rel of relPaths) {
+    // Git can list one path per index stage during a merge conflict.
+    const names = mode === "tracked" ? new Set(relPaths) : relPaths;
+    for (const rel of names) {
       if (ig.ignores(rel)) continue;
       const abs = path.join(absPath, rel);
       let st;
@@ -97,8 +99,15 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
       } catch {
         real = abs; // broken symlink: keep, dedup by lexical path
       }
-      if (seen.has(real)) continue;
-      seen.add(real);
+      const owner = ownerByRealPath.get(real);
+      if (owner === undefined) {
+        ownerByRealPath.set(real, root);
+      } else {
+        if (owner !== root) continue;
+        // Keep additional file names, but still list links to one directory only once.
+        const referent = st.isSymbolicLink() ? await stat(abs).catch(() => undefined) : st;
+        if (!referent?.isFile()) continue;
+      }
       targets.push({ absPath: abs, relPath: rel, root, nodeType });
     }
   }
