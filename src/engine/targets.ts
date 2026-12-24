@@ -57,7 +57,7 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
     const isGit =
       existsSync(path.join(absPath, ".git")) ||
       (config.discovery !== "walk" &&
-        (await isInsideGitWorkTree(absPath, config.discovery === "auto")));
+        (await isInsideGitWorkTree(absPath, config)));
     const root: TargetRoot = {
       absPath,
       kind: rootSpec.kind,
@@ -73,7 +73,7 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
         { file: config.discoveryDefinedIn ?? config.file },
       );
     }
-    const relPaths = mode === "tracked" ? await gitLsFiles(absPath) : await walk(absPath);
+    const relPaths = mode === "tracked" ? await gitLsFiles(absPath, config) : await walk(absPath);
 
     for (const rel of relPaths) {
       if (ig.ignores(rel)) continue;
@@ -123,7 +123,17 @@ function gitEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return extra ? { ...env, ...extra } : env;
 }
 
-async function isInsideGitWorkTree(rootAbs: string, allowMissingGit: boolean): Promise<boolean> {
+/** A git executable that cannot be started is a condition of the environment, not a crash. */
+function gitFailure(error: unknown, rootAbs: string, config: ResolvedConfig): unknown {
+  const err = error as NodeJS.ErrnoException;
+  if (!err.syscall?.startsWith("spawn")) return error;
+  return XlinterConfigError.single(
+    `discovery "${config.discovery}" requires git for ${rootAbs}, but git could not be started: ${err.message}`,
+    { file: config.discoveryDefinedIn ?? config.file },
+  );
+}
+
+async function isInsideGitWorkTree(rootAbs: string, config: ResolvedConfig): Promise<boolean> {
   try {
     const { stdout } = await execFileAsync(
       "git",
@@ -133,21 +143,25 @@ async function isInsideGitWorkTree(rootAbs: string, allowMissingGit: boolean): P
     return stdout.trim() === "true";
   } catch (error) {
     const err = error as ExecFileException & { stderr?: string };
-    if (allowMissingGit && err.code === "ENOENT") return false;
+    if (config.discovery === "auto" && err.code === "ENOENT") return false;
     if (err.code === 128 && /not a git repository \(or any /i.test(String(err.stderr ?? ""))) {
       return false;
     }
-    throw error;
+    throw gitFailure(error, rootAbs, config);
   }
 }
 
-async function gitLsFiles(rootAbs: string): Promise<string[]> {
-  const { stdout } = await execFileAsync(
-    "git",
-    ["-C", rootAbs, "ls-files", "-z"],
-    { env: gitEnv(), maxBuffer: 64 * 1024 * 1024 },
-  );
-  return stdout.split("\0").filter((s) => s.length > 0);
+async function gitLsFiles(rootAbs: string, config: ResolvedConfig): Promise<string[]> {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-C", rootAbs, "ls-files", "-z"],
+      { env: gitEnv(), maxBuffer: 64 * 1024 * 1024 },
+    );
+    return stdout.split("\0").filter((s) => s.length > 0);
+  } catch (error) {
+    throw gitFailure(error, rootAbs, config);
+  }
 }
 
 async function walk(rootAbs: string): Promise<string[]> {

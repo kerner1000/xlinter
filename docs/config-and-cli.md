@@ -32,7 +32,9 @@ preset. Patterns match root-relative paths with `/` separators.
 
 Git's discovery boundaries, including `GIT_CEILING_DIRECTORIES`, apply when finding a subdirectory's
 work tree. When listing tracked files, xlinter uses the checkout's index and ignores caller overrides
-such as `GIT_INDEX_FILE`, even when the configured root is the top of the work tree.
+such as `GIT_INDEX_FILE`, even when the configured root is the top of the work tree. If `git` cannot
+be started, listing tracked files is a config error (exit `2`). `auto` falls back to `walk` only for
+a root without a `.git` entry.
 
 Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
 `>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`, with no space between an operator and its
