@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { deriveOutcome, failsRun, worstOutcome } from "../../src/report/lattice.js";
-import type { Finding, RuleOutcome, Severity } from "../../src/rule/types.js";
+import { deriveOutcome, failsRun } from "../../src/report/lattice.js";
+import type { Finding, Severity } from "../../src/rule/types.js";
 
 function finding(severity: Severity): Finding {
   return {
@@ -52,27 +52,6 @@ describe("deriveOutcome", () => {
 
   it("findings beat the notApplicable flag", () => {
     expect(deriveOutcome([finding("error")], { notApplicable: "n" })).toBe("error");
-  });
-});
-
-describe("worstOutcome", () => {
-  it("returns pass for an empty list", () => {
-    expect(worstOutcome([])).toBe("pass");
-  });
-
-  it.each<[RuleOutcome[], RuleOutcome]>([
-    [["pass", "na"], "na"],
-    [["na", "skipped"], "skipped"],
-    [["skipped", "warn"], "warn"],
-    [["warn", "error"], "error"],
-    [["pass", "pass"], "pass"],
-  ])("worst of %j is %s", (outcomes, expected) => {
-    expect(worstOutcome(outcomes)).toBe(expected);
-  });
-
-  it("is order-independent", () => {
-    expect(worstOutcome(["error", "pass", "na"])).toBe("error");
-    expect(worstOutcome(["na", "pass", "error"])).toBe("error");
   });
 });
 

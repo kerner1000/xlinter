@@ -4,11 +4,10 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import type { RuleDescriptor } from "../rule/types.js";
-import type { ResolvedRuleEntry } from "../config/types.js";
+import type { ResolvedConfig, ResolvedRuleEntry } from "../config/types.js";
 import { realServices } from "../engine/services.js";
 import { resolveTargets } from "../engine/targets.js";
 import { aggregate, type RunResult } from "../engine/aggregate.js";
-import type { ResolvedConfig } from "../config/types.js";
 
 /**
  * Fixture-first harness, exported as `xlinter/testing` so rule packs test
