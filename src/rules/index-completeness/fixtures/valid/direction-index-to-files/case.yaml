@@ -1,0 +1,9 @@
+# The unlisted b.md is not checked in this direction.
+options:
+  index: INDEX.md
+  scope:
+    include: ["*.md"]
+  direction: index-to-files
+expected:
+  outcome: pass
+  findings: []
