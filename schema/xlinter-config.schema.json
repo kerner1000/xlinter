@@ -66,6 +66,13 @@
       "type": "object",
       "propertyNames": {
         "type": "string",
+        "allOf": [
+          {
+            "not": {
+              "const": "__proto__"
+            }
+          }
+        ],
         "not": {
           "pattern": "^(?:[mM][aA][rR][kK][dD][oO][wW][nN][lL][iI][nN][tT])/"
         }
@@ -120,7 +127,12 @@
             "type": "string",
             "const": "off"
           }
-        ]
+        ],
+        "propertyNames": {
+          "not": {
+            "const": "__proto__"
+          }
+        }
       }
     },
     "exemptions": {
@@ -174,7 +186,12 @@
                   },
                   "additionalProperties": {}
                 }
-              ]
+              ],
+              "propertyNames": {
+                "not": {
+                  "const": "__proto__"
+                }
+              }
             },
             "severity": {
               "type": "string",
@@ -188,7 +205,9 @@
               "default": {},
               "type": "object",
               "propertyNames": {
-                "type": "string"
+                "not": {
+                  "const": "__proto__"
+                }
               },
               "additionalProperties": {
                 "anyOf": [
@@ -764,7 +783,9 @@
           "default": {},
           "type": "object",
           "propertyNames": {
-            "type": "string"
+            "not": {
+              "const": "__proto__"
+            }
           },
           "additionalProperties": {
             "type": "object",
@@ -938,12 +959,16 @@
           "default": {},
           "type": "object",
           "propertyNames": {
-            "type": "string"
+            "not": {
+              "const": "__proto__"
+            }
           },
           "additionalProperties": {
             "type": "object",
             "propertyNames": {
-              "type": "string"
+              "not": {
+                "const": "__proto__"
+              }
             },
             "additionalProperties": {
               "type": "object",

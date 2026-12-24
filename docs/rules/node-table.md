@@ -41,6 +41,9 @@ letter or `_`, followed by zero or more ASCII letters, digits, `_`, or `-`. For 
 key, use a bracket selector. For example, `$['a.b']` selects the literal key `a.b`, while `$.a.b`
 selects the key `b` under `a`.
 
+The literal key `__proto__` is reserved for row IDs, column names and cell names in the config.
+To check a document field with that name, use the cell selector `$['__proto__']`.
+
 Value checks are the shared assertion vocabulary (`eq`, `regex`, `enum`, `contains`,
 `notContains`, `notMatch`, `containsCount`, `scan`, `absent`) — see [nodes](nodes.md).
 

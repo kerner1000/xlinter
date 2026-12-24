@@ -99,6 +99,77 @@ function runCli(
   });
 }
 
+describe("prototype config keys", () => {
+  const config = `version: 1
+discovery: walk
+ignore: [.xlinter.yaml]
+rules:
+  __proto__:
+    type: nodes
+    targets: { include: [doc.yaml] }
+    parse: yaml
+    select: "$"
+    assert: [{ path: "$.missing", required: true }]
+`;
+
+  it("reports the lost rule in both commands and formats", async () => {
+    const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-proto-")));
+    fixtureDirs.push(dir);
+    const file = path.join(dir, ".xlinter.yaml");
+    await writeFile(file, config);
+    await writeFile(path.join(dir, "doc.yaml"), "name: x\n");
+    for (const args of [[], ["validate-config"]]) {
+      const human = await runCli(args, dir);
+      expect(human.code).toBe(2);
+      expect(human.stderr).toContain(file);
+      expect(human.stderr).toContain("rules.__proto__");
+      const json = await runCli([...args, "--format", "json"], dir);
+      expect(json.code).toBe(2);
+      expect(JSON.parse(json.stdout)).toEqual({
+        schemaVersion: 1,
+        configErrors: [{ file, path: "rules.__proto__", message: expect.stringContaining("__proto__") }],
+      });
+    }
+  });
+
+  it("runs a qualified instance with the same final name", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "xlinter-proto-"));
+    fixtureDirs.push(dir);
+    await writeFile(path.join(dir, ".xlinter.yaml"), config.replace("__proto__", "local/__proto__"));
+    await writeFile(path.join(dir, "doc.yaml"), "name: x\n");
+    const result = await runCli(["--format", "json"], dir);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stdout).findings).toMatchObject([
+      { ruleId: "local/__proto__", message: expect.stringContaining("$.missing") },
+    ]);
+  });
+
+  it.each([
+    ["rows: {__proto__: {v: {eq: 1}}}", "rows.__proto__"],
+    ['columns: {__proto__: {path: "$.v"}}', "columns.__proto__"],
+    ["rows: {ok: {__proto__: {eq: 1}}}", "rows.ok.__proto__"],
+  ])("reports inherited node-table options at %s", async (options, key) => {
+    const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-proto-")));
+    fixtureDirs.push(dir);
+    const file = path.join(dir, "base.yaml");
+    await writeFile(path.join(dir, ".xlinter.yaml"), "version: 1\nextends: [./base.yaml]\n");
+    await writeFile(file, `version: 1
+rules:
+  table:
+    type: node-table
+    parse: yaml
+    select: "$.rows[*]"
+    key: "$.id"
+    ${options}
+`);
+    const result = await runCli(["validate-config", "--format", "json"], dir);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout).configErrors).toMatchObject([
+      { file, path: `rules.local/table.${key}`, message: expect.stringContaining("__proto__") },
+    ]);
+  });
+});
+
 describe("relative paths from an extended xlinter config", () => {
   const markdownlintLayer = "adapters:\n  markdownlint:\n    config: ./markdownlint.yaml\n";
   const packFixture = path.join(repo("plugin-rule"), "rules/pack.js");

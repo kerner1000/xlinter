@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { configMapping } from "../../config/mapping.js";
 import { defineRule } from "../../rule/define.js";
 import { selectorString } from "../../selector/schema.js";
 import {
@@ -30,16 +31,16 @@ const options = z
     /** What zero selected rows means. (Named onNoRows: `onEmpty` is an instance control key.) */
     onNoRows: z.enum(["error", "pass"]).default("error"),
     /** Named sibling sub-selections, resolved per row; must bind exactly one node. */
-    columns: z
-      .record(
+    columns: configMapping(
+      z.record(
         z.string(),
         z.strictObject({ path: selectorString, required: z.boolean().default(true) }),
-      )
-      .default({}),
+      ),
+    ).prefault({}),
     /** Assertions applied to every row node. */
     common: z.array(assertion).default([]),
     /** Per-key expectations: key value -> field/column name -> value checks. */
-    rows: z.record(z.string(), z.record(z.string(), valueChecks)).default({}),
+    rows: configMapping(z.record(z.string(), configMapping(z.record(z.string(), valueChecks)))).prefault({}),
   })
   .superRefine((o, ctx) => {
     if (o.closedWorld && Object.keys(o.rows).length === 0) {

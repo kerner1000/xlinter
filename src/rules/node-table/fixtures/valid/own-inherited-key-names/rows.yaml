@@ -1,5 +1,6 @@
 rows:
   - id: constructor
     toString: built
+    __proto__: { __proto__: 1 }
   - id: ok
     v: 1

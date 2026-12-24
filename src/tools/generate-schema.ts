@@ -35,12 +35,13 @@ if (!ruleEntry?.properties) throw new Error("Expected an object schema for rule 
 const caseless = (name: string): string =>
   [...name].map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join("");
 const namespaceProperty = schema.properties?.["namespace"];
-if (typeof namespaceProperty !== "object" || typeof rules !== "object") {
+if (typeof namespaceProperty !== "object" || typeof rules !== "object" || typeof rules.propertyNames !== "object") {
   throw new Error("Expected object schemas for namespace and rules");
 }
 namespaceProperty.not = { enum: [...ADAPTER_NAMES] };
 rules.propertyNames = {
   type: "string",
+  allOf: [rules.propertyNames],
   not: { pattern: `^(?:${ADAPTER_NAMES.map(caseless).join("|")})/` },
 };
 
