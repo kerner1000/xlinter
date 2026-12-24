@@ -19,6 +19,7 @@ const trackedFile = "nested/Tracked file.md";
 let repo: string;
 let outside: string;
 let broken: string;
+const extraDirs: string[] = [];
 
 async function writeConfig(dir: string, mode: "auto" | "tracked" | "walk", root?: string) {
   const config = {
@@ -73,7 +74,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const dir of [repo, outside, broken]) {
+  for (const dir of [repo, outside, broken, ...extraDirs]) {
     if (dir) await rm(dir, { recursive: true, force: true });
   }
 });
@@ -154,15 +155,32 @@ it.each(["tracked", "auto"])("%s discovery surfaces broken gitdir errors instead
   });
 });
 
-it("falls back to walk in auto when git is unavailable, and surfaces ENOENT in tracked", async () => {
-  const noGitEnv = { PATH: "" };
-  await expect(runCli(outside, "auto", ["--list-targets"], noGitEnv))
+it("falls back to walk in auto when git is unavailable outside a work tree", async () => {
+  await expect(runCli(outside, "auto", ["--list-targets"], { PATH: "" }))
     .resolves.toMatchObject({ stdout: "untracked.md\n" });
+});
 
-  const trackedResult: unknown = await runCli(outside, "tracked", ["--list-targets"], noGitEnv)
+// `outside` fails while looking for a work tree. `top` has its own `.git`, so it fails while
+// listing files, in auto as well.
+it.each([
+  { where: "outside", mode: "tracked" },
+  { where: "top", mode: "tracked" },
+  { where: "top", mode: "auto" },
+] as const)("reports a git that cannot be started as a config error: $mode, $where", async ({ where, mode }) => {
+  let dir = outside;
+  if (where === "top") {
+    dir = await mkdtemp(path.join(tmpdir(), "xlinter-discovery-top-"));
+    extraDirs.push(dir);
+    await mkdir(path.join(dir, ".git"));
+    await writeConfig(dir, mode);
+  }
+  const result: unknown = await runCli(dir, mode, ["--list-targets"], { PATH: "" })
     .catch((error: unknown) => error);
-  expect(trackedResult).toMatchObject({
-    code: 3,
-    stderr: expect.stringContaining("ENOENT"),
+  expect(result).toMatchObject({
+    code: 2,
+    stdout: "",
+    stderr: expect.stringMatching(
+      new RegExp(`^config error: discovery "${mode}" requires git for .*, but git could not be started: spawn git ENOENT .*${mode}[.]yaml`),
+    ),
   });
 });
