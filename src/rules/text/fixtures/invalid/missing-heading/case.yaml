@@ -1,10 +1,10 @@
 options:
   require:
-    - "## Dead extraction rows"
-    - "## Lane saturation"
+    - "## Stuck jobs"
+    - "## Queue saturation"
 expected:
   outcome: error
   findings:
     - file: RUNBOOK.md
       kind: absence
-      messageIncludes: required text "## Lane saturation" not found
+      messageIncludes: required text "## Queue saturation" not found

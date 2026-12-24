@@ -43,7 +43,7 @@ See [nodes](nodes.md#options).
 rules:
   alert-dashboard-uid-agrees:
     type: cross-file
-    targets: { include: ["alerting/alert-rules.yaml", "dashboards/ocr.json"] }
+    targets: { include: ["alerting/alert-rules.yaml", "dashboards/overview.json"] }
     left:
       file: alerting/alert-rules.yaml
       parse: yaml
@@ -51,14 +51,14 @@ rules:
       value: "$.dashboardUid"
       key: "$.uid"
     right:
-      file: dashboards/ocr.json
+      file: dashboards/overview.json
       parse: json
       value: "$.uid"
     relation: eq
 ```
 
 A rule pointing at a renamed dashboard fails with a `mismatch` at that rule's `dashboardUid`,
-`expected` rendering the declared uid with its provenance (`from dashboards/ocr.json $.uid`).
+`expected` rendering the declared uid with its provenance (`from dashboards/overview.json $.uid`).
 
 ## Remediation
 

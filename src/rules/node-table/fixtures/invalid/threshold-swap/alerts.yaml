@@ -1,30 +1,30 @@
 groups:
-  - name: docflow-share-otp
+  - name: example-app-orders
     rules:
-      - uid: verify-abuse
+      - uid: error-rate
         noDataState: OK
         data:
           - refId: A
             model:
-              expr: 'count_over_time({app="df"} | outcome =~ "wrong|expired" [15m])'
+              expr: 'count_over_time({app="example-app"} | outcome =~ "error|timeout" [15m])'
           - refId: C
             model:
               expression: '$B >= 10'
-      - uid: send-pressure
+      - uid: slow-requests
         noDataState: OK
         data:
           - refId: A
             model:
-              expr: 'count_over_time({app="df"} | outcome =~ "cooldown|budget" [30m])'
+              expr: 'count_over_time({app="example-app"} | outcome =~ "slow|retried" [30m])'
           - refId: C
             model:
               expression: '$B >= 15'
-      - uid: dispatch-drop
+      - uid: dropped-jobs
         noDataState: OK
         data:
           - refId: A
             model:
-              expr: 'count_over_time({app="df"} | queued = "false" [15m])'
+              expr: 'count_over_time({app="example-app"} | queued = "false" [15m])'
           - refId: C
             model:
               expression: '$B >= 1'

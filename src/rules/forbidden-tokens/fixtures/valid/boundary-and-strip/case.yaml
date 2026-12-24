@@ -1,8 +1,8 @@
 options:
-  tokens: ["code=", "xgenerate"]
+  tokens: ["code=", "acme"]
   boundary: word
   stripAllowed:
-    - 'xgenerate[-_/:.]'
+    - 'acme[-_/:.]'
 expected:
   outcome: pass
   findings: []

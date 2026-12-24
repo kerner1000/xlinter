@@ -51,11 +51,11 @@ a merge satisfies its expectations like a field of its own. See [nodes](nodes.md
 
 ```yaml
 rules:
-  share-otp-alert-bindings:
+  example-app-alert-bindings:
     type: node-table
     targets: { include: ["alerting/alert-rules.yaml"] }
     parse: yaml
-    select: "$.groups[?@.name == 'docflow-share-otp'].rules[*]"
+    select: "$.groups[?@.name == 'example-app-orders'].rules[*]"
     key: "$.uid"
     closedWorld: true
     columns:
@@ -64,14 +64,14 @@ rules:
     common:
       - { path: "$.noDataState", eq: OK }
     rows:
-      docflow-share-otp-verify-abuse:
+      example-app-orders-error-rate:
         threshold: { eq: "$B >= 15" }
         expr:
           scan: { extract: '\[[0-9]+[smhd]\]', setEq: ["[15m]"] }
 ```
 
-A file where `verify-abuse` carries `$B >= 10` fails with a `mismatch` finding whose message is
-prefixed `row "docflow-share-otp-verify-abuse":` and whose locator carries `nodeId` — even if
+A file where `error-rate` carries `$B >= 10` fails with a `mismatch` finding whose message is
+prefixed `row "example-app-orders-error-rate":` and whose locator carries `nodeId` — even if
 `$B >= 15` appears on some other rule.
 
 Diagnostic contract: key unresolvable → `absence` (row excluded); duplicate key → names the

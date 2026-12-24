@@ -60,14 +60,14 @@ rules:
   brand-form:
     type: forbidden-tokens
     targets: { include: ["i18n/locales/*.json"] }
-    tokens: [xgenerate]
+    tokens: [acme]
     boundary: word
     stripAllowed:
-      - 'xgenerate[-_/:.]'
+      - 'acme[-_/:.]'
 ```
 
-`Try XGenerate today` passes (different token), `xgenerate.io` passes (stripped), a bare prose
-`xgenerate` fails with a `forbidden` finding carrying the exact line and column plus a ±20-char
+`Try Acme today` passes (different token), `acme.example` passes (stripped), a bare prose
+`acme` fails with a `forbidden` finding carrying the exact line and column plus a ±20-char
 excerpt.
 
 ## Remediation

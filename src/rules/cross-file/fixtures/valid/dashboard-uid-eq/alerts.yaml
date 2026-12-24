@@ -1,5 +1,5 @@
 groups:
-  - name: docflow
+  - name: example-app
     rules:
       - uid: alert-latency
         dashboardUid: dash-main

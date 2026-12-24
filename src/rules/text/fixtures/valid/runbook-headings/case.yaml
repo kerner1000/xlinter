@@ -1,7 +1,7 @@
 options:
   require:
-    - "## Dead extraction rows"
-    - "## Lane saturation"
+    - "## Stuck jobs"
+    - "## Queue saturation"
 expected:
   outcome: pass
   findings: []

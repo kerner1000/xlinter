@@ -16,6 +16,8 @@ for tests, zod 4 for config validation, `yaml` for parsing, `markdownlint` exact
   in the same change.
 - **One doc page per rule** under `docs/rules/<type>.md`; `xlinter rules --check-docs` and the
   dogfood config enforce presence, naming, frontmatter, and index membership.
+- **Fixtures and doc examples use generic names** (`acme`, `example-app`) and documentation
+  addresses (`example.com`, RFC 5737), never names taken from a consumer's repository.
 - **Findings carry remediation**: `report()` without an actionable message or the rule's default
   remediation is a defect, not a style issue.
 - `process.exit` only in `src/cli/main.ts`; the engine is a pure library (`lintProject`).
