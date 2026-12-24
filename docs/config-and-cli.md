@@ -139,6 +139,16 @@ Use `xlinter [paths...]` to lint. Paths are existing files or directories relati
 directory, or absolute paths. With no paths, lint uses the full configured scope. The shell can
 expand globs before invoking xlinter, which treats each argument as a literal path.
 
+The first positional argument selects a subcommand if it is `explain`, `rules`, or
+`validate-config`. Options can come before or after it. For example, `xlinter --format json rules`
+and `xlinter rules --format json` both list rule types. Older versions treated the first form
+as a lint run. To lint a path named `rules`, use `xlinter --format json -- rules` or
+`xlinter --format json ./rules`. After `--`, every argument is literal.
+
+All commands accept `--config` and `--format`. Only lint accepts `--fail-on`, `--rules`, and
+`--list-targets`. Only `rules` accepts `--check-docs`. Using a command-specific option with
+another command is a usage error (exit `2`). Help always prints text.
+
 Paths narrow the report, not what rules read. Each rule instance with a target in the paths (or
 whose scope matches no targets at all) reads its whole configured scope, and the run reports its
 findings located in the paths, plus findings at the root (`.`), which concern the instance
@@ -162,7 +172,7 @@ checked. The run reports it at the root (`.`), or notes it if it is exempted:
 | `--format human\|json` | Choose human-readable output (default) or a JSON envelope with `schemaVersion`, including for config and usage errors. |
 | `--fail-on error\|warn` | Fail on errors by default. Use `warn` to fail on both warnings and errors. |
 | `--rules <id,id>` | Run only the listed config instances, by comma-separated full IDs. Configured adapters still run. Only exemptions for the listed instances are audited. |
-| `--list-targets` | Print all discovered target paths, one per line, and exit without running rules. Paths are root-relative when `.` is the only root and joined with their normalized root otherwise. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
+| `--list-targets` | Print all discovered target paths, one per line by default, and exit without running rules. Paths are root-relative when `.` is the only root and joined with their normalized root otherwise. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
 | `--help`, `-h` | Print usage and exit. |
 
 `--list-targets` sorts by its printed path. When `.` is the only root, findings sort by
@@ -188,6 +198,19 @@ error (exit `2`). It reports every such ID together, before any plugin loads.
 | `1` | Lint found a finding at or above the failure threshold, or `rules --check-docs` found a documentation problem. |
 | `2` | Config or usage error. |
 | `3` | Unhandled internal error. |
+
+### JSON output
+
+With `--format json` or `--format=json`, successful explanations and target listings now
+write a single JSON object to stdout. Omit the option for the original text output.
+
+- `explain` returns `schemaVersion: 1`, the requested `id`, and a `markdown` string containing
+  the complete human-readable explanation.
+- `--list-targets` returns `schemaVersion: 1` and a `targets` array of path strings in the same
+  order as the human output. An empty listing returns an empty array.
+
+Config and usage errors use the existing `schemaVersion: 1` envelope with a `configErrors`
+array and exit code `2`.
 
 ### Lint result counts
 

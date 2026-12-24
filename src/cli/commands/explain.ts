@@ -41,14 +41,20 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
   if (!id) {
     throw XlinterConfigError.single("explain needs a rule type, instance id, adapter name, or adapter rule id");
   }
+  const markdown = await explainMarkdown(id, opts.configFile);
+  process.stdout.write(
+    opts.format === "json" ? JSON.stringify({ schemaVersion: 1, id, markdown }, null, 2) + "\n" : markdown,
+  );
+  return 0;
+}
 
+async function explainMarkdown(id: string, configFile: string | undefined): Promise<string> {
   // The adapter owns its name and its "<name>/" prefix: configs and plugins cannot claim them,
   // so these need no config.
   const lowerId = id.toLowerCase();
   if (lowerId === "markdownlint") {
     const docs = new URL("../../../docs/adapters/markdownlint.md", import.meta.url);
-    process.stdout.write(await readFile(docs, "utf8"));
-    return 0;
+    return readFile(docs, "utf8");
   }
 
   if (lowerId.startsWith("markdownlint/")) {
@@ -58,38 +64,30 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
         `unknown markdownlint rule "${id}" — see the rule IDs and aliases at ${markdownlintRuleList()}`,
       );
     }
-    process.stdout.write(
-      [
-        `# ${id}`,
-        "",
-        "Adapter rule: produced by the markdownlint adapter (exact-pinned upstream).",
-        `Upstream documentation: ${url}`,
-        "",
-        "Severity is controlled in .xlinter.yaml under adapters.markdownlint.rules;",
-        '"off" entries are pushed into the passthrough config so disabled rules are never computed.',
-        "",
-      ].join("\n"),
-    );
-    return 0;
+    return [
+      `# ${id}`,
+      "",
+      "Adapter rule: produced by the markdownlint adapter (exact-pinned upstream).",
+      `Upstream documentation: ${url}`,
+      "",
+      "Severity is controlled in .xlinter.yaml under adapters.markdownlint.rules;",
+      '"off" entries are pushed into the passthrough config so disabled rules are never computed.',
+      "",
+    ].join("\n");
   }
 
   // Built-in types need no config, so a broken or missing config cannot hide their docs.
   const registry = builtinRegistry();
   const asBuiltin = resolveType(registry, id);
-  if (asBuiltin) {
-    process.stdout.write(await readDocs(registry, asBuiltin));
-    return 0;
-  }
+  if (asBuiltin) return readDocs(registry, asBuiltin);
 
   // Plugin types and instances come from a config. An instance id requires one, so its absence
   // is reported; any other id uses a config only when one is selected or discovered.
   const isInstanceId = id.includes("/") && !id.includes(":");
   const useConfig =
-    isInstanceId || opts.configFile !== undefined || discoverConfigFile(process.cwd()) !== undefined;
+    isInstanceId || configFile !== undefined || discoverConfigFile(process.cwd()) !== undefined;
   const config: ResolvedConfig | undefined = useConfig
-    ? await resolveConfigForCwd({
-        ...(opts.configFile !== undefined ? { configFile: opts.configFile } : {}),
-      })
+    ? await resolveConfigForCwd(configFile !== undefined ? { configFile } : {})
     : undefined;
 
   // Look up an instance before loading plugins, so a mistyped instance id runs no plugin code,
@@ -104,18 +102,15 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
     }
     // Read the docs before writing anything, so an unreadable page fails without partial output.
     const docs = type ? "---\n\n" + (await readDocs(registry, type)) : "";
-    process.stdout.write(
-      [
-        `# ${id}`,
-        "",
-        `type: ${instance.type}`,
-        `defined in: ${instance.definedIn}`,
-        `severity: ${instance.severity ?? type?.rule.meta.defaultSeverity ?? "(type default)"}`,
-        `options: ${JSON.stringify(instance.params, null, 2)}`,
-        "",
-      ].join("\n") + docs,
-    );
-    return 0;
+    return [
+      `# ${id}`,
+      "",
+      `type: ${instance.type}`,
+      `defined in: ${instance.definedIn}`,
+      `severity: ${instance.severity ?? type?.rule.meta.defaultSeverity ?? "(type default)"}`,
+      `options: ${JSON.stringify(instance.params, null, 2)}`,
+      "",
+    ].join("\n") + docs;
   }
 
   if (isInstanceId) {
@@ -125,10 +120,7 @@ export async function runExplain(positionals: string[], opts: ExplainCliOptions)
   // A plugin type or alias can only be found by loading the plugins.
   if (config) await loadPlugins(registry, config.plugins);
   const asType = resolveType(registry, id);
-  if (asType) {
-    process.stdout.write(await readDocs(registry, asType));
-    return 0;
-  }
+  if (asType) return readDocs(registry, asType);
 
   const candidates = qualifiedTypesNamed(registry, id);
   const hint =
