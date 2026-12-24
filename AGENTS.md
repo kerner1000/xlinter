@@ -25,8 +25,8 @@ for tests, zod 4 for config validation, `yaml` for parsing, `markdownlint` exact
 ## Working here
 
 - Build: `npm run build` (empties `dist/` first, because `tsc` keeps output whose source is gone).
-  Tests: `npm test`. Self-lint: `npm run lint:self` (must stay clean). Everything CI runs:
-  `npm run verify`.
+  Tests: `npm test`. Self-lint: `npm run lint:self` (must stay clean). Run `npm run verify`
+  on Node 22.12+ or 24. CI also tests the installed tarball on Node 22.0.0.
 - Regenerate the published config schema after changing config or rule option schemas:
   `npm run schema` (CI fails on a stale `schema/xlinter-config.schema.json`).
 - Selector grammar is deliberately small: `$`, `.name`, `['name']`, `[index]`, `[*]`, and the

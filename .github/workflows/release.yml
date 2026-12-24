@@ -25,7 +25,7 @@ jobs:
           check-latest: true
           package-manager-cache: false
       - run: npm ci --ignore-scripts
-      # The source check, every CI check, then the source check again.
+      # Run verify between the two source checks.
       - run: npm run prepublishOnly
       # Scripts off, so the tarball holds what those checks saw.
       - run: npm pack --ignore-scripts
