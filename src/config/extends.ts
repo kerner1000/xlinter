@@ -1,12 +1,12 @@
 import { readFile, realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { moduleResolve } from "import-meta-resolve";
+import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { validateRawConfig } from "./schema.js";
 import { parseEngineRange, satisfies, satisfiesClauses } from "./engine-range.js";
 import { mergeConfigs } from "./merge.js";
+import { resolvePackageSpecifier } from "./package-specifier.js";
 import { XlinterConfigError, type RawConfig, type ResolvedConfig } from "./types.js";
 
 export { satisfies };
@@ -103,18 +103,10 @@ async function loadLayer(
 }
 
 /**
- * Export conditions for a bare `extends` entry. Deliberately fixed: a policy
- * file must not vary with the Node flags xlinter happens to run under, so
- * `--conditions` is not consulted. Publish variants as subpath exports and
- * select them explicitly (`extends: ["@acme/preset/strict"]` resolves the
- * package's `./strict/xlinter.yaml`).
- */
-const PRESET_CONDITIONS = new Set(["node", "import"]);
-
-/**
  * Resolve one extends entry. `./` and `../` are relative to the extending file.
  * A bare name resolves an npm preset package's exported `./xlinter.yaml`,
- * looked up from the extending file's location (not from xlinter's install).
+ * looked up from the extending file's location (not from xlinter's install);
+ * `@acme/preset/strict` resolves the package's `./strict/xlinter.yaml`.
  * URLs are rejected (reserved for a future version).
  */
 async function resolveExtend(spec: string, fromFile: string): Promise<string> {
@@ -128,8 +120,7 @@ async function resolveExtend(spec: string, fromFile: string): Promise<string> {
     return path.resolve(path.dirname(fromFile), spec);
   }
   try {
-    const url = moduleResolve(`${spec}/xlinter.yaml`, pathToFileURL(fromFile), PRESET_CONDITIONS);
-    return fileURLToPath(url);
+    return fileURLToPath(resolvePackageSpecifier(`${spec}/xlinter.yaml`, fromFile));
   } catch (e) {
     throw XlinterConfigError.single(
       `cannot resolve extends "${spec}" — a preset package must export "./xlinter.yaml" (${(e as Error).message})`,
