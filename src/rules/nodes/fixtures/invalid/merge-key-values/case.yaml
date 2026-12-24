@@ -1,0 +1,18 @@
+# Checks reach merged values, and the finding names the line of the merge.
+options:
+  parse: yaml
+  select: "$.services[*]"
+  assert:
+    - { path: "$.privileged", absent: true }
+    - { path: "$.restart", eq: always }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: forbidden
+      docPath: "$.services.web.privileged"
+      line: 6
+    - file: data.yaml
+      kind: mismatch
+      docPath: "$.services.web.restart"
+      line: 6

@@ -24,7 +24,7 @@ export interface DocNode {
    * pair or sequence item each step of `path` goes through in the source. A
    * decoded document's keys start with its carrier's key. Undefined when the
    * node has no place of its own in the source: some step of `path` goes
-   * through a key merged in by `<<` under YAML 1.1 or a mapping key that `toJS`
+   * through a key merged in by `<<` or a mapping key that `toJS`
    * turns into an object (a collection, a YAML 1.1 timestamp or binary value),
    * or the node is in a decoded document whose carrier has no `order`.
    */

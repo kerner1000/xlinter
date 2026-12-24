@@ -1,0 +1,16 @@
+# Values a mapping receives through << count as its own under YAML 1.2, an own
+# key wins over a merged one, and a quoted "<<" stays an ordinary key.
+options:
+  parse: yaml
+  select: "$.services"
+  requireMatch: true
+  assert:
+    - { path: "$.web.restart", required: true, eq: always }
+    - { path: "$.web.image", required: true, eq: nginx }
+    - { path: "$.worker.restart", required: true, eq: never }
+    - { path: "$.worker.memory", required: true, eq: 512 }
+    - { path: "$.web['<<']", absent: true }
+    - { path: "$.quoted['<<'].restart", required: true, eq: always }
+    - { path: "$.quoted.restart", absent: true }
+expected:
+  outcome: pass

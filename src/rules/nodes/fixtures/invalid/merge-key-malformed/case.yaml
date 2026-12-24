@@ -1,0 +1,22 @@
+# A merge key without a mapping to merge is a parse error on its own file. It
+# does not crash the rule, so the wrong value in the later file is still found.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.kind", eq: app }
+include: ["*.yaml"]
+expected:
+  outcome: error
+  findings:
+    - file: a-scalar.yaml
+      kind: parse-error
+      line: 3
+      messageIncludes: "the value of a merge key (<<) must be a mapping or a list of mappings"
+    - file: b-self.yaml
+      kind: parse-error
+      line: 4
+      messageIncludes: "a merge key (<<) merges a mapping that contains it"
+    - file: c-wrong.yaml
+      kind: mismatch
+      docPath: "$.kind"

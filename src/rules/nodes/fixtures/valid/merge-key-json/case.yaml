@@ -1,0 +1,10 @@
+# JSON has no merge keys: "<<" is a key like any other, whatever its value.
+options:
+  parse: json
+  select: "$"
+  assert:
+    - { path: "$.web['<<'].restart", required: true, eq: always }
+    - { path: "$.web.restart", absent: true }
+    - { path: "$.api['<<']", required: true, eq: text }
+expected:
+  outcome: pass

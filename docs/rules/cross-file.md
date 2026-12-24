@@ -34,6 +34,9 @@ Multiplicity contract: for `eq`/`contains` the right side must yield exactly one
 `absence`, several → "right value ambiguous"); for `memberOf` the flattened scalars form the
 member set. Every left node's `value` must resolve to exactly one scalar.
 
+YAML merge keys (`<<`) are applied on both sides, so `select`, `value` and `key` see merged fields.
+See [nodes](nodes.md#options).
+
 ## Examples
 
 ```yaml
