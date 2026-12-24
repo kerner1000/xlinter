@@ -1,6 +1,6 @@
 import { assertPathsExist, lintProject, resolveConfigForCwd } from "../../engine/engine.js";
 import { compareStrings } from "../../engine/compare-strings.js";
-import { joinRootPath, rootPathMap, shouldEmitRoot } from "../../engine/root-path.js";
+import { joinRootPath, shouldEmitRoot } from "../../engine/root-path.js";
 import { resolveTargets } from "../../engine/targets.js";
 import { formatHuman } from "../formats/human.js";
 import { formatJson } from "../formats/json.js";
@@ -19,12 +19,11 @@ export async function runLint(paths: string[], opts: LintCliOptions): Promise<nu
     const config = await resolveConfigForCwd({
       ...(opts.configFile !== undefined ? { configFile: opts.configFile } : {}),
     });
-    const { targets } = await resolveTargets(config);
-    const rootByAbs = rootPathMap(config);
-    const emitRoot = shouldEmitRoot(rootByAbs.values());
+    const { targets, rootPaths } = await resolveTargets(config);
+    const emitRoot = shouldEmitRoot(rootPaths.values());
     const lines = targets
       .map((t) =>
-        emitRoot ? joinRootPath(rootByAbs.get(t.root.absPath), t.relPath) : t.relPath,
+        emitRoot ? joinRootPath(rootPaths.get(t.root.absPath), t.relPath) : t.relPath,
       )
       .sort(compareStrings);
     for (const line of lines) process.stdout.write(`${line}\n`);

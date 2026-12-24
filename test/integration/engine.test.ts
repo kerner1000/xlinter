@@ -956,11 +956,12 @@ describe("lintProject narrowed runs", () => {
       tokens: { type: "forbidden-tokens", targets: { include: ["docs/*.md"] }, tokens: ["BAD"] },
     };
 
-    for (const [roots, arg, matchedPerRoot] of [
-      [[{ path: "real" }, { path: "linked" }], "linked", [1, 0]],
-      [[{ path: "linked" }, { path: "real" }], "real", [1, 0]],
-      [[{ path: "linked" }, { path: "linked-two" }], "linked-two", [1, 0]],
-      [[{ path: "linked" }], "linked/docs-link", [1]],
+    for (const [roots, arg] of [
+      [[{ path: "real" }, { path: "linked" }], "linked"],
+      [[{ path: "real" }, { path: "linked" }], "linked/docs/alpha.md"],
+      [[{ path: "linked" }, { path: "real" }], "real"],
+      [[{ path: "linked" }, { path: "linked-two" }], "linked-two"],
+      [[{ path: "linked" }], "linked/docs-link"],
     ] as const) {
       await writeFile(
         path.join(base, ".xlinter.yaml"),
@@ -968,7 +969,7 @@ describe("lintProject narrowed runs", () => {
       );
       const res = await lintProject({ cwd: base, paths: [arg] });
       expect(res.failed).toBe(true);
-      expect(res.instances.map((i) => i.targetsMatched)).toEqual([...matchedPerRoot]);
+      expect(res.instances.map((i) => [i.root, i.targetsMatched])).toEqual([[roots[0].path, 1]]);
       expect(reported(res)).toEqual(['local/tokens docs/alpha.md: forbidden token "BAD" found']);
     }
   });
@@ -1146,6 +1147,83 @@ describe("lintProject narrowed runs", () => {
       ["matched", "pass", 0, 1],
     ]);
     expect(result.summary).toMatchObject({ errors: 1, instances: 2, pass: 1 });
+  });
+
+  /** Lint `roots` with a rule that fails on an empty scope and one that notes the root's kind. */
+  async function lintRoots(dir: string, roots: { path: string; kind?: string }[]): Promise<RunResult> {
+    await writeFile(
+      path.join(dir, ".xlinter.yaml"),
+      walkConfig({
+        plugins: ["./pack.mjs"],
+        roots,
+        rules: {
+          names: {
+            type: "file-name",
+            onEmpty: "error",
+            targets: { include: ["*.md"] },
+            pattern: "^[a-z]+\\.md$",
+          },
+          kind: { type: "./pack.mjs:probe" },
+        },
+      }).join("\n"),
+    );
+    return lintProject({ cwd: dir });
+  }
+  const rootAliasDir = (): Promise<string> =>
+    configDir({ "pack.mjs": probePack("ctx.note(ctx.root.kind)"), "a/good.md": ["# ok"] });
+
+  /** One root, named and classified by the first declaration, with nothing reported. */
+  function expectOneRoot(result: RunResult, root: string): void {
+    expect(result.findings).toEqual([]);
+    expect(result.instances.map((i) => [i.ruleId, i.root, i.outcome, i.targetsMatched])).toEqual([
+      ["local/names", root, "pass", 1],
+      ["local/kind", root, "pass", 1],
+    ]);
+    expect(result.notes.map((n) => [n.root, n.message])).toEqual([[root, "first"]]);
+  }
+
+  it("counts a symlink to an earlier root as that root", async () => {
+    const dir = await rootAliasDir();
+    await symlink("a", path.join(dir, "link"));
+
+    for (const [first, second] of [["a", "link"], ["link", "a"]] as const) {
+      const result = await lintRoots(dir, [
+        { path: first, kind: "first" },
+        { path: second, kind: "second" },
+      ]);
+      expectOneRoot(result, first);
+    }
+  });
+
+  it("counts another letter case of an earlier root as that root", async (ctx) => {
+    const dir = await rootAliasDir();
+    if (!existsSync(path.join(dir, "A"))) ctx.skip("the file system is case-sensitive");
+
+    for (const [first, second] of [["a", "A"], ["A", "a"]] as const) {
+      const result = await lintRoots(dir, [
+        { path: first, kind: "first" },
+        { path: second, kind: "second" },
+      ]);
+      expectOneRoot(result, first);
+    }
+  });
+
+  it("keeps distinct roots, empty ones included, beside a dropped alias", async () => {
+    const dir = await rootAliasDir();
+    await mkdir(path.join(dir, "b"));
+    await writeFile(path.join(dir, "b", "other.md"), "# ok\n");
+    await mkdir(path.join(dir, "empty"));
+    await symlink("a", path.join(dir, "link"));
+
+    const result = await lintRoots(dir, [
+      { path: "a" }, { path: "link" }, { path: "b" }, { path: "empty" },
+    ]);
+    expect(result.findings.map((f) => [f.ruleId, f.root, f.locator.file])).toEqual([
+      ["local/names", "empty", "."],
+    ]);
+    expect(
+      result.instances.filter((i) => i.ruleId === "local/names").map((i) => [i.root, i.outcome]),
+    ).toEqual([["a", "pass"], ["b", "pass"], ["empty", "error"]]);
   });
 
   it("emits a deprecated type-alias note once per instance across multiple roots", async () => {

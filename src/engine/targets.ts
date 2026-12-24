@@ -8,6 +8,7 @@ import type { ResolvedConfig } from "../config/types.js";
 import { XlinterConfigError } from "../config/types.js";
 import type { Target, TargetRoot } from "../rule/types.js";
 import { compareStrings } from "./compare-strings.js";
+import { normalizeRootPath } from "./root-path.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -17,14 +18,22 @@ const execFileAsync = promisify(execFile);
  * Nested checkouts are pruned, symlinked directories are never followed, and
  * targets are deduplicated by realpath across roots (symlink-published trees
  * must be linted once).
+ *
+ * Roots are deduplicated by realpath too, keeping the first declaration, because a
+ * second root for the same directory would own no targets and read as an empty scope.
+ * `rootPaths` maps every configured root's absolute lexical path to its normalized
+ * spelling, or for a dropped alias to the spelling of the root that was kept.
  */
 export async function resolveTargets(config: ResolvedConfig): Promise<{
   roots: TargetRoot[];
   targets: Target[];
+  rootPaths: Map<string, string>;
 }> {
   const baseDir = path.dirname(config.file);
   const roots: TargetRoot[] = [];
   const targets: Target[] = [];
+  const rootPaths = new Map<string, string>();
+  const nameByRealRoot = new Map<string, string>();
   const seen = new Set<string>();
   const ig = ignoreFactory().add(config.ignore);
 
@@ -35,6 +44,16 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
         file: config.file,
       });
     }
+    const realRoot = await realpath(absPath).catch(() => absPath);
+    const keptName = nameByRealRoot.get(realRoot);
+    if (keptName !== undefined) {
+      rootPaths.set(absPath, keptName);
+      continue;
+    }
+    const name = normalizeRootPath(rootSpec.path);
+    nameByRealRoot.set(realRoot, name);
+    rootPaths.set(absPath, name);
+
     const isGit =
       existsSync(path.join(absPath, ".git")) ||
       (config.discovery !== "walk" &&
@@ -79,7 +98,7 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
     }
   }
   targets.sort((a, b) => compareStrings(a.relPath, b.relPath));
-  return { roots, targets };
+  return { roots, targets, rootPaths };
 }
 
 const GIT_REPO_ENV_VARS = new Set([
