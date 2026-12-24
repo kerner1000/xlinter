@@ -28,7 +28,8 @@ preset. Patterns match root-relative paths with `/` separators.
   tree. It uses `walk` otherwise. Set `discovery: walk` to include untracked files in a work tree.
 - `tracked` lists Git-tracked files that still exist under each root. A root can be the top of a
   Git work tree or a subdirectory where Git can discover that work tree.
-- `walk` scans the filesystem, honors the root's `.gitignore`, and skips nested Git checkouts.
+- `walk` scans the filesystem, honors `.gitignore` files in the root and its subdirectories, and
+  skips nested Git checkouts.
 
 Git's discovery boundaries, including `GIT_CEILING_DIRECTORIES`, apply when finding a subdirectory's
 work tree. When listing tracked files, xlinter uses the checkout's index and ignores caller overrides
