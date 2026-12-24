@@ -35,6 +35,7 @@ bidirectional direction to trigger, files with the `right` basename must be incl
 A minimal `.xlinter.yaml` instance pairing agent instruction files anywhere in the tree:
 
 ```yaml
+version: 1
 rules:
   agent-files:
     type: file-pairing
@@ -46,10 +47,13 @@ rules:
 A violating input — `packages/api/AGENTS.md` exists but `packages/api/CLAUDE.md` does not. The rule
 reports an `absence` finding on the file that is present:
 
-```text
-packages/api/AGENTS.md  error  xlinter/agent-files
-  AGENTS.md has no sibling CLAUDE.md
-  expected: packages/api/CLAUDE.md   found: missing
+```console
+$ xlinter
+packages/api/AGENTS.md: [error] local/agent-files — AGENTS.md has no sibling CLAUDE.md
+    expected: packages/api/CLAUDE.md  found: missing
+    fix: Create the missing sibling file next to its pair.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 ## Remediation
