@@ -34,7 +34,7 @@ error (exit `2`). xlinter does not expand globs. When passing a file list from g
 deletions out:
 
 ```bash
-npx xlinter $(git diff --name-only --diff-filter=d origin/main...)
+npx xlinter -- $(git diff --name-only --diff-filter=d origin/main...)
 ```
 
 A narrowed run does not replace a full one. A finding a change causes in a file it did not touch,

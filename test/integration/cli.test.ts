@@ -988,6 +988,11 @@ rules:
     expect((await runCli(["rules", "--config", cfg], emptyDir)).stdout).toContain("./pack.js:my-rule");
     expect(await runCli(["explain", "--config", cfg, "./pack.js:my-rule"], emptyDir))
       .toEqual({ code: 0, stderr: "", stdout: "# my-rule\n\nPlugin documentation body.\n" });
+    const plugin = await runCli(["--config", cfg, "--format=json", "explain", "./pack.js:my-rule"], emptyDir);
+    expect(plugin).toMatchObject({ code: 0, stderr: "" });
+    expect(JSON.parse(plugin.stdout)).toEqual({
+      schemaVersion: 1, id: "./pack.js:my-rule", markdown: "# my-rule\n\nPlugin documentation body.\n",
+    });
   });
 
   it("allows two plugins with the same rule name by qualified type and rejects colliding aliases", async () => {
@@ -1192,6 +1197,88 @@ describe("markdownlint explanations through the built CLI", () => {
   );
 });
 
+describe("command selection and JSON through the built CLI", () => {
+  it.each(["nodes", "local/doc-names", "markdownlint", "markdownlint/MD001"])(
+    "explain %s wraps the same Markdown with options in either order",
+    async (id) => {
+      const cwd = repo("clean");
+      const human = await runCli(["explain", id], cwd);
+      expect(human.code).toBe(0);
+      expect(human.stdout).toContain(id);
+      for (const args of [
+        ["--format", "json", "explain", id],
+        ["explain", id, "--format=json"],
+      ]) {
+        const { code, stdout, stderr } = await runCli(args, cwd);
+        expect(code).toBe(0);
+        expect(stderr).toBe("");
+        expect(JSON.parse(stdout)).toEqual({ schemaVersion: 1, id, markdown: human.stdout });
+      }
+    },
+  );
+
+  it("uses the parsed option values and dispatches only on the first positional", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-commands-"));
+    fixtureDirs.push(cwd);
+    await writeFile(path.join(cwd, "rules"), "version: 1\ndiscovery: walk\n");
+    const args = ["--config", "rules", "--format=json"];
+    const validate = await runCli([...args, "validate-config"], cwd);
+    expect(validate.code).toBe(0);
+    expect(JSON.parse(validate.stdout)).toMatchObject({ schemaVersion: 1, valid: true });
+    const rules = await runCli([...args, "--check-docs", "rules"], cwd);
+    expect(rules.code).toBe(0);
+    expect(JSON.parse(rules.stdout)).toHaveProperty("ruleTypes");
+    for (const paths of [["--", "rules"], ["./rules"], [".", "rules"]]) {
+      const lint = await runCli([...args, ...paths], cwd);
+      expect(lint.code).toBe(0);
+      expect(JSON.parse(lint.stdout)).toHaveProperty("findings");
+    }
+  });
+
+  it("keeps a subcommand before -- and its argument after it", async () => {
+    const result = await runCli(["--format=json", "explain", "--", "nodes"], repo("clean"));
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ schemaVersion: 1, id: "nodes" });
+  });
+
+  it("lists the same sorted, root-qualified paths in JSON", async () => {
+    const cwd = repo("narrowed-roots");
+    const args = ["--list-targets", "--", "one/AGENTS.md"];
+    const human = await runCli(args, cwd);
+    const json = await runCli(["--format", "json", ...args], cwd);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe("");
+    const targets = ["one/AGENTS.md", "two/AGENTS.md", "two/CLAUDE.md"];
+    expect(human.stdout).toBe(targets.join("\n") + "\n");
+    expect(JSON.parse(json.stdout)).toEqual({ schemaVersion: 1, targets });
+  });
+
+  it("returns an empty JSON array when discovery finds no targets", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "xlinter-empty-"));
+    fixtureDirs.push(cwd);
+    await writeFile(path.join(cwd, ".xlinter.yaml"), "version: 1\ndiscovery: walk\nignore: [.xlinter.yaml]\n");
+    const result = await runCli(["--list-targets", "--format=json"], cwd);
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(JSON.parse(result.stdout)).toEqual({ schemaVersion: 1, targets: [] });
+  });
+
+  it.each([
+    ["--check-docs", ["--check-docs", "explain", "nodes"]],
+    ["--list-targets", ["explain", "nodes", "--list-targets"]],
+    ["--fail-on", ["--fail-on", "error", "rules"]],
+    ["--rules", ["validate-config", "--rules", "local/doc-names"]],
+    ["--check-docs", ["--check-docs", "docs"]],
+  ])("rejects misplaced %s in %j", async (option, args) => {
+    const result = await runCli([...args, "--format=json"], repo("clean"));
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toEqual({
+      schemaVersion: 1,
+      configErrors: [{ message: expect.stringContaining(option) }],
+    });
+  });
+});
+
 describe("invalid command-line arguments through the built CLI", () => {
   const cases: [label: string, args: string[], option: string][] = [
     ["an unknown long option", [".", "--output", "x.json"], "--output"],
@@ -1249,6 +1336,8 @@ describe("the format of an error through the built CLI", () => {
     ["a value main rejects", ["--fail-on", "never"], "clean", "--fail-on"],
     ["an unknown option", ["--output", "x.json"], "clean", "--output"],
     ["an unknown option on a subcommand", ["rules", "--bogus"], "clean", "--bogus"],
+    ["a missing list path", ["--list-targets", "missing"], "clean", "lint path not found"],
+    ["an unknown explanation", ["explain", "bogus"], "clean", "unknown rule"],
   ];
 
   for (const spelling of [["--format", "json"], ["--format=json"]]) {

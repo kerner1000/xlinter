@@ -36,7 +36,7 @@ const CLI_OPTIONS = {
  */
 function parseCliArgs(args: string[]) {
   try {
-    return parseArgs({ args, allowPositionals: true, options: CLI_OPTIONS });
+    return parseArgs({ args, allowPositionals: true, options: CLI_OPTIONS, tokens: true });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code?.startsWith("ERR_PARSE_ARGS_")) {
       throw XlinterConfigError.single((err as Error).message.replace(/\s*\n\s*/g, " "));
@@ -62,11 +62,7 @@ function wantsJson(): boolean {
 }
 
 async function main(): Promise<number> {
-  const argv = process.argv.slice(2);
-  const sub = argv[0] !== undefined && SUBCOMMANDS.has(argv[0]) ? argv[0] : "lint";
-  const rest = sub === "lint" ? argv : argv.slice(1);
-
-  const { values, positionals } = parseCliArgs(rest);
+  const { values, positionals, tokens } = parseCliArgs(process.argv.slice(2));
 
   if (values.help) {
     process.stdout.write(USAGE);
@@ -77,6 +73,21 @@ async function main(): Promise<number> {
   }
   if (values["fail-on"] !== "error" && values["fail-on"] !== "warn") {
     throw XlinterConfigError.single(`unknown --fail-on "${values["fail-on"]}" (error|warn)`);
+  }
+
+  // Option values belong to their option token. A leading terminator or path commits
+  // the rest of the positionals to lint, even if a file is named like a command.
+  const first = tokens.find((token) => token.kind !== "option");
+  const sub = first?.kind === "positional" && SUBCOMMANDS.has(first.value) ? first.value : "lint";
+  if (sub !== "lint") positionals.shift();
+
+  // Check explicit options only. For example, --fail-on has a default on every parse.
+  for (const token of tokens) {
+    if (token.kind !== "option") continue;
+    const lintOnly = token.name === "fail-on" || token.name === "rules" || token.name === "list-targets";
+    if ((lintOnly && sub !== "lint") || (token.name === "check-docs" && sub !== "rules")) {
+      throw XlinterConfigError.single(`--${token.name} is not valid for ${sub}`);
+    }
   }
 
   const common = {
@@ -116,6 +127,9 @@ Usage:
   xlinter rules [--check-docs]  list built-in and configured plugin rule types
                                 (--check-docs verifies built-in doc pages)
   xlinter validate-config [f]   check config, rule types, options; exit 0/2
+
+  --config and --format may precede or follow a subcommand.
+  Use -- before paths to lint a file named explain, rules, or validate-config.
 `;
 
 /**

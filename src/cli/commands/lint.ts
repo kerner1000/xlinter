@@ -26,7 +26,11 @@ export async function runLint(paths: string[], opts: LintCliOptions): Promise<nu
         emitRoot ? joinRootPath(rootPaths.get(t.root.absPath), t.relPath) : t.relPath,
       )
       .sort(compareStrings);
-    for (const line of lines) process.stdout.write(`${line}\n`);
+    if (opts.format === "json") {
+      process.stdout.write(JSON.stringify({ schemaVersion: 1, targets: lines }, null, 2) + "\n");
+    } else {
+      for (const line of lines) process.stdout.write(`${line}\n`);
+    }
     return 0;
   }
   const result = await lintProject({
