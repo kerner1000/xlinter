@@ -13,7 +13,8 @@ target discovery, severity policy, exemption-free aggregation, and uniform outpu
   release, never a drive-by.
 - **Targets.** For each target root, the adapter lints every discovered target whose path ends in
   `.md` (after the config's `ignore` patterns and discovery mode are applied). With no markdown
-  targets the invocation's outcome is `na`.
+  targets the invocation's outcome is `na`. A target that cannot be read, such as a dangling
+  symlink, yields a `parse-error` finding on that file, and the other targets are still linted.
 - **Config.** Set `config` to an inline object or a file path. A relative path resolves from the
   xlinter config that supplies it, including an inherited preset. Markdownlint loads YAML and
   JSON files and follows `extends` relative to the file containing it, with support for installed

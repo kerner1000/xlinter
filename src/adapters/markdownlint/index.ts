@@ -1,5 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
+import { getSystemErrorMap } from "node:util";
 import { parse as parseYaml } from "yaml";
 import type { Configuration } from "markdownlint";
 import type { ResolvedMarkdownlintAdapterConfig } from "../../config/types.js";
@@ -95,12 +96,38 @@ export async function runMarkdownlint(
   }
 
   const byPath = new Map(mdTargets.map((t) => [t.absPath, t.relPath]));
+  const unreadable = new Map<string, NodeJS.ErrnoException>();
   const results = await markdownlint.lint({
     files: mdTargets.map((t) => t.absPath),
     config: mdConfig,
+    // Upstream stops at the first file it cannot read, so read errors are collected here instead
+    // and the file is linted as empty. Its result is dropped below.
+    fs: {
+      readFile(file: string, _encoding: string, callback: (error: null, text: string) => void) {
+        fs.readFile(file, "utf8", (error, text) => {
+          if (error) unreadable.set(file, error);
+          callback(null, error ? "" : text);
+        });
+      },
+    },
   });
 
+  for (const [file, error] of unreadable) {
+    findings.push({
+      ruleId: "markdownlint",
+      ruleType: "markdownlint",
+      severity: "error",
+      kind: "parse-error",
+      message: `cannot read target: ${describeReadError(error)}`,
+      locator: { file: byPath.get(file) ?? file },
+      remediation:
+        "Make the file readable (check its permissions, or where it points if it is a symlink), " +
+        "or exclude it with ignore.",
+    });
+  }
+
   for (const [file, errors] of Object.entries(results)) {
+    if (unreadable.has(file)) continue;
     const relPath = byPath.get(file) ?? file;
     for (const err of errors ?? []) {
       const canonical = err.ruleNames[0] ?? "unknown";
@@ -136,6 +163,12 @@ export async function runMarkdownlint(
   }
 
   return { ...base, findings, notes };
+}
+
+/** Node's own message repeats the absolute path, which the finding's locator already names. */
+function describeReadError({ code, errno, message }: NodeJS.ErrnoException): string {
+  const description = errno === undefined ? undefined : getSystemErrorMap().get(errno)?.[1];
+  return description === undefined ? message : `${code}: ${description}`;
 }
 
 function readMarkdownlintConfig(readConfig: ReadConfig, file: string): Promise<Configuration> {
