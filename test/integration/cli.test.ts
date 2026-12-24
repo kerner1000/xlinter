@@ -1458,10 +1458,27 @@ describe("lint paths through the built CLI", () => {
     expect(stderr).toContain("lint path not found: no-such-path");
   });
 
-  it("--list-targets accepts a path that exists", async () => {
-    const { code, stdout } = await runCli(["docs", "--list-targets"], repo("clean"));
+  it("help explains that --list-targets validates paths without narrowing discovery", async () => {
+    const { code, stdout } = await runCli(["--help"], repo("clean"));
     expect(code).toBe(0);
-    expect(stdout).toContain("docs/alpha.md");
+    expect(stdout).toMatch(/--list-targets\s+.*all discovered targets/);
+    expect(stdout).toContain("Paths must exist but do not filter the list");
+  });
+
+  it.each(["docs/alpha.md", "docs", "../basic"])(
+    "--list-targets keeps the full list for existing path %s",
+    async (arg) => {
+      await expect(runCli([arg, "--list-targets"], repo("clean"))).resolves.toEqual({
+        code: 0, stdout: "docs/alpha.md\ndocs/beta.md\n", stderr: "",
+      });
+    },
+  );
+
+  it("--list-targets keeps other roots and ignores the rule filter", async () => {
+    const args = ["--list-targets", "--rules", "unknown", "one/AGENTS.md"];
+    await expect(runCli(args, repo("narrowed-roots"))).resolves.toEqual({
+      code: 0, stdout: "one/AGENTS.md\ntwo/AGENTS.md\ntwo/CLAUDE.md\n", stderr: "",
+    });
   });
 
   it("a path that exists but matches no target stays a normal n/a run", async () => {

@@ -109,7 +109,8 @@ Usage:
     --format human|json         output format (json is the agent surface)
     --fail-on error|warn        what fails the run (default error)
     --rules <id,id>             run only these rule instances
-    --list-targets              print resolved targets and exit
+    --list-targets              print all discovered targets and exit without running rules
+                                Paths must exist but do not filter the list. --rules is ignored.
   xlinter explain <id>          print rule docs, instance settings, adapter docs, or a rule link
                                 (plugin types and instances from --config or nearest config)
   xlinter rules [--check-docs]  list built-in and configured plugin rule types
