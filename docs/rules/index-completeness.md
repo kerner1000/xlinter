@@ -52,6 +52,7 @@ Mechanics:
 A minimal `.xlinter.yaml` instance keeping this very directory's README complete:
 
 ```yaml
+version: 1
 rules:
   rule-doc-index:
     type: index-completeness
@@ -64,10 +65,13 @@ rules:
 A violating input — `docs/rules/new-rule.md` is added but `docs/rules/README.md` gains no link to
 it. The rule reports an `absence` finding on the unlinked file:
 
-```text
-docs/rules/new-rule.md  error  xlinter/rule-doc-index
-  docs/rules/new-rule.md is not linked from docs/rules/README.md
-  expected: a link in docs/rules/README.md   found: no link
+```console
+$ xlinter
+docs/rules/new-rule.md: [error] local/rule-doc-index — docs/rules/new-rule.md is not linked from docs/rules/README.md
+    expected: a link in docs/rules/README.md  found: no link
+    fix: Add the missing index row, or remove/fix the dead index link, in the same change as the file addition/removal.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 Deleting a file while its index row stays behind produces the mirror `mismatch` finding on the

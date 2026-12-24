@@ -158,6 +158,7 @@ Notes:
 A minimal `.xlinter.yaml` instance asserting on markdown frontmatter:
 
 ```yaml
+version: 1
 rules:
   doc-frontmatter:
     type: nodes
@@ -185,10 +186,13 @@ defaultSeverity: error
 
 The rule reports an `absence` finding for the missing required value:
 
-```text
-docs/rules/nodes.md:1  error  xlinter/doc-frontmatter
-  required value $.ruleId is missing
-  expected: $.ruleId   found: missing
+```console
+$ xlinter
+docs/rules/nodes.md:2: [error] local/doc-frontmatter — required value $.ruleId is missing at $
+    expected: $.ruleId  found: missing
+    fix: Set the named field on the named node to a value satisfying the assertion.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 ## Remediation

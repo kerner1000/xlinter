@@ -32,6 +32,7 @@ The pattern is compiled with JavaScript `RegExp` semantics and tested against th
 A minimal `.xlinter.yaml` instance holding rule docs to kebab-case:
 
 ```yaml
+version: 1
 rules:
   doc-names:
     type: file-name
@@ -43,10 +44,13 @@ rules:
 A violating input — the file `docs/Setup Notes.md` exists. The rule reports a `mismatch` finding on
 that file:
 
-```text
-docs/Setup Notes.md  error  xlinter/doc-names
-  file name "Setup Notes.md" does not match the required pattern
-  expected: ^[a-z0-9]+(-[a-z0-9]+)*\.md$   found: Setup Notes.md
+```console
+$ xlinter
+docs/Setup Notes.md: [error] local/doc-names — file name "Setup Notes.md" does not match the required pattern
+    expected: ^[a-z0-9]+(-[a-z0-9]+)*\.md$  found: Setup Notes.md
+    fix: Rename the file (git mv) to match the required pattern, or add its basename to `allow` if it is a deliberate exception.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 ## Remediation

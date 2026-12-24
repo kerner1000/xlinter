@@ -48,6 +48,7 @@ Scanning details:
 A minimal `.xlinter.yaml` instance requiring each rule doc's title to equal its filename stem:
 
 ```yaml
+version: 1
 rules:
   rule-doc-title:
     type: first-heading
@@ -64,10 +65,13 @@ A violating input — `docs/rules/file-name.md` starts with:
 The rule reports a `mismatch` finding at the heading's line (or an `absence` finding at line 1 when
 no H1 exists at all):
 
-```text
-docs/rules/file-name.md:1  error  xlinter/rule-doc-title
-  first heading "File name rule" does not match the required pattern
-  expected: ^file-name$   found: File name rule
+```console
+$ xlinter
+docs/rules/file-name.md:1: [error] local/rule-doc-title — first heading "File name rule" does not match the required pattern
+    expected: ^file-name$  found: File name rule
+    fix: Add or fix the file's first `# ` heading to match the required pattern.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 ## Remediation
