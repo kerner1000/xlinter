@@ -44,13 +44,13 @@ LF and CRLF line endings behave identically; line terminators are excluded from 
 rules:
   runbook-sections:
     type: text
-    targets: { include: ["apps/docflow/RUNBOOK.md"] }
+    targets: { include: ["apps/example-app/RUNBOOK.md"] }
     require:
-      - "## Dead extraction rows"
-      - "## Lane saturation"
+      - "## Stuck jobs"
+      - "## Queue saturation"
 ```
 
-Renaming a heading fails with `required text "## Lane saturation" not found`.
+Renaming a heading fails with `required text "## Queue saturation" not found`.
 
 A pattern where the rest of the line is open-ended:
 
@@ -60,11 +60,11 @@ rules:
     type: text
     targets: { include: ["Makefile"] }
     requireMatch:
-      - '^apply-cluster-docflow-prod:.*apply-traefik-config-docflow-prod'
+      - '^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod'
 ```
 
 Dropping the prerequisite fails with
-`no line matches required pattern /^apply-cluster-docflow-prod:.*apply-traefik-config-docflow-prod/`,
+`no line matches required pattern /^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod/`,
 while adding an unrelated prerequisite keeps passing.
 
 ## Remediation

@@ -1,4 +1,4 @@
 allowed:
-  - docflow
-  - xgenerate
-  - frameflow
+  - example-app
+  - acme
+  - example-web

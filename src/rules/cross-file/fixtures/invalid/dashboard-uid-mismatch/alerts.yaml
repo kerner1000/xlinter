@@ -1,7 +1,7 @@
 groups:
-  - name: ocr
+  - name: api
     rules:
       - uid: rule-a
-        dashboardUid: dash-ocr
+        dashboardUid: dash-api
       - uid: rule-b
         dashboardUid: dash-wrong

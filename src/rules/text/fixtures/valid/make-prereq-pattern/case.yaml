@@ -3,9 +3,9 @@
 # added. The pattern binds only the part that is policy.
 options:
   requireMatch:
-    - '^apply-cluster-docflow-prod:.*apply-traefik-config-docflow-prod'
+    - '^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod'
   forbidMatch:
-    - '^apply-cluster-docflow-prod:.*[^-]staging'
+    - '^apply-cluster-example-app-prod:.*[^-]staging'
 include: ["Makefile"]
 expected:
   outcome: pass

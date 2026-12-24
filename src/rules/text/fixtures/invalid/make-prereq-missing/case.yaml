@@ -2,7 +2,7 @@
 # can come up without the host-port configuration.
 options:
   requireMatch:
-    - '^apply-cluster-docflow-prod:.*apply-traefik-config-docflow-prod'
+    - '^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod'
 include: ["Makefile"]
 expected:
   outcome: error

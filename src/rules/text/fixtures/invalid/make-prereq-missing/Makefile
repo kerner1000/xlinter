@@ -1,5 +1,5 @@
-apply-traefik-config-docflow-prod: docflow-prod-guard
-	@kubectl apply -f clusters/cloudscale-docflow-prod/traefik-config.yaml
+apply-traefik-config-example-app-prod: example-app-prod-guard
+	@kubectl apply -f clusters/example-app-prod/traefik-config.yaml
 
-apply-cluster-docflow-prod: docflow-prod-guard apply-cert-manager-docflow-prod
+apply-cluster-example-app-prod: example-app-prod-guard apply-cert-manager-example-app-prod
 	@echo done
