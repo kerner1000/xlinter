@@ -224,11 +224,20 @@ and shows `[<root>]` on root-tied notes and on `n/a` and `skipped` rollups.
 A rule pack is an ESM module with a nonempty `rules` export or default array of rule descriptors.
 Use `defineRule` from `xlinter` to declare a kebab-case type, summary, doc path, default severity,
 remediation, Zod options schema, and `check(ctx)`. The context provides validated options, matched
-targets, and helpers to read files and report findings. Local `plugins` paths beginning with `./`
-or `../` resolve from the directory of the config that declares the path. A plugin
-can also be an absolute path or a package specifier, which Node resolves from xlinter's module.
+targets, and helpers to read files and report findings.
+
+Local `plugins` paths beginning with `./` or `../` resolve from the directory of the config that
+declares the path. A plugin can also be an absolute path or a package specifier such as
+`@acme/rules`. Like a preset in [`extends`](#presets-and-overrides), a package resolves from the
+declaring config's location, including when xlinter runs globally or through npx, and uses the
+`import`, `node`, and `default` export conditions independently of Node's `--conditions` flag. A
+package installed only beside xlinter is not found, so install a plugin that a preset declares as a
+dependency of that preset.
+
 A repeated specifier for the same module is registered once. Distinct modules can use the same
-relative specifier if their qualified rule type IDs differ.
+specifier if their qualified rule type IDs differ. Two configs that declare one package therefore
+share a single installed copy, while separate copies that define the same rule types are a config
+error.
 
 `ctx.targets` holds the instance's whole scope even when lint paths restrict the run, and findings
 located outside the paths are then dropped. A rule that stops because of one file therefore passes

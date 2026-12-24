@@ -2,6 +2,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RuleDescriptor } from "./types.js";
 import { adapterNamed } from "../adapters/names.js";
+import { resolvePackageSpecifier } from "../config/package-specifier.js";
 import { XlinterConfigError, type ResolvedPlugin } from "../config/types.js";
 import { crossFileRule } from "../rules/cross-file/rule.js";
 import { fileNameRule } from "../rules/file-name/rule.js";
@@ -125,10 +126,29 @@ function addRule(
 }
 
 /**
- * Load plugin rule packs. A plugin is an ESM module (local path relative to its
- * declaring config, or a package specifier) whose default export or `rules` export
- * is an array of RuleDescriptors. Plugin type ids are qualified with the
- * specifier (`<spec>:<type>`) so collisions with builtins are impossible.
+ * The URL to import for a plugin specifier. Local paths and package names both resolve from
+ * the config that declares the plugin; a URL is already absolute.
+ */
+function pluginUrl(spec: string, configFile: string): string {
+  if (spec.startsWith("./") || spec.startsWith("../") || path.isAbsolute(spec)) {
+    return pathToFileURL(path.resolve(path.dirname(configFile), spec)).href;
+  }
+  if (URL.canParse(spec)) return spec;
+  try {
+    return resolvePackageSpecifier(spec, configFile).href;
+  } catch (e) {
+    throw XlinterConfigError.single(
+      `cannot resolve plugin "${spec}" from the config that declares it: ${(e as Error).message}`,
+      { file: configFile },
+    );
+  }
+}
+
+/**
+ * Load plugin rule packs. A plugin is an ESM module (see `pluginUrl` for how it is found)
+ * whose default export or `rules` export is an array of RuleDescriptors. Plugin type ids
+ * are qualified with the specifier (`<spec>:<type>`) so collisions with builtins are
+ * impossible.
  */
 export async function loadPlugins(
   registry: Registry,
@@ -136,13 +156,10 @@ export async function loadPlugins(
 ): Promise<void> {
   const modulesBySpecifier = new Map<string, Set<Record<string, unknown>>>();
   for (const { specifier: spec, definedIn: configFile } of plugins) {
-    const isLocal = spec.startsWith("./") || spec.startsWith("../") || path.isAbsolute(spec);
-    const importTarget = isLocal
-      ? pathToFileURL(path.resolve(path.dirname(configFile), spec)).href
-      : spec;
+    const url = pluginUrl(spec, configFile);
     let mod: Record<string, unknown>;
     try {
-      mod = (await import(importTarget)) as Record<string, unknown>;
+      mod = (await import(url)) as Record<string, unknown>;
     } catch (e) {
       throw XlinterConfigError.single(
         `cannot load plugin "${spec}": ${(e as Error).message}`,
