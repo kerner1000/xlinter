@@ -6,7 +6,6 @@ import { discoverConfigFile, loadConfig } from "../config/extends.js";
 import {
   XlinterConfigError,
   type ConfigErrorDetail,
-  type RawExemption,
   type ResolvedConfig,
   type ResolvedRuleEntry,
 } from "../config/types.js";
@@ -34,7 +33,12 @@ import {
 import { parseStructured } from "../structured/parse.js";
 import { realServices, type Services } from "./services.js";
 import { resolveTargets, scopeMatcher } from "./targets.js";
-import { aggregate, type InvocationResult, type RunResult } from "./aggregate.js";
+import {
+  aggregate,
+  type InvocationResult,
+  type ResolvedExemption,
+  type RunResult,
+} from "./aggregate.js";
 import { shouldEmitRoot } from "./root-path.js";
 import { runMarkdownlint } from "../adapters/markdownlint/index.js";
 
@@ -100,11 +104,26 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   // an index or a cross-file relation, still needs the files outside the paths.
   const inPaths = await lintPathMatcher(opts.paths, cwd, roots);
 
+  // An exemption's root resolves like the configured roots, from the entry config's directory.
+  const configDir = path.dirname(config.file);
+  const exemptions = config.exemptions.map((ex): ResolvedExemption => {
+    const rootName =
+      ex.root === undefined ? undefined : rootPaths.get(path.resolve(configDir, ex.root));
+    return rootName === undefined ? ex : { ...ex, rootName };
+  });
+  /** The directories an entry's file is relative to; an unknown root stands for its own path. */
+  const exemptionDirs = (ex: ResolvedExemption): string[] =>
+    ex.root !== undefined && ex.rootName === undefined
+      ? [path.resolve(configDir, ex.root)]
+      : roots
+          .filter((r) => ex.root === undefined || rootPaths.get(r.absPath) === ex.rootName)
+          .map((r) => r.absPath);
+
   // A run restricted by paths or --rules audits only the exemptions it covers; a full run audits
   // every entry.
-  const audited = (ex: RawExemption): boolean =>
+  const audited = (ex: ResolvedExemption): boolean =>
     (!opts.rulesFilter || opts.rulesFilter.includes(ex.rule)) &&
-    (!inPaths || roots.some((root) => inPaths(path.join(root.absPath, ex.file))));
+    (!inPaths || exemptionDirs(ex).some((dir) => inPaths(path.join(dir, ex.file))));
 
   const invocations: InvocationResult[] = [];
 
@@ -112,7 +131,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
     const matches = scopeMatcher(instance.entry.include, instance.entry.exclude);
     const hasAuditedExemption =
       inPaths !== undefined &&
-      config.exemptions.some((ex) => ex.rule === instance.entry.id && audited(ex));
+      exemptions.some((ex) => ex.rule === instance.entry.id && audited(ex));
     for (const root of roots) {
       const rootName = rootPaths.get(root.absPath);
       const matched = targets.filter((t) => t.root === root && matches(t.relPath));
@@ -171,7 +190,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
     ...config.notes,
     ...instances.filter((i) => i.viaAlias).map(aliasNote),
   ];
-  return aggregate(invocations, config.exemptions, opts.failOn ?? "error", {
+  return aggregate(invocations, exemptions, opts.failOn ?? "error", {
     configNotes: runNotes,
     audited,
     emitRoot: shouldEmitRoot(rootPaths.values()),

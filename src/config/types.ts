@@ -13,6 +13,8 @@ export interface RawRuleEntry {
 export interface RawExemption {
   rule: string;
   file: string;
+  /** Configured root the entry applies to, relative to the entry config; every root if omitted. */
+  root?: string;
   reason: string;
   issue?: string;
 }
