@@ -902,6 +902,50 @@ describe("plugin rule types through the built CLI", () => {
     return dir;
   }
 
+  it("reports nested decode positions from a plugin in both output formats", async () => {
+    const dir = await createPluginDir({
+      "release.yaml": "outer: |\n  pad: 0\n  inner: |\n    mode: lax\n",
+      "twice.mjs": `export const rules = [{
+        type: "decode-twice",
+        meta: {
+          summary: "Check the nested mode",
+          docsFile: "/dev/null",
+          defaultSeverity: "error",
+          remediation: "Set mode to strict.",
+          onUnobservable: "error",
+          optionsSchema: { safeParse: (v) => ({ success: true, data: v }) },
+        },
+        async check(ctx) {
+          const doc = await ctx.readDoc(ctx.targets[0], "yaml");
+          const outer = doc.select("$.outer")[0].decode("yaml");
+          const inner = outer.doc.select("$.inner")[0].decode("yaml");
+          ctx.report({
+            kind: "other",
+            message: "degraded=" + outer.degraded + "," + inner.degraded,
+            locator: inner.doc.select("$.mode")[0].locator,
+          });
+        },
+      }];`,
+      ".xlinter.yaml": `version: 1
+discovery: walk
+plugins: [./twice.mjs]
+rules:
+  nested:
+    type: ./twice.mjs:decode-twice
+    targets: { include: [release.yaml] }
+`,
+    });
+    const json = await runCli(["--format", "json"], dir);
+    expect(json).toMatchObject({ code: 1, stderr: "" });
+    expect((JSON.parse(json.stdout) as RunResult).findings).toMatchObject([{
+      message: "degraded=false,false",
+      locator: { file: "release.yaml", line: 4, column: 11, docPath: "$.mode", embeddedIn: "$.inner" },
+    }]);
+    const human = await runCli([], dir);
+    expect(human).toMatchObject({ code: 1, stderr: "" });
+    expect(human.stdout).toContain("release.yaml:4: [error] local/nested");
+  });
+
   it("runs a plugin rule by qualified type without deprecation notes and exposes it via rules and explain", async () => {
     const dir = await createPluginDir({
       "my-rule.md": "# my-rule\n\nPlugin documentation body.\n",

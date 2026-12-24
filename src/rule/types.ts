@@ -41,9 +41,9 @@ export interface Locator {
   /** Node identity (uid/name) — survives reordering; powers node-keyed exemptions later. */
   nodeId?: string;
   /**
-   * Outer docPath of the string this document was decoded out of, when the
-   * finding is inside an embedded document (`decode`). `docPath` stays
-   * relative to the embedded document so it round-trips against it.
+   * Path of the immediate carrier in its own document. For nested decodes
+   * that document is itself embedded. `docPath` stays relative to the
+   * innermost document so it round-trips against it.
    */
   embeddedIn?: string;
 }

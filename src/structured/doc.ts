@@ -95,8 +95,8 @@ export type DecodeResult =
       ok: true;
       doc: StructuredDoc;
       /**
-       * Inner positions could not be mapped, so every inner finding carries
-       * the containing scalar's own position instead.
+       * Inner positions could not be mapped. Findings use the position of
+       * the first carrier that degraded, when available.
        */
       degraded: true;
       degradedReason: DegradeReason;
@@ -250,23 +250,21 @@ function makeNode(
       const source = typeof located === "string" ? undefined : located;
       try {
         const inner = parseStructured(ctx.file, value, format, {
-          ...(source ? { offset: source } : {}),
           embeddedIn: locator.docPath ?? "$",
           orderPrefix: node.order,
           ...(source?.throughAlias || ctx.linesApartFromOrder
             ? { linesApartFromOrder: true }
             : {}),
-          // A degraded decode must still land somewhere real: pin every inner
-          // finding to the containing scalar rather than to line 1 of a file
-          // whose line 1 is something else entirely.
-          ...(source
-            ? {}
-            : {
+          // The carrier's locator already includes any inherited pin.
+          ...(typeof located === "string"
+            ? {
+                degradedReason: located,
                 pin: {
                   ...(locator.line !== undefined ? { line: locator.line } : {}),
                   ...(locator.column !== undefined ? { column: locator.column } : {}),
                 },
-              }),
+              }
+            : { offset: located }),
         });
         return typeof located === "string"
           ? { ok: true, doc: inner, degraded: true, degradedReason: located }

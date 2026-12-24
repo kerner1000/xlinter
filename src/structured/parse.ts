@@ -22,6 +22,7 @@ import { toJS, type ToJSContext } from "yaml/util";
 import { DocParseError, type DocFormat } from "../rule/types.js";
 import {
   makeDoc,
+  type DegradeReason,
   type EmbeddedSource,
   type Embedding,
   type OrderOf,
@@ -36,10 +37,10 @@ import {
  * file exactly; `pin` is the fallback that puts every inner finding on the
  * containing scalar when exact mapping is impossible.
  */
-export interface EmbeddedOptions extends Embedding {
-  offset?: EmbeddedSource;
-  pin?: { line?: number; column?: number };
-}
+export type EmbeddedOptions = Embedding & (
+  | { offset: EmbeddedSource }
+  | { pin: { line?: number; column?: number }; degradedReason: DegradeReason }
+);
 
 /**
  * Parse target content into a StructuredDoc with node→position mapping.
@@ -89,7 +90,7 @@ export function parseStructured(
             value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
             orderOf,
-            sourceOf: sourceLookup(lookup, lineCounter),
+            sourceOf: sourceLookup(lookup, lineCounter, embedded),
           },
         ],
         embedded,
@@ -111,7 +112,7 @@ export function parseStructured(
             value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
             orderOf,
-            sourceOf: sourceLookup(lookup, lineCounter),
+            sourceOf: sourceLookup(lookup, lineCounter, embedded),
             docIndex: i,
           };
         }),
@@ -133,19 +134,13 @@ export function parseStructured(
         if (!p || p.line === undefined) return p;
         return { ...p, line: p.line + fm.lineOffset };
       };
-      const blockSource = sourceLookup(lookup, lineCounter);
-      const sourceOf: SourceOf = (path) => {
-        const s = blockSource(path);
-        if (typeof s === "string") return s;
-        return { ...s, contentStartLine: s.contentStartLine + fm.lineOffset };
-      };
       return makeDoc(
         file,
         [{
           value,
           positionOf: relocate(offset),
           orderOf,
-          sourceOf,
+          sourceOf: sourceLookup(lookup, lineCounter, embedded, fm.lineOffset),
         }],
         embedded,
       );
@@ -154,22 +149,24 @@ export function parseStructured(
 }
 
 /**
- * Wrap a position lookup so an embedded document's positions land in the
- * outer file. `pin` wins over `offset` only when `offset` is absent — a
- * degraded decode reports at the containing scalar rather than at an inner
- * line number that means nothing in the outer file.
+ * Map both node positions and nested block starts from the decoded string
+ * into the file. The first line of the string is the carrier's first line.
  */
+function fileLine(line: number, offset: EmbeddedSource): number {
+  return offset.contentStartLine + line - 1;
+}
+
 function relocator(
   embedded: EmbeddedOptions | undefined,
 ): (base: PositionOf) => PositionOf {
   if (!embedded) return (base) => base;
-  const { offset, pin } = embedded;
+  if ("pin" in embedded) return () => () => ({ ...embedded.pin });
+  const { offset } = embedded;
   return (base) => (path) => {
-    if (!offset) return pin ? { ...pin } : undefined;
     const p = base(path);
-    if (!p || p.line === undefined) return pin ? { ...pin } : p;
+    if (!p || p.line === undefined) return p;
     return {
-      line: offset.contentStartLine + p.line - 1,
+      line: fileLine(p.line, offset),
       ...(p.column !== undefined ? { column: p.column + offset.indent } : {}),
     };
   };
@@ -182,7 +179,15 @@ function relocator(
  * N + k for any k — they get a reason instead, and the decode degrades rather
  * than report a confidently wrong position.
  */
-function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): SourceOf {
+function sourceLookup(
+  lookup: SourceNodeLookup,
+  lineCounter: LineCounter,
+  embedded: EmbeddedOptions | undefined,
+  lineOffset = 0,
+): SourceOf {
+  // A literal inside a pinned document cannot recover the lost file position.
+  if (embedded && "pin" in embedded) return () => embedded.degradedReason;
+  const offset = embedded?.offset;
   return (path) => {
     const found = lookup(path, { followMerges: true, resolveFinalAlias: true });
     if (!found) return "untraceable";
@@ -210,9 +215,10 @@ function sourceLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): Sourc
     const indent = explicitIndent === undefined
       ? firstContentLine.search(/[^ ]/)
       : src.indent + Number(explicitIndent);
+    const line = lineCounter.linePos(contentStart).line + lineOffset;
     return {
-      contentStartLine: lineCounter.linePos(contentStart).line,
-      indent,
+      contentStartLine: offset ? fileLine(line, offset) : line,
+      indent: indent + (offset?.indent ?? 0),
       ...(found?.anchorRef !== undefined ? { throughAlias: true } : {}),
     };
   };
