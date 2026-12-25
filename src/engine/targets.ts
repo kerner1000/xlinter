@@ -216,8 +216,7 @@ async function withGitignore(inherited: Ignore, dirAbs: string, dirRel: string):
   } catch {
     return inherited; // unreadable: no patterns
   }
-  if (dirRel === "") return ignoreFactory().add(text);
-  const depth = dirRel.split("/").length;
+  const depth = dirRel === "" ? 0 : dirRel.split("/").length;
   const patterns = text.replace(/^\uFEFF/, "").split(/\r?\n/);
   return ignoreFactory().add(inherited).add(patterns.flatMap((line) => rebasePattern(line, depth)));
 }
@@ -230,14 +229,17 @@ async function withGitignore(inherited: Ignore, dirAbs: string, dirRel: string):
 function rebasePattern(line: string, depth: number): string[] {
   if (line.startsWith("#")) return [];
   const negation = line.startsWith("!") ? "!" : "";
-  const body = line.slice(negation.length);
+  // `ignore` lets a final `**/` match the directory before it. Git matches only those below.
+  const body = line.slice(negation.length).replace(/(^|\/)\*\*\/(?=\s*$)/, "$1**/*/");
+  if (depth === 0) {
+    // `ignore` treats a bare `/**` as top-level only. An unanchored `*` matches at every depth.
+    return [negation + body.replace(/^\/\*\* *$/, "*")];
+  }
   // Rebased, a pattern without a name would match the directory itself.
   if (/^\/?\s*$/.test(body)) return [];
   // A slash before the end anchors a pattern to its directory; otherwise it matches at any depth.
   const anchored = /\/(?!\s*$)/.test(body);
-  const below = (anchored ? body.replace(/^\//, "") : `**/${body}`)
-    // `ignore` lets a final `**/` match the directory before it; Git matches only those below.
-    .replace(/(^|\/)\*\*\/(?=\s*$)/, "$1**/*/");
+  const below = anchored ? body.replace(/^\//, "") : `**/${body}`;
   return [`${negation}/${"*/".repeat(depth)}${below}`];
 }
 

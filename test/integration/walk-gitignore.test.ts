@@ -120,6 +120,36 @@ const shapes: Shape[] = [
     excluded: ["a/e/x.txt", "a/b/f/x.txt", "c/d/e/x.txt"],
   },
   {
+    name: "a directory globstar below a root entry",
+    ignores: { ".": "b/**/\n" },
+    kept: ["f", "b/f", "other/b/c/f"],
+    excluded: ["b/c/f", "b/c/d/f"],
+  },
+  {
+    name: "a root globstar followed by a directory exception",
+    ignores: { ".": "/**\n!/b/\n!.gitignore\n!keep\n" },
+    kept: ["keep", "b/keep"],
+    excluded: ["f", "b/f", "b/c/f"],
+  },
+  {
+    name: "a negated root globstar restoring a nested file",
+    ignores: { ".": "b/f\n!/**\n*.log\n" },
+    kept: ["f", "b/f", "b/c/f"],
+    excluded: ["b/c/debug.log"],
+  },
+  {
+    name: "globstars relative to nested ignore files",
+    ignores: { sub: "/**\n!/b/\n", other: "b/f\n!/**\n" },
+    kept: ["b/f", "other/b/f"],
+    excluded: ["sub/f", "sub/b/f", "sub/b/c/f"],
+  },
+  {
+    name: "root globstars with trailing spaces and escaped names",
+    ignores: { ".": "b/f\r\n!/**  \r\n/b/**/  \r\n\\!keep\n\\#name\n/top\n" },
+    kept: ["b/f", "b/top", "keep"],
+    excluded: ["b/c/f", "top", "d/!keep", "#name"],
+  },
+  {
     name: "comments, escapes, blank lines and line endings",
     ignores: {
       sub: "\uFEFFbom.txt\r\n# note.txt\r\n\r\n   \r\n/\r\n!\r\n!/\r\n\\#hash.txt\r\n\\!bang.txt\r\nspaced.txt  \r\nout/  \r\nlast.txt",
