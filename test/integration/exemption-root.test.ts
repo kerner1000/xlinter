@@ -99,6 +99,26 @@ describe("exemption root", () => {
     expect(audits(result)[0]).not.toHaveProperty("root");
   });
 
+  it("identifies each scoped exemption when a child config disables the rule", async () => {
+    const cwd = await project([{ root: "one", reason: "r1" }, { root: "two", reason: "r2" }]);
+    const configFile = path.join(cwd, "child.yaml");
+    await writeFile(configFile, JSON.stringify({
+      version: 1,
+      extends: ["./.xlinter.yaml"],
+      rules: { pairing: "off" },
+    }));
+
+    const options = { cwd, configFile };
+    const messages = auditMessages(await lintProject(options));
+    expect(messages).toEqual([
+      expect.stringContaining('in root "one"'),
+      expect.stringContaining('in root "two"'),
+    ]);
+    expect(auditMessages(await lintProject({ ...options, paths: ["two/AGENTS.md"] }))).toEqual([
+      messages[1],
+    ]);
+  });
+
   it("reports a root that is not configured", async () => {
     const dir = await project([{ root: "tow", reason: "typo" }, { reason: "all" }]);
     const result = await lintProject({ cwd: dir });

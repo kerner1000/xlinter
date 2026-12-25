@@ -179,7 +179,8 @@ export function aggregate(
     if (suppressed || !audited(ex)) continue;
     const ruleIndices = invIndicesByRule.get(ex.rule);
     const rooted = ex.root !== undefined;
-    const target = `${ex.rule} on ${ex.file}${rooted ? ` in root "${ex.root}"` : ""}`;
+    const rootSuffix = rooted ? ` in root "${ex.root}"` : "";
+    const target = `${ex.rule} on ${ex.file}${rootSuffix}`;
     let message: string;
     let remediation = `Delete this exemptions entry, or fix its \`rule\`/\`file\`${rooted ? "/`root`" : ""} reference if it drifted.`;
     if (unknownRoot) {
@@ -189,7 +190,7 @@ export function aggregate(
       message = `duplicate exemption for ${target} — an earlier entry targets the same rule${rooted ? ", file, and root" : " and file"}`;
       remediation = "Remove the later entry from `exemptions`.";
     } else if (!ruleIndices || ruleIndices.length === 0) {
-      message = `stale exemption: no rule instance "${ex.rule}" ran`;
+      message = `stale exemption: no rule instance "${ex.rule}" ran${rootSuffix}`;
     } else {
       // Judge the entry only by the roots it covers, not by those another entry covers.
       const hadNonAbsence = ruleIndices.some(
