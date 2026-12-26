@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +37,7 @@ async function createTree(ignores: Record<string, string>, files: string[]): Pro
   return dir;
 }
 
-async function listTargets(dir: string, discovery: string, roots?: string[]): Promise<string[]> {
+async function listAllTargets(dir: string, discovery: string, roots?: string[]): Promise<string[]> {
   await writeFile(path.join(dir, ".xlinter.yaml"), JSON.stringify({
     version: 1,
     discovery,
@@ -46,13 +46,18 @@ async function listTargets(dir: string, discovery: string, roots?: string[]): Pr
   const { stdout } = await execFileAsync(process.execPath, [cliPath, "--list-targets"], {
     cwd: dir, env, timeout: 20_000,
   });
-  return withoutSetupFiles(stdout.split("\n"));
+  return stdout.split("\n").filter(Boolean);
+}
+
+async function listTargets(dir: string, discovery: string, roots?: string[]): Promise<string[]> {
+  return withoutSetupFiles(await listAllTargets(dir, discovery, roots));
 }
 
 async function gitListing(dir: string): Promise<string[]> {
   await execFileAsync("git", ["init", "--quiet"], { cwd: dir, env });
   const { stdout } = await execFileAsync(
-    "git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: dir, env },
+    "git", ["-c", "core.ignorecase=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { cwd: dir, env },
   );
   return withoutSetupFiles(stdout.split("\0"));
 }
@@ -71,6 +76,12 @@ interface Shape {
 }
 
 const shapes: Shape[] = [
+  {
+    name: "case-sensitive patterns and exceptions at different depths",
+    ignores: { ".": "README.md\n*.log\n", sub: "Build/\n!Keep.log\n" },
+    kept: ["readme.md", "sub/Readme.md", "sub/build/out", "sub/Keep.log"],
+    excluded: ["other/README.md", "sub/deep/Build/out", "sub/deep/keep.log"],
+  },
   {
     name: "a pattern in a subdirectory",
     ignores: { ".": "root-ignored.txt\n", sub: "secret.txt\n" },
@@ -168,7 +179,7 @@ const shapes: Shape[] = [
   },
 ];
 
-describe("nested .gitignore files", () => {
+describe("walk discovery and .gitignore files", () => {
   it.each(shapes)("walking matches Git for $name", async ({ ignores, kept, excluded }) => {
     const dir = await createTree(ignores, [...kept, ...excluded]);
     const expected = [...kept].sort();
@@ -179,7 +190,43 @@ describe("nested .gitignore files", () => {
     expect(await listTargets(dir, "walk")).toEqual(expected);
   });
 
-  it.each(["auto", "walk"])("%s discovery applies them in every root", async (discovery) => {
+  it.each(["auto", "walk"])("%s lists symlinked .gitignore files without applying them", async (discovery) => {
+    const dir = await createTree(
+      { "app/sub": "inherited.txt\n" },
+      ["app/root.txt", "app/sub/deep/nested.txt", "app/sub/deep/inherited.txt"],
+    );
+    await writeFile(path.join(dir, "outside"), "root.txt\n");
+    await symlink("../outside", path.join(dir, "app/.gitignore"));
+    await writeFile(path.join(dir, "app/inside"), "nested.txt\n");
+    await symlink("../../inside", path.join(dir, "app/sub/deep/.gitignore"));
+
+    expect(await listAllTargets(dir, discovery, ["app"])).toEqual([
+      "app/.gitignore", "app/inside", "app/root.txt", "app/sub/.gitignore",
+      "app/sub/deep/.gitignore", "app/sub/deep/nested.txt",
+    ]);
+  });
+
+  it("walk uses only .gitignore files within the configured root, regardless of Git settings", async () => {
+    const dir = await createTree(
+      { ".": "parent.txt\n", app: "local.txt\nREADME.md\n" },
+      ["app/parent.txt", "app/info.txt", "app/global.txt", "app/local.txt", "app/readme.md"],
+    );
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: dir, env });
+    await git("init", "--quiet");
+    await appendFile(path.join(dir, ".git/info/exclude"), "\ninfo.txt\n");
+    const excludes = path.join(dir, "excludes");
+    await writeFile(excludes, "global.txt\n");
+    await git("config", "core.excludesFile", excludes);
+    await git("config", "core.ignorecase", "true");
+
+    const { stdout } = await git("ls-files", "--others", "--exclude-standard", "--", "app");
+    expect(stdout).toBe("app/.gitignore\n");
+    expect(await listTargets(dir, "walk", ["app"])).toEqual([
+      "app/global.txt", "app/info.txt", "app/parent.txt", "app/readme.md",
+    ]);
+  });
+
+  it.each(["auto", "walk"])("%s discovery applies .gitignore files in every root", async (discovery) => {
     const dir = await createTree(
       { one: "secret.txt\n", "one/deep": "!secret.txt\n/local.txt\n", two: "/local.txt\n" },
       [

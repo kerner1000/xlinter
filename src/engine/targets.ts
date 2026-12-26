@@ -217,7 +217,7 @@ async function walk(rootAbs: string, ignored: Ignore, file: string): Promise<str
     const entries = await readdir(dirAbs, { withFileTypes: true }).catch((error: unknown) => {
       throw accessFailure(error, dirAbs, file);
     });
-    const gitignore = entries.some((entry) => entry.name === ".gitignore")
+    const gitignore = entries.some((entry) => entry.name === ".gitignore" && entry.isFile())
       ? await withGitignore(inherited, dirAbs, dirRel)
       : inherited;
     for (const entry of entries) {
@@ -234,7 +234,7 @@ async function walk(rootAbs: string, ignored: Ignore, file: string): Promise<str
       }
     }
   }
-  await recurse(rootAbs, "", ignoreFactory());
+  await recurse(rootAbs, "", ignoreFactory({ ignorecase: false }));
   return out;
 }
 
@@ -253,7 +253,9 @@ async function withGitignore(inherited: Ignore, dirAbs: string, dirRel: string):
   }
   const depth = dirRel === "" ? 0 : dirRel.split("/").length;
   const patterns = text.replace(/^\uFEFF/, "").split(/\r?\n/);
-  return ignoreFactory().add(inherited).add(patterns.flatMap((line) => rebasePattern(line, depth)));
+  return ignoreFactory({ ignorecase: false })
+    .add(inherited)
+    .add(patterns.flatMap((line) => rebasePattern(line, depth)));
 }
 
 /**

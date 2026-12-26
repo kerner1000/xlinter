@@ -28,8 +28,15 @@ preset. Patterns match root-relative paths with `/` separators.
   tree. It uses `walk` otherwise. Set `discovery: walk` to include untracked files in a work tree.
 - `tracked` lists Git-tracked files that still exist under each root. A root can be the top of a
   Git work tree or a subdirectory where Git can discover that work tree.
-- `walk` scans the filesystem, honors `.gitignore` files in the root and its subdirectories, and
-  skips nested Git checkouts.
+- `walk` scans the filesystem without running Git and skips nested Git checkouts.
+
+When walking, including when `auto` falls back to `walk`, xlinter reads patterns only from regular
+`.gitignore` files in each configured root and its subdirectories. A symlink named `.gitignore` can
+still be a lint target, but it supplies no patterns. The walk ignores `.gitignore` files above the
+root, `.git/info/exclude`, and Git's global excludes file.
+
+These `.gitignore` patterns are always case-sensitive, regardless of the filesystem or Git's
+`core.ignorecase` setting. For example, `README.md` leaves `readme.md` in the target list.
 
 Within a root, a regular file and each symlink to it are separate targets. A rule matching both
 names checks both. A lint path naming just one selects findings for that name. When paths in
