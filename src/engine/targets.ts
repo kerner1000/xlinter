@@ -41,7 +41,8 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
   for (const rootSpec of config.roots) {
     const absPath = path.resolve(baseDir, rootSpec.path);
     const rootStat = await stat(absPath).catch((error: unknown) => {
-      if (isMissing(error)) return undefined;
+      // Node rejects NUL before the filesystem can return an errno.
+      if (isMissing(error) || absPath.includes("\0")) return undefined;
       throw accessFailure(error, absPath, config.file);
     });
     if (!rootStat) {
@@ -130,8 +131,10 @@ function isMissing(error: unknown): boolean {
 function accessFailure(error: unknown, abs: string, file: string): unknown {
   if (!(error instanceof Error)) return error;
   const err: NodeJS.ErrnoException = error;
-  // An unresolvable root (e.g. a symlink loop) is also a configuration problem.
-  if (err.code !== "EACCES" && err.code !== "EPERM" && err.syscall !== "stat") return error;
+  // Missing paths were handled by the caller. A failed lookup (e.g. a symlink loop
+  // in a parent directory) cannot establish that a tracked file was deleted.
+  const lookup = err.syscall === "stat" || err.syscall === "lstat";
+  if (!lookup && err.code !== "EACCES" && err.code !== "EPERM") return error;
   return XlinterConfigError.single(`cannot access ${abs} during discovery: ${describeReadError(err)}`, { file });
 }
 

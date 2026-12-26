@@ -45,7 +45,9 @@ tracked files still requires Git. A broken gitdir or an ownership rejection stop
 For both lint and `--list-targets`, Git command failures and denied access to a root or included
 directory now produce a config error (exit `2`, previously `3`). The error names the affected
 path and the cause. With `--format json`, it appears in `configErrors`. The run returns no partial
-results. A file that a rule cannot read after discovery still produces a finding on that file.
+results. A tracked file missing from the working tree is skipped, but a path that cannot be
+checked because of an inaccessible parent stops discovery. A file that a rule cannot read
+after discovery still produces a finding on that file.
 
 Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
 `>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`, with no space between an operator and its
