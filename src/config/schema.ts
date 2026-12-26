@@ -86,16 +86,49 @@ export const rawConfigSchema = z.strictObject({
   plugins: z.array(z.string()).default([]),
 });
 
+type Issue = z.core.$ZodIssue;
+
+/** The issue with which a union branch rejects the input outright; undefined once it got further. */
+function rejection(branch: Issue[]) {
+  return branch.find(
+    (i): i is z.core.$ZodIssueInvalidType | z.core.$ZodIssueInvalidValue =>
+      i.path.length === 0 && (i.code === "invalid_type" || i.code === "invalid_value"),
+  );
+}
+
+/** One zod issue as the messages to report, each with its full path. */
+function flattenIssue(issue: Issue, prefix: PropertyKey[] = []): { message: string; path: PropertyKey[] }[] {
+  const path = [...prefix, ...issue.path];
+  // A record key's own message is nested under zod's generic "Invalid key in record".
+  if (issue.code === "invalid_key") return [{ message: issue.issues.map((k) => k.message).join("; "), path }];
+  if (issue.code !== "invalid_union" || issue.errors.length === 0) return [{ message: issue.message, path }];
+  // Zod reports a failed union as a bare "Invalid input" and keeps each branch's issues aside.
+  // A branch that accepted the kind of value knows which key is wrong.
+  const rejections = issue.errors.map(rejection);
+  const entered = issue.errors.filter((_, n) => rejections[n] === undefined);
+  if (entered.length > 0) return entered.flatMap((branch) => branch.flatMap((i) => flattenIssue(i, path)));
+  // No branch did, so say what each one accepts.
+  const outright = rejections.filter((r) => r !== undefined);
+  const expected = outright.flatMap((r) =>
+    r.code === "invalid_type" ? [r.expected] : r.values.map((v) => (typeof v === "string" ? JSON.stringify(v) : String(v))),
+  );
+  return [{
+    message: outright.every((r) => r.code === "invalid_value")
+      ? `Invalid option: expected one of ${expected.join("|")}`
+      : `Invalid input: expected ${expected.join(" or ")}`,
+    path,
+  }];
+}
+
 /** Validate one parsed config document; zod issues become positioned config errors. */
 export function validateRawConfig(data: unknown, file: string): RawConfig {
   const parsed = rawConfigSchema.safeParse(data);
   if (!parsed.success) {
     throw new XlinterConfigError(
-      parsed.error.issues.map((i) => ({
-        // A record key's own message is nested under zod's generic "Invalid key in record".
-        message: i.code === "invalid_key" ? i.issues.map((k) => k.message).join("; ") : i.message,
+      parsed.error.issues.flatMap((i) => flattenIssue(i)).map(({ message, path }) => ({
+        message,
         file,
-        ...(i.path.length ? { path: i.path.join(".") } : {}),
+        ...(path.length ? { path: path.join(".") } : {}),
       })),
     );
   }
