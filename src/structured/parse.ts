@@ -233,22 +233,23 @@ function throwOnErrors(
   const err = doc.errors[0];
   if (err) {
     const line = err.linePos?.[0]?.line;
-    const fileLine = line === undefined ? undefined : line + lineOffset;
+    // The line in the file, or in the string when the content is a decoded one.
+    const contentLine = line === undefined ? undefined : line + lineOffset;
     // yaml reports a second document after the errors of the first one, so this
     // is the first error only when the first document is well formed. Its own
     // message names a function of the library.
     if (err.code === "MULTIPLE_DOCS") {
       throw new MultipleDocumentsError(
         "expected a single YAML document, but a second one starts" +
-          (fileLine === undefined ? "" : ` at line ${fileLine}`),
+          (contentLine === undefined ? "" : ` at line ${contentLine}`),
         file,
-        fileLine,
+        contentLine,
       );
     }
     throw new DocParseError(
       err.message.split("\n")[0] ?? err.message,
       file,
-      fileLine,
+      contentLine,
     );
   }
   checkMerges(doc, (message, node) => {

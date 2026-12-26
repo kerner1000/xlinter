@@ -3,6 +3,7 @@ spec:
   valuesContent: |-
     service:
       type: ClusterIP
+      port: 80
     ---
     service:
       type: NodePort

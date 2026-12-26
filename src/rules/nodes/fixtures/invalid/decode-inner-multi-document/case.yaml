@@ -1,5 +1,6 @@
 # `decode` reads one embedded document. A string that holds two is reported
-# on the carrier, like any embedded content the rule cannot read.
+# on the carrier (line 3), like any embedded content the rule cannot read. The
+# message counts lines inside the string: its line 4 is line 7 of the file.
 options:
   parse: yaml
   decode: { path: "$.spec.valuesContent", as: yaml }
@@ -14,4 +15,4 @@ expected:
       kind: parse-error
       line: 3
       docPath: '$.spec.valuesContent'
-      messageIncludes: expected a single YAML document
+      messageIncludes: a second one starts at line 4 of the embedded string
