@@ -1,4 +1,16 @@
+import { getSystemErrorMap } from "node:util";
 import { TargetReadError, type DocParseError, type ReportInput } from "./types.js";
+
+/** Prefer the system description because Node's message also includes the absolute path. */
+export function describeReadError({ code, errno, message }: NodeJS.ErrnoException): string {
+  const description = errno === undefined ? undefined : getSystemErrorMap().get(errno)?.[1];
+  return description === undefined ? message : `${code}: ${description}`;
+}
+
+/** Only findings carry the prefix. Rules can catch the underlying error. */
+export function targetReadMessage(detail: string): string {
+  return `cannot read target: ${detail}`;
+}
 
 /**
  * Convert a DocParseError into a deterministic ERROR finding input. Malformed or unreadable
@@ -10,7 +22,7 @@ export function parseErrorReport(e: DocParseError): ReportInput {
   return {
     kind: "parse-error",
     severity: "error",
-    message: `cannot ${unreadable ? "read" : "parse"} target: ${e.message}`,
+    message: unreadable ? targetReadMessage(e.message) : `cannot parse target: ${e.message}`,
     locator: { file: e.file, ...(e.line !== undefined ? { line: e.line } : {}) },
     remediation: unreadable
       ? "Make the file readable (check its permissions, or where it points if it is a symlink), " +
