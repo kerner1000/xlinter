@@ -3,6 +3,7 @@ import { defineRule } from "../../rule/define.js";
 import { regexString, selectorString } from "../../selector/schema.js";
 import type { Locator } from "../../rule/types.js";
 import { readDocOrReport, readTextOrReport } from "../shared/read-doc.js";
+import { serializeValue } from "../shared/serialize.js";
 
 const options = z
   .strictObject({
@@ -56,7 +57,7 @@ export const forbiddenTokensRule = defineRule<Options>({
         const doc = await readDocOrReport(ctx, target, o.parse);
         if (!doc) continue;
         for (const node of doc.select(o.select)) {
-          const json = JSON.stringify(node.value) ?? "";
+          const json = serializeValue(node.value, { circular: MASK, nonFinite: "null" }) ?? "";
           const text = decodeJsonEscapes(json, maskAllowed(json, o.stripAllowed));
           scanText(text, o, (token, _offset, excerpt) => {
             ctx.report({

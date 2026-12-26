@@ -40,12 +40,19 @@ type Options = z.infer<typeof options>;
  */
 function flattenScalars(nodes: readonly DocNode[]): DocNode[] {
   const out: DocNode[] = [];
+  const ancestors = new Set<object>();
   const visit = (n: DocNode): void => {
     const v = n.value;
     if (Array.isArray(v)) {
-      for (let i = 0; i < v.length; i++) {
-        const child = n.get(i);
-        if (child) visit(child);
+      if (ancestors.has(v)) return;
+      ancestors.add(v);
+      try {
+        for (let i = 0; i < v.length; i++) {
+          const child = n.get(i);
+          if (child) visit(child);
+        }
+      } finally {
+        ancestors.delete(v);
       }
       return;
     }
