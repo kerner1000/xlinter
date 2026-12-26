@@ -250,4 +250,68 @@ describe("package specifiers in plugins", () => {
     expect(code).toBe(1);
     expect((JSON.parse(stdout) as RunResult).findings).toMatchObject([{ message: "file URL" }]);
   });
+
+  it("reports malformed plugin rule metadata as exit 2 across lint, validate-config, and rules", async () => {
+    const dir = await createProject({
+      "bad.mjs": `export const rules = [{ type: "broken", meta: { summary: "Broken" }, check() {} }];\n`,
+      ".xlinter.yaml": config(
+        "plugins: [./bad.mjs]",
+        "rules:",
+        "  probe:",
+        "    type: ./bad.mjs:broken",
+      ),
+    });
+    const configFile = path.join(dir, ".xlinter.yaml");
+    for (const args of [
+      ["--format", "json"],
+      ["validate-config", "--format", "json"],
+      ["rules", "--format", "json"],
+    ]) {
+      const { code, stdout, stderr } = await runCli(args, dir);
+      expect(code, args.join(" ")).toBe(2);
+      expect(stderr, args.join(" ")).toBe("");
+      expect(JSON.parse(stdout), args.join(" ")).toMatchObject({
+        configErrors: expect.arrayContaining([
+          expect.objectContaining({
+            message: expect.stringContaining("./bad.mjs"),
+            file: configFile,
+          }),
+        ]),
+      });
+    }
+  });
+
+  it("rejects plugin aliases with a reserved adapter prefix as exit 2", async () => {
+    const dir = await createProject({
+      "pack.mjs": `export const rules = [{
+        type: "my-rule",
+        meta: {
+          summary: "Test",
+          docsFile: "/dev/null",
+          defaultSeverity: "warn",
+          remediation: "Fix.",
+          onUnobservable: "error",
+          aliases: ["markdownlint/custom"],
+          optionsSchema: { safeParse: (v) => ({ success: true, data: v }) },
+        },
+        check() {},
+      }];\n`,
+      ".xlinter.yaml": config(
+        "plugins: [./pack.mjs]",
+        "rules:",
+        "  probe:",
+        "    type: ./pack.mjs:my-rule",
+      ),
+    });
+    const configFile = path.join(dir, ".xlinter.yaml");
+    const { code, stdout, stderr } = await runCli(["validate-config", "--format", "json"], dir);
+    expect(code).toBe(2);
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toMatchObject({
+      configErrors: [{
+        message: 'rule alias "markdownlint/custom" for "./pack.mjs:my-rule" is reserved for the markdownlint adapter — choose another alias',
+        file: configFile,
+      }],
+    });
+  });
 });

@@ -96,7 +96,13 @@ describe("registry plugin loading and uniqueness", () => {
     await expect(loadPlugins(builtinRegistry(), [{ specifier: "./dup.mjs", definedIn: cfg }])).rejects.toThrow(/duplicate rule alias "same"/);
   });
 
-  it.each(["markdownlint", "MarkdownLint"])("rejects the adapter name %s as an alias", async (alias) => {
+  it.each([
+    "markdownlint",
+    "MarkdownLint",
+    "markdownlint/custom",
+    "MarkdownLint/MD013",
+    "markdownlint/",
+  ])("rejects the adapter name or prefix %s as an alias", async (alias) => {
     const dir = await writePlugins({ "pack.mjs": packSource("my-rule", [alias]) });
     const configFile = path.join(dir, ".xlinter.yaml");
     await expect(loadPlugins(builtinRegistry(), [{ specifier: "./pack.mjs", definedIn: configFile }])).rejects.toMatchObject({
@@ -105,6 +111,139 @@ describe("registry plugin loading and uniqueness", () => {
         message: `rule alias "${alias}" for "./pack.mjs:my-rule" is reserved for the markdownlint adapter — choose another alias`,
         file: configFile,
       }],
+    });
+  });
+
+  it("allows aliases that contain the adapter name without matching its name or prefix", async () => {
+    const dir = await writePlugins({
+      "pack.mjs": packSource("my-rule", ["markdownlint-custom", "custom/markdownlint"]),
+    });
+    const registry = builtinRegistry();
+    await loadPlugins(registry, [{ specifier: "./pack.mjs", definedIn: path.join(dir, ".xlinter.yaml") }]);
+
+    expect(resolveType(registry, "markdownlint-custom")).toMatchObject({
+      canonical: "./pack.mjs:my-rule",
+      viaAlias: true,
+    });
+    expect(resolveType(registry, "custom/markdownlint")).toMatchObject({
+      canonical: "./pack.mjs:my-rule",
+      viaAlias: true,
+    });
+  });
+
+  it("loads a valid hand-built rule descriptor without defineRule()", async () => {
+    const dir = await writePlugins({
+      "hand.mjs": `export const rules = [{
+        type: "hand-rule",
+        meta: {
+          summary: "Hand-built rule",
+          docsFile: "/dev/null",
+          defaultSeverity: "note",
+          remediation: "Adjust the file.",
+          onUnobservable: "skipped",
+          requires: ["network"],
+          aliases: ["hand-alias"],
+          optionsSchema: { safeParse: (v) => ({ success: true, data: v }) },
+        },
+        check() {},
+      }];\n`,
+    });
+    const registry = builtinRegistry();
+    await loadPlugins(registry, [{ specifier: "./hand.mjs", definedIn: path.join(dir, ".xlinter.yaml") }]);
+
+    expect(resolveType(registry, "./hand.mjs:hand-rule")).toMatchObject({
+      canonical: "./hand.mjs:hand-rule",
+      viaAlias: false,
+    });
+    expect(resolveType(registry, "hand-alias")).toMatchObject({
+      canonical: "./hand.mjs:hand-rule",
+      viaAlias: true,
+    });
+  });
+
+  it.each([
+    ["non-object rule", "null", "not a rule descriptor"],
+    ["array rule", "[]", "not a rule descriptor"],
+    ["non-object meta", '{ type: "bad", meta: "nope", check() {} }', "not a rule descriptor"],
+    ["array meta", '{ type: "bad", meta: [], check() {} }', "not a rule descriptor"],
+    ["non-string type", '{ type: 123, meta: {}, check() {} }', "must be kebab-case"],
+    ["empty type", '{ type: "", meta: {}, check() {} }', "must be kebab-case"],
+    [
+      "missing optionsSchema",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error" }, check() {} }',
+      "meta.optionsSchema",
+    ],
+    [
+      "optionsSchema without safeParse",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", optionsSchema: {} }, check() {} }',
+      "meta.optionsSchema",
+    ],
+    [
+      "missing summary",
+      '{ type: "bad", meta: { docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.summary",
+    ],
+    [
+      "blank summary",
+      '{ type: "bad", meta: { summary: "   ", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.summary",
+    ],
+    [
+      "missing docsFile",
+      '{ type: "bad", meta: { summary: "s", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.docsFile",
+    ],
+    [
+      "invalid defaultSeverity",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "fatal", remediation: "r", onUnobservable: "error", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.defaultSeverity",
+    ],
+    [
+      "missing remediation",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", onUnobservable: "error", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.remediation",
+    ],
+    [
+      "invalid onUnobservable",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "warn", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.onUnobservable",
+    ],
+    [
+      "string aliases",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", aliases: "old", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.aliases",
+    ],
+    [
+      "number aliases",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", aliases: 123, optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.aliases",
+    ],
+    [
+      "non-string alias entry",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", aliases: [123], optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.aliases",
+    ],
+    [
+      "non-array requires",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", requires: "network", optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.requires",
+    ],
+    [
+      "non-string requires entry",
+      '{ type: "bad", meta: { summary: "s", docsFile: "/dev/null", defaultSeverity: "warn", remediation: "r", onUnobservable: "error", requires: [42], optionsSchema: { safeParse: () => ({ success: true, data: {} }) } }, check() {} }',
+      "meta.requires",
+    ],
+  ])("rejects malformed plugin descriptor (%s) as a config error", async (_label, ruleExpr, expectedText) => {
+    const dir = await writePlugins({ "bad.mjs": `export const rules = [${ruleExpr}];\n` });
+    const configFile = path.join(dir, ".xlinter.yaml");
+    await expect(loadPlugins(builtinRegistry(), [{ specifier: "./bad.mjs", definedIn: configFile }])).rejects.toMatchObject({
+      name: "XlinterConfigError",
+      details: [
+        expect.objectContaining({
+          message: expect.stringMatching(new RegExp(`\\./bad\\.mjs.*${expectedText}|${expectedText}.*\\./bad\\.mjs`)),
+          file: configFile,
+        }),
+      ],
     });
   });
 
