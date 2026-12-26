@@ -39,7 +39,10 @@ See [nodes](nodes.md#options).
 
 ## Examples
 
+This `.xlinter.yaml` checks each alert's dashboard reference against the dashboard's declared uid.
+
 ```yaml
+version: 1
 rules:
   alert-dashboard-uid-agrees:
     type: cross-file
@@ -57,8 +60,32 @@ rules:
     relation: eq
 ```
 
-A rule pointing at a renamed dashboard fails with a `mismatch` at that rule's `dashboardUid`,
-`expected` rendering the declared uid with its provenance (`from dashboards/overview.json $.uid`).
+In `alerting/alert-rules.yaml`, the alert still points at the old dashboard uid.
+
+```yaml
+groups:
+  - name: example-app
+    rules:
+      - uid: alert-errors
+        dashboardUid: dash-old
+```
+
+The dashboard in `dashboards/overview.json` declares the new uid.
+
+```json
+{"uid": "dash-main"}
+```
+
+The `mismatch` points to the alert's `dashboardUid`. The expected value names its source.
+
+```console
+$ xlinter
+alerting/alert-rules.yaml:5: [error] local/alert-dashboard-uid-agrees — left value does not equal the declared right value (relation: eq) at $.groups[0].rules[0].dashboardUid
+    expected: "dash-main" (from dashboards/overview.json $.uid)  found: "dash-old"
+    fix: Update the left file's value to agree with the value declared in the right file (or correct the declaration in the right file).
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
+```
 
 ## Remediation
 
