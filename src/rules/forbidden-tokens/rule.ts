@@ -120,8 +120,10 @@ function scanText(
         const to = Math.min(text.length, idx + token.length + 20);
         const excerpt = text.slice(from, to).replaceAll(MASK, "");
         report(token, idx, excerpt);
+        idx = text.indexOf(token, idx + token.length);
+      } else {
+        idx = text.indexOf(token, idx + 1);
       }
-      idx = text.indexOf(token, idx + token.length);
     }
   }
 }
