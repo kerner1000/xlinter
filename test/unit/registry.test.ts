@@ -61,6 +61,44 @@ describe("registry plugin loading and uniqueness", () => {
     });
   });
 
+  it.each([
+    [
+      "null-prototype object",
+      "Object.create(null)",
+      'rule type "<unprintable value>" in plugin "./bad.mjs" must be kebab-case',
+    ],
+    [
+      "throwing toString()",
+      '{ toString() { throw new Error("boom"); } }',
+      'rule type "<unprintable value>" in plugin "./bad.mjs" must be kebab-case',
+    ],
+    [
+      "Symbol.toPrimitive returning a Symbol",
+      '{ [Symbol.toPrimitive]() { return Symbol("x"); } }',
+      'rule type "<unprintable value>" in plugin "./bad.mjs" must be kebab-case',
+    ],
+    ["Symbol", 'Symbol("x")', 'rule type "Symbol(x)" in plugin "./bad.mjs" must be kebab-case'],
+    ["invalid string", '"MyRule"', 'rule type "MyRule" in plugin "./bad.mjs" must be kebab-case'],
+    ["empty string", '""', 'rule type "" in plugin "./bad.mjs" must be kebab-case'],
+    ["number", "123", 'rule type "123" in plugin "./bad.mjs" must be kebab-case'],
+    [
+      "null",
+      "null",
+      'plugin "./bad.mjs" exported something that is not a rule descriptor — use defineRule()',
+    ],
+  ])("formats invalid plugin rule type (%s) as a config error", async (_label, typeExpr, expectedMessage) => {
+    const dir = await writePlugins({ "bad.mjs": `export const rules = [{ type: ${typeExpr}, meta: {}, check() {} }];\n` });
+    const configFile = path.join(dir, ".xlinter.yaml");
+    const err = await loadPlugins(builtinRegistry(), [{ specifier: "./bad.mjs", definedIn: configFile }]).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(XlinterConfigError);
+    expect(err).toMatchObject({
+      name: "XlinterConfigError",
+      details: [{ message: expectedMessage, file: configFile }],
+    });
+  });
+
   it("rejects duplicate aliases across plugins and names both claimants", async () => {
     const dir = await writePlugins({
       "a.mjs": packSource("my-rule", ["shared"]),
