@@ -1107,6 +1107,23 @@ rules:
     expect(human.stdout).toContain("release.yaml:4: [error] local/nested");
   });
 
+  it("prints a plugin finding whose found and expected values are not strings", async () => {
+    const dir = await createPluginDir({
+      "a.md": "# A\n",
+      "pack.mjs": pluginPackSource("count").replace(
+        "check(ctx) {  }",
+        'check(ctx) { ctx.report({ kind: "mismatch", message: "wrong count", locator: { file: "a.md" }, expected: [4], found: 5 }); }',
+      ),
+      ".xlinter.yaml": "version: 1\ndiscovery: walk\nplugins: [./pack.mjs]\nrules:\n  count: { type: ./pack.mjs:count }\n",
+    });
+    const human = await runCli([], dir);
+    expect(human).toMatchObject({ code: 0, stderr: "" });
+    expect(human.stdout).toContain("    expected: 4  found: 5\n");
+    const json = await runCli(["--format", "json"], dir);
+    expect(json).toMatchObject({ code: 0, stderr: "" });
+    expect((JSON.parse(json.stdout) as RunResult).findings).toMatchObject([{ expected: [4], found: 5 }]);
+  });
+
   it("runs a plugin rule by qualified type without deprecation notes and exposes it via rules and explain", async () => {
     const dir = await createPluginDir({
       "my-rule.md": "# my-rule\n\nPlugin documentation body.\n",

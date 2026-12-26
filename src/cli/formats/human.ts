@@ -1,27 +1,28 @@
 import type { RunResult } from "../../engine/aggregate.js";
 import { joinRootPath } from "../../engine/root-path.js";
+import { render } from "../../rules/shared/asserts.js";
 
 export function formatHuman(result: RunResult): string {
   const out: string[] = [];
   for (const f of result.findings) {
     const file = f.root !== undefined ? joinRootPath(f.root, f.locator.file) : f.locator.file;
-    const loc = f.locator.line !== undefined ? `${file}:${f.locator.line}` : file;
-    const docPath = f.locator.docPath ? ` at ${f.locator.docPath}` : "";
-    out.push(`${loc}: [${f.severity}] ${f.ruleId} — ${f.message}${docPath}`);
+    const loc = f.locator.line !== undefined ? `${file}:${printable(f.locator.line)}` : file;
+    const docPath = f.locator.docPath ? ` at ${printable(f.locator.docPath)}` : "";
+    out.push(`${loc}: [${f.severity}] ${f.ruleId} — ${printable(f.message)}${docPath}`);
     if (f.locator.embeddedIn) {
-      out.push(`    in embedded content at ${f.locator.embeddedIn}`);
+      out.push(`    in embedded content at ${printable(f.locator.embeddedIn)}`);
     }
     if (f.expected !== undefined || f.found !== undefined) {
-      const found = escapeControls(f.found ?? "-");
-      out.push(`    expected: ${f.expected ?? "-"}  found: ${found}`);
+      const found = escapeControls(printable(f.found ?? "-"));
+      out.push(`    expected: ${printable(f.expected ?? "-")}  found: ${found}`);
     }
-    out.push(`    fix: ${f.remediation}`);
-    if (f.repairHint) out.push(`    run: ${f.repairHint}`);
+    out.push(`    fix: ${printable(f.remediation)}`);
+    if (f.repairHint) out.push(`    run: ${printable(f.repairHint)}`);
   }
   if (result.notes.length > 0) {
     out.push("");
     for (const n of result.notes) {
-      out.push(`NOTE: ${n.root !== undefined ? `[${n.root}] ` : ""}${n.message}`);
+      out.push(`NOTE: ${n.root !== undefined ? `[${n.root}] ` : ""}${printable(n.message)}`);
     }
   }
   const quiet = result.instances.filter((i) => i.outcome === "skipped" || i.outcome === "na");
@@ -29,7 +30,7 @@ export function formatHuman(result: RunResult): string {
     out.push("");
     for (const i of quiet) {
       const root = i.root !== undefined ? ` [${i.root}]` : "";
-      out.push(`${i.outcome === "na" ? "n/a" : "skipped"}: ${i.ruleId}${root}${i.reason ? ` (${i.reason})` : ""}`);
+      out.push(`${i.outcome === "na" ? "n/a" : "skipped"}: ${i.ruleId}${root}${i.reason ? ` (${printable(i.reason)})` : ""}`);
     }
   }
   out.push("");
@@ -42,6 +43,32 @@ export function formatHuman(result: RunResult): string {
       : `PASS: ${s.instances} rule instance(s) — ${s.pass} pass, ${s.na} n/a, ${s.skipped} skipped, ${s.warns} warning(s)${noteFindings}`,
   );
   return out.join("\n");
+}
+
+/** What String() returns for a plain object, or for an array of them. It says nothing of the content. */
+const OBJECTS_ONLY = /^\[object Object\](,\[object Object\])*$/;
+
+/**
+ * The text for a value that a plugin rule supplied. The types say string or number, but a plugin can
+ * be plain JavaScript, and one value must not stop the whole report. Strings are returned as they
+ * are; other values are converted and their control characters escaped.
+ */
+function printable(value: unknown): string {
+  if (typeof value === "string") return value;
+  let text: string | undefined;
+  try {
+    text = String(value);
+  } catch {
+    // No usable toString, such as an object without a prototype.
+  }
+  if (text === undefined || OBJECTS_ONLY.test(text)) {
+    try {
+      text = render(value);
+    } catch {
+      text ??= "<unprintable value>";
+    }
+  }
+  return escapeControls(text);
 }
 
 function escapeControls(value: string): string {
