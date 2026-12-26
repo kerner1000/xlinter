@@ -1,0 +1,14 @@
+options:
+  index: README.md
+  scope:
+    include: ["**/*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: docs/README.md
+      kind: absence
+      messageIncludes: not linked from README.md
+    - file: README.md
+      kind: mismatch
+      line: 4
+      messageIncludes: sub/README.md, which does not exist

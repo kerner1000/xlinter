@@ -1,0 +1,8 @@
+options:
+  index: "!index.md"
+  scope:
+    include: ["*.md"]
+    exclude: ["index.md"]
+expected:
+  outcome: pass
+  findings: []
