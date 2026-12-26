@@ -214,12 +214,18 @@ describe("plugin rules", () => {
     expect(result.notes).toEqual([]);
   });
 
-  it("keeps the file system's error code for a rule that catches the error", async () => {
-    const result = await lintWith(
-      "await ctx.readText(t).catch((e) => ctx.note([t.relPath, e.code, e.cause.code].join(' ')));",
-    );
+  it("keeps the code, cause and unprefixed message for a rule that catches a read error", async () => {
+    const result = await lintWith(`
+      await ctx.readText(t).catch((e) => {
+        ctx.note([t.relPath, e.code, e.cause.code].join(" "));
+        ctx.note(e.message);
+      });
+    `);
     expect(result.findings).toEqual([]);
-    expect(result.notes.map((n) => n.message)).toEqual(["a.md ENOENT ENOENT"]);
+    expect(result.notes.map((n) => n.message)).toEqual([
+      "a.md ENOENT ENOENT",
+      "ENOENT: no such file or directory",
+    ]);
   });
 
   it("still reports a rule's own error as a crash, even a file system error", async () => {
