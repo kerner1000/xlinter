@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getVersion as getMarkdownlintVersion } from "markdownlint";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RunResult } from "../../src/index.js";
+import { engineVersion, type RunResult } from "../../src/index.js";
 import { builtinRules } from "../../src/rule/registry.js";
 
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -901,6 +901,30 @@ describe("built CLI (dist/cli/main.js)", () => {
           },
         ],
       });
+    });
+  });
+
+  it("reports an unmet engine range before the schema errors, in human and JSON output", async () => {
+    const dir = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-engine-unmet-")));
+    fixtureDirs.push(dir);
+    const file = path.join(dir, ".xlinter.yaml");
+    await writeFile(file, 'version: 1\nengine: ">=99.0.0"\nfutureKey: true\n');
+    const unmet = `config requires engine ">=99.0.0" but this xlinter is ${engineVersion()}`;
+    const unknownKey = 'Unrecognized key: "futureKey"';
+
+    expect(await runCli([], dir)).toEqual({
+      code: 2,
+      stdout: "",
+      stderr: `config error: ${unmet} (${file})\nconfig error: ${unknownKey} (${file})\n`,
+    });
+    const json = await runCli(["--format", "json"], dir);
+    expect(json).toMatchObject({ code: 2, stderr: "" });
+    expect(JSON.parse(json.stdout)).toEqual({
+      schemaVersion: 1,
+      configErrors: [
+        { message: unmet, file },
+        { message: unknownKey, file },
+      ],
     });
   });
 

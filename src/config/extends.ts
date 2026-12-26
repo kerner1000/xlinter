@@ -40,7 +40,7 @@ export async function loadConfig(
 ): Promise<ResolvedConfig> {
   const layers: RawConfig[] = [];
   const visited = new Set<string>();
-  await loadLayer(path.resolve(entryFile), [], visited, layers);
+  await loadLayer(path.resolve(entryFile), engineVersion, [], visited, layers);
   const hasOverrides = layers.some((l) => Object.keys(l.adapters.markdownlint?.rules ?? {}).length > 0);
   const lookup = hasOverrides
     ? await loadMarkdownlintRules().catch((e: unknown) => e instanceof Error ? e : new Error(String(e)))
@@ -55,18 +55,37 @@ export async function loadConfig(
     if (!parsed.ok) {
       throw XlinterConfigError.single(parsed.error, { file: resolved.file, path: "engine" });
     }
-    if (!satisfiesClauses(engineVersion, parsed.clauses)) {
-      throw XlinterConfigError.single(
-        `config requires engine "${resolved.engine}" but this xlinter is ${engineVersion}`,
-        { file: resolved.file },
-      );
-    }
+    const unmet = unmetEngineMessage(resolved.engine, engineVersion);
+    if (unmet !== undefined) throw XlinterConfigError.single(unmet, { file: resolved.file });
   }
   return resolved;
 }
 
+/** The error for a valid range that `engineVersion` does not satisfy; undefined for any other. */
+function unmetEngineMessage(range: string, engineVersion: string): string | undefined {
+  const parsed = parseEngineRange(range);
+  if (!parsed.ok || satisfiesClauses(engineVersion, parsed.clauses)) return undefined;
+  return `config requires engine "${range}" but this xlinter is ${engineVersion}`;
+}
+
+/**
+ * Validate one layer. A layer written for another xlinter version can fail the schema for that
+ * reason alone, so its own unmet engine range is reported before the schema errors.
+ */
+function validateLayer(data: unknown, file: string, engineVersion: string): RawConfig {
+  try {
+    return validateRawConfig(data, file);
+  } catch (e) {
+    const engine = (data as { engine?: unknown } | null)?.engine;
+    const unmet = typeof engine === "string" ? unmetEngineMessage(engine, engineVersion) : undefined;
+    if (!(e instanceof XlinterConfigError) || unmet === undefined) throw e;
+    throw new XlinterConfigError([{ message: unmet, file }, ...e.details]);
+  }
+}
+
 async function loadLayer(
   file: string,
+  engineVersion: string,
   stack: string[],
   visited: Set<string>,
   out: RawConfig[],
@@ -102,11 +121,11 @@ async function loadLayer(
       file: real,
     });
   }
-  const raw = validateRawConfig(data, real);
+  const raw = validateLayer(data, real, engineVersion);
 
   for (const spec of raw.extends) {
     const resolvedSpec = await resolveExtend(spec, real);
-    await loadLayer(resolvedSpec, [...stack, real], visited, out);
+    await loadLayer(resolvedSpec, engineVersion, [...stack, real], visited, out);
   }
   out.push(raw);
 }
