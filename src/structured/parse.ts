@@ -69,8 +69,13 @@ export function parseStructured(
     case "yaml": {
       const lineCounter = new LineCounter();
       const merge = format === "yaml";
-      const doc = parseDocument(content, { lineCounter, keepSourceTokens: true, merge });
-      throwOnErrors(doc, file, lineCounter);
+      const doc = parseDocument(content, {
+        lineCounter,
+        keepSourceTokens: true,
+        merge,
+        prettyErrors: false,
+      });
+      throwOnErrors(doc, file, lineCounter, 0, embedded !== undefined);
       if (format === "json") {
         // Enforce actual JSON syntax: the YAML parser is laxer; re-check with JSON.parse.
         try {
@@ -102,8 +107,9 @@ export function parseStructured(
         lineCounter,
         keepSourceTokens: true,
         merge: true,
+        prettyErrors: false,
       });
-      for (const d of docs) throwOnErrors(d, file, lineCounter);
+      for (const d of docs) throwOnErrors(d, file, lineCounter, 0, embedded !== undefined);
       return makeDoc(
         file,
         docs.map((d, i) => {
@@ -125,8 +131,13 @@ export function parseStructured(
         throw new DocParseError("no frontmatter block found", file, 1);
       }
       const lineCounter = new LineCounter();
-      const doc = parseDocument(fm.block, { lineCounter, keepSourceTokens: true, merge: true });
-      throwOnErrors(doc, file, lineCounter, fm.lineOffset);
+      const doc = parseDocument(fm.block, {
+        lineCounter,
+        keepSourceTokens: true,
+        merge: true,
+        prettyErrors: false,
+      });
+      throwOnErrors(doc, file, lineCounter, fm.lineOffset, embedded !== undefined);
       const { value, lookup, orderOf } = convertDocument(doc, file, lineCounter, fm.lineOffset);
       const base = positionLookup(lookup, lineCounter);
       const offset: PositionOf = (path) => {
@@ -240,28 +251,31 @@ function throwOnErrors(
   file: string,
   lineCounter: LineCounter,
   lineOffset = 0,
+  embedded = false,
 ): void {
   const err = doc.errors[0];
   if (err) {
-    const line = err.linePos?.[0]?.line;
+    const pos = err.pos[0] >= 0 ? lineCounter.linePos(err.pos[0]) : undefined;
     // The line in the file, or in the string when the content is a decoded one.
-    const contentLine = line === undefined ? undefined : line + lineOffset;
+    const contentLine = pos === undefined ? undefined : pos.line + lineOffset;
+    const scope = embedded ? " of the embedded string" : "";
     // yaml reports a second document after the errors of the first one, so this
     // is the first error only when the first document is well formed. Its own
     // message names a function of the library.
     if (err.code === "MULTIPLE_DOCS") {
       throw new MultipleDocumentsError(
         "expected a single YAML document, but a second one starts" +
-          (contentLine === undefined ? "" : ` at line ${contentLine}`),
+          (contentLine === undefined ? "" : ` at line ${contentLine}${scope}`),
         file,
         contentLine,
       );
     }
-    throw new DocParseError(
-      err.message.split("\n")[0] ?? err.message,
-      file,
-      contentLine,
-    );
+    const detail = err.message.split("\n")[0] ?? err.message;
+    const location =
+      contentLine === undefined || pos === undefined
+        ? ""
+        : ` at line ${contentLine}, column ${pos.col}${scope}`;
+    throw new DocParseError(`${detail}${location}`, file, contentLine);
   }
   checkMerges(doc, (message, node) => {
     throw new DocParseError(message, file, lineOf(node, lineCounter, lineOffset));
