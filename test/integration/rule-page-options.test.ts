@@ -57,8 +57,9 @@ describe.each(builtinRules.map((rule) => ({ type: rule.type, meta: rule.meta }))
   "$type rule page",
   ({ meta }) => {
     const page = readFileSync(meta.docsFile, "utf8");
-    // The published schema uses the same direction: an option with a default is not required.
-    const schema = z.toJSONSchema(meta.optionsSchema, { io: "input" });
+    // Converted as for the published schema: an option with a default is not required, and a
+    // type JSON Schema cannot express becomes "any" instead of an error.
+    const schema = z.toJSONSchema(meta.optionsSchema, { io: "input", unrepresentable: "any" });
 
     it("has a row for every option and for no other", () => {
       const documented = new Set(documentedOptions(page).map(({ name }) => name.split(".")[0]));

@@ -110,8 +110,8 @@ Evaluation notes:
   the value shows it as JSON, so the two can differ. A string is read unchanged, and a number,
   boolean or `null` as JavaScript prints it (`1.0` is `1`). An array is read as its elements joined
   by commas, without brackets or quotes: `[a, b, [c, d]]` is `a,b,c,d`, and a `null` element is
-  empty text. A mapping is always `[object Object]`, whatever it contains, so point `path` at a
-  scalar inside it.
+  empty text. A mapping such as `{ name: example-app }` is read as `[object Object]`, not as its
+  fields, so point `path` at a scalar inside it.
 - `containsCount` counts non-overlapping occurrences in the stringified value. For example,
   `aa` occurs once in `aaa` and twice in `aaaa`.
 - A file that cannot be read or parsed, such as a dangling symlink or a YAML alias without an
