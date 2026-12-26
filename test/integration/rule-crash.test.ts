@@ -9,8 +9,10 @@ import { defineRule, lintProject, type RunResult } from "../../src/index.js";
 import { runFixtureCase } from "../../src/testing/harness.js";
 
 /**
- * A rule can throw any value, not only an Error. Whatever it throws is a crash of that rule: the
- * run goes on and reports the crash under the rule's onUnobservable policy.
+ * A rule can throw any value, not only an Error. The crash handler describes what was thrown
+ * without failing itself, so the run goes on and reports the crash under the rule's onUnobservable
+ * policy. A value that fails the `instanceof` checks ahead of the crash handler, such as a revoked
+ * Proxy, still ends the run and is not covered here.
  */
 
 const cliPath = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
@@ -48,9 +50,13 @@ function project(check: string, onUnobservable: "error" | "skipped" = "error"): 
   });
 }
 
-const note = (detail: string | RegExp) => [
-  { ruleId: "local/probe", message: expect.stringMatching(detail) },
-];
+/** The crash note: its exact detail, or a pattern for the whole message. */
+const note = (detail: string | RegExp) => [{
+  ruleId: "local/probe",
+  message: typeof detail === "string"
+    ? `internal error in local/probe: ${detail}`
+    : expect.stringMatching(detail),
+}];
 const crashFinding = (message: string) => [{
   ruleId: "local/probe", ruleType: "./pack.mjs:probe", severity: "error", kind: "unobservable",
   message: `rule implementation crashed: ${message}`, locator: { file: "." },
@@ -60,29 +66,35 @@ const crashFinding = (message: string) => [{
 const UNPRINTABLE = "<unprintable thrown value>";
 
 describe("a rule that throws a value that is not an Error", () => {
-  const thrown: [name: string, check: string, detail: string][] = [
-    ["null", "throw null;", "null"],
-    ["undefined", "throw undefined;", "undefined"],
-    ["a rejection without a reason", "await Promise.reject();", "undefined"],
-    ["an object without a prototype", "throw Object.create(null);", UNPRINTABLE],
-    ["an object whose toString throws", "throw { toString() { throw new Error('no'); } };", UNPRINTABLE],
-    ["an object whose stack throws", "throw { get stack() { throw new Error('no'); } };", UNPRINTABLE],
+  const no = "throw new Error('no');";
+  const thrown: [name: string, check: string, detail: string, message: string][] = [
+    ["null", "throw null;", "null", "undefined"],
+    ["undefined", "throw undefined;", "undefined", "undefined"],
+    ["a rejection without a reason", "await Promise.reject();", "undefined", "undefined"],
+    ["an object without a prototype", "throw Object.create(null);", UNPRINTABLE, "undefined"],
+    ["an object whose toString throws", `throw { toString() { ${no} } };`, UNPRINTABLE, "undefined"],
+    ["an object whose stack throws", `throw { get stack() { ${no} } };`, UNPRINTABLE, "undefined"],
+    ["an object whose message throws", `throw { get message() { ${no} } };`, "[object Object]", UNPRINTABLE],
+    ["a message that cannot be printed", `throw { message: { toString() { ${no} } } };`, "[object Object]", UNPRINTABLE],
+    ["a symbol as the message", 'throw { message: Symbol("m") };', "[object Object]", "Symbol(m)"],
+    ["a symbol as the stack", 'throw { stack: Symbol("s") };', "Symbol(s)", "undefined"],
+    ["an error with a symbol as its message", 'throw Object.assign(new Error("x"), { message: Symbol("m") });', UNPRINTABLE, "Symbol(m)"],
   ];
 
-  it.each(thrown)("reports %s as a crash of the rule", async (_name, check, detail) => {
+  it.each(thrown)("reports %s as a crash of the rule", async (_name, check, detail, message) => {
     const result = await lintProject({ cwd: await project(check) });
-    expect(result.findings).toEqual(crashFinding("undefined"));
-    expect(result.notes).toEqual(note(`^internal error in local/probe: ${detail}$`));
+    expect(result.findings).toEqual(crashFinding(message));
+    expect(result.notes).toEqual(note(detail));
     expect(result.failed).toBe(true);
   });
 
-  it.each(thrown)("skips a fail-open rule that throws %s", async (_name, check, detail) => {
+  it.each(thrown)("skips a fail-open rule that throws %s", async (_name, check, detail, message) => {
     const result = await lintProject({ cwd: await project(check, "skipped") });
     expect(result.instances).toMatchObject([
-      { outcome: "skipped", reason: "rule crashed: undefined" },
+      { outcome: "skipped", reason: `rule crashed: ${message}` },
     ]);
     expect(result.findings).toEqual([]);
-    expect(result.notes).toEqual(note(`^internal error in local/probe: ${detail}$`));
+    expect(result.notes).toEqual(note(detail));
     expect(result.failed).toBe(false);
   });
 
@@ -127,9 +139,9 @@ describe("a rule that throws a value that is not an Error", () => {
 
 describe("a crash that was already reported", () => {
   it.each<[string, string | RegExp, string]>([
-    ['throw "boom";', "^internal error in local/probe: boom$", "undefined"],
-    ["throw 5;", "^internal error in local/probe: 5$", "undefined"],
-    ['throw { message: "m" };', /^internal error in local\/probe: \[object Object\]$/, "m"],
+    ['throw "boom";', "boom", "undefined"],
+    ["throw 5;", "5", "undefined"],
+    ['throw { message: "m" };', "[object Object]", "m"],
     ['throw new Error("boom");', /^internal error in local\/probe: Error: boom\n\s+at /, "boom"],
   ])("keeps its wording for %s", async (check, detail, message) => {
     const result = await lintProject({ cwd: await project(check) });
