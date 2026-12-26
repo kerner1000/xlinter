@@ -1,0 +1,10 @@
+# The file ends with a newline but has no blank line.
+options:
+  requireMatch: ['^$']
+include: ["message.txt"]
+expected:
+  outcome: error
+  findings:
+    - file: message.txt
+      kind: absence
+      messageIncludes: no line matches required pattern
