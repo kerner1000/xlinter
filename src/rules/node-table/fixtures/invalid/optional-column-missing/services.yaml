@@ -1,0 +1,10 @@
+services:
+  - name: api
+    port: 443
+  - name: legacy
+    port: 8443
+    tls: strict
+  - name: worker
+    port: 8080
+  - name: internal
+    port: 9090
