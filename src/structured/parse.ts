@@ -19,7 +19,7 @@ import {
   type Scalar,
 } from "yaml";
 import { toJS, type ToJSContext } from "yaml/util";
-import { DocParseError, type DocFormat } from "../rule/types.js";
+import { DocParseError, MultipleDocumentsError, type DocFormat } from "../rule/types.js";
 import {
   makeDoc,
   type DegradeReason,
@@ -244,10 +244,22 @@ function throwOnErrors(
   const err = doc.errors[0];
   if (err) {
     const line = err.linePos?.[0]?.line;
+    const fileLine = line === undefined ? undefined : line + lineOffset;
+    // yaml reports a second document after the errors of the first one, so this
+    // is the first error only when the first document is well formed. Its own
+    // message names a function of the library.
+    if (err.code === "MULTIPLE_DOCS") {
+      throw new MultipleDocumentsError(
+        "expected a single YAML document, but a second one starts" +
+          (fileLine === undefined ? "" : ` at line ${fileLine}`),
+        file,
+        fileLine,
+      );
+    }
     throw new DocParseError(
       err.message.split("\n")[0] ?? err.message,
       file,
-      line === undefined ? undefined : line + lineOffset,
+      fileLine,
     );
   }
   checkMerges(doc, (message, node) => {

@@ -1,0 +1,17 @@
+# `parse: yaml` reads exactly one document. A file with a second one is
+# well-formed YAML, so the finding names the format that reads it instead of
+# asking for a syntax fix.
+options:
+  parse: yaml
+  select: '$'
+  assert:
+    - path: '$.kind'
+      required: true
+include: ["two.yaml"]
+expected:
+  outcome: error
+  findings:
+    - file: two.yaml
+      kind: parse-error
+      line: 2
+      messageIncludes: expected a single YAML document
