@@ -669,14 +669,16 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
   };
 }
 
+const FRONTMATTER_OPEN = /^\uFEFF?---[ \t]*\r?$/;
+const FRONTMATTER_CLOSE = /^(?:---|\.\.\.)[ \t]*\r?$/;
+
 function extractFrontmatter(
   content: string,
 ): { block: string; lineOffset: number } | undefined {
   const lines = content.split("\n");
-  if (lines[0]?.trim() !== "---") return undefined;
+  if (!FRONTMATTER_OPEN.test(lines[0] ?? "")) return undefined;
   for (let i = 1; i < lines.length; i++) {
-    const t = lines[i]?.trim();
-    if (t === "---" || t === "...") {
+    if (FRONTMATTER_CLOSE.test(lines[i] ?? "")) {
       // The line break before the closing delimiter is not part of the block.
       // Splitting on "\n" leaves a CRLF break's "\r" behind; drop it as well.
       const block = lines.slice(1, i).join("\n").replace(/\r$/, "");
