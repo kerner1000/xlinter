@@ -42,16 +42,21 @@ adapters:
 | `rules`         | map of rule → severity or `off` | `{}`    | Per-rule severity overrides.                       |
 | `onUnavailable` | `error` \| `skipped`            | `error` | What an unloadable markdownlint library becomes.   |
 
-A config that extends another keeps each field it omits from the configs it extends, and merges
-`rules` by rule key. A default applies only when no config sets the field.
+A config inherits any fields it omits. A default applies only when no config sets the field.
 
 ## Severity overrides
 
-Keys of `rules` may be upstream rule ids (`MD013`) or any of their aliases (`line-length`), matched
-case-insensitively against all of a reported error's rule names; the first configured key that
-matches wins. `"off"` overrides are pushed down into the upstream config (the rule is set to
-`false`), so disabled rules are not even computed — with a post-lint filter as a safety net.
-Everything else falls back to the adapter-level `severity`.
+In `adapters.markdownlint.rules`, a rule ID and its aliases identify the same rule, regardless
+of case. Within one config, the first matching key wins. Across configs, the last config that
+mentions the rule wins. Other rules keep their inherited overrides.
+
+For example, if a preset sets `line-length: "off"` and the child sets `MD013: error`, xlinter
+reports line-length violations as errors. Adding `line-length: "off"` after `MD013: error` in
+that same child has no effect.
+
+Only a winning `"off"` sets the rule to `false` in the upstream config and filters out any
+remaining findings for it. A severity changes how xlinter reports a finding, leaving upstream
+options and disabled rules intact. Findings without an override use the adapter's `severity`.
 
 ## Output
 

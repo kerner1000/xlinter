@@ -3,7 +3,8 @@ import { lstat, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import * as catalog from "../../src/adapters/markdownlint/rule-catalog.js";
 import { lintProject, XlinterConfigError, type RunResult } from "../../src/index.js";
 
 const reposDir = fileURLToPath(new URL("./repos/", import.meta.url));
@@ -270,6 +271,26 @@ describe("lintProject end-to-end", () => {
         file: path.join(cwd, "base.yaml"),
       },
     ]);
+  });
+
+  it.each(["error", "skipped"])("honors markdownlint onUnavailable %s for a missing catalog", async (onUnavailable) => {
+    const cwd = await configDir({
+      ".xlinter.yaml": walkConfig({
+        adapters: { markdownlint: { onUnavailable, rules: { "line-length": "warn" } } },
+      }),
+      "doc.md": ["# Title"],
+    });
+    const load = vi.spyOn(catalog, "loadMarkdownlintRules").mockRejectedValueOnce(new Error("missing catalog"));
+    try {
+      const result = await lintProject({ cwd });
+      expect(result.failed).toBe(onUnavailable === "error");
+      expect(result.instances).toMatchObject([{ ruleId: "markdownlint", outcome: onUnavailable }]);
+      expect(result.findings).toMatchObject(onUnavailable === "skipped" ? [] : [
+        { kind: "unobservable", message: expect.stringContaining("missing catalog") },
+      ]);
+    } finally {
+      load.mockRestore();
+    }
   });
 
   it("lets a child layer override a parent markdownlint rule regardless of letter case", async () => {

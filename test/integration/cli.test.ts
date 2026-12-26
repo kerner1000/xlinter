@@ -295,6 +295,41 @@ describe("relative paths from an extended xlinter config", () => {
   });
 });
 
+describe("markdownlint rule overrides", () => {
+  it.each([
+    ["{}", "{ MD013: error }", "error"],
+    ['{ line-length: "off" }', "{ MD013: error }", "error"],
+    ['{ MD013: "off" }', "{ line-length: error }", "error"],
+    ["{ line-length: warn }", "{ MD013: error }", "error"],
+    ["{}", '{ MD013: error, line-length: "off" }', "error"],
+    ["{}", '{ LiNe-LeNgTh: error, md013: "off" }', "error"],
+    ["{}", '{ line-length: "off", MD013: error }', "off"],
+    ["{ MD013: error }", '{ Line-Length: "off" }', "off"],
+    ["{ line-length: warn }", '{ MD041: "off" }', "warn"],
+  ])("resolves parent %s and child %s to %s", async (parent, child, expected) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "xlinter-markdownlint-rules-"));
+    fixtureDirs.push(dir);
+    await writeFile(path.join(dir, "parent.yaml"),
+      `version: 1\nadapters:\n  markdownlint:\n    severity: note\n    rules: ${parent}\n`);
+    await writeFile(path.join(dir, "check.yaml"),
+      `version: 1\ndiscovery: walk\nextends: [./parent.yaml]\nadapters:\n  markdownlint:\n    rules: ${child}\n`);
+    await writeFile(path.join(dir, "a.md"), "# Title\n\n" + "word ".repeat(24) + "end\n");
+
+    const { code, stdout, stderr } = await runCli(["--config", "check.yaml", "--format", "json"], dir);
+    expect(stderr).toBe("");
+    const result = JSON.parse(stdout) as RunResult;
+    expect(result.schemaVersion).toBe(1);
+    expect(result.findings).toMatchObject(expected === "off" ? [] : [{
+      ruleId: "markdownlint/MD013",
+      sourceRuleId: "MD013",
+      sourceRuleAliases: ["line-length"],
+      severity: expected,
+    }]);
+    expect(result.failed).toBe(expected === "error");
+    expect(code).toBe(expected === "error" ? 1 : 0);
+  });
+});
+
 describe("markdownlint config files", () => {
   async function lintWithConfig(files: Record<string, string>, rules = "{}") {
     const dir = await mkdtemp(path.join(tmpdir(), "xlinter-markdownlint-"));
@@ -343,6 +378,17 @@ describe("markdownlint config files", () => {
       '{ MD013: "off" }',
     );
     expect(result).toEqual({ code: 0, findings: [] });
+  });
+
+  it("keeps upstream options and disabled rules when assigning severity by alias", async () => {
+    const result = await lintWithConfig(
+      { ".markdownlint.yaml": "MD041: false\nMD013: { line_length: 20 }\n" },
+      '{ line-length: warn, MD013: "off", first-line-h1: error }',
+    );
+    expect(result).toMatchObject({
+      code: 0,
+      findings: [{ ruleId: "markdownlint/MD013", severity: "warn" }],
+    });
   });
 
   it("treats an empty file as defaults even with xlinter overrides", async () => {

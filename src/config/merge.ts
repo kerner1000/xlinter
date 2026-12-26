@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { MarkdownlintRuleLookup } from "../adapters/markdownlint/rule-catalog.js";
 import type { Severity } from "../rule/types.js";
 import type {
   RawConfig,
@@ -27,7 +28,10 @@ import { XlinterConfigError } from "./types.js";
  *   `type` is immutable across layers; "off" disables (a later layer may
  *   re-enable by restating the entry).
  */
-export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
+export function mergeConfigs(
+  layers: readonly RawConfig[],
+  lookup: MarkdownlintRuleLookup | undefined,
+): ResolvedConfig {
   const last = layers[layers.length - 1];
   if (!last) throw XlinterConfigError.single("no configuration layers to merge");
 
@@ -42,7 +46,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
   let discovery: ResolvedConfig["discovery"] = "auto";
   let discoveryDefinedIn: string | undefined;
   let engine: string | undefined;
-  let markdownlint: ResolvedMarkdownlintAdapterConfig | undefined;
+  let markdownlint: Omit<ResolvedMarkdownlintAdapterConfig, "rules"> | undefined;
 
   for (const layer of layers) {
     if (layer.discovery !== undefined) {
@@ -69,7 +73,6 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
         : { value: a.config, definedIn: layer.file };
       markdownlint = {
         severity: a.severity ?? markdownlint?.severity ?? "error",
-        rules: mergeMarkdownlintRules(markdownlint?.rules, a.rules),
         onUnavailable: a.onUnavailable ?? markdownlint?.onUnavailable ?? "error",
         ...(config !== undefined ? { config } : {}),
       };
@@ -162,7 +165,9 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
       message: `unmatched "off" for rule instance "${ruleId}" in ${file}. Check the instance ID or preset.`,
     })),
     exemptions,
-    adapters: markdownlint ? { markdownlint } : {},
+    adapters: markdownlint
+      ? { markdownlint: { ...markdownlint, rules: mergeMarkdownlintRules(layers, lookup) } }
+      : {},
     plugins,
     file: last.file,
     ...(engine !== undefined ? { engine } : {}),
@@ -170,25 +175,22 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
 }
 
 /**
- * Merge `adapters.markdownlint.rules` case-insensitively across layers.
- * Within a single layer the first configured key wins; across layers a later
- * layer replaces any earlier key with the same lowercased spelling.
+ * The first spelling of a rule in each layer replaces the inherited winner.
+ * Unknown names keep their case-insensitive spelling identity.
  */
 function mergeMarkdownlintRules(
-  base: Record<string, Severity | "off"> | undefined,
-  override: Record<string, Severity | "off"> | undefined,
+  layers: readonly RawConfig[],
+  lookup: MarkdownlintRuleLookup | undefined,
 ): Record<string, Severity | "off"> {
-  const byLower = new Map<string, [string, Severity | "off"]>();
-  for (const [key, value] of Object.entries(base ?? {})) {
-    const lower = key.toLowerCase();
-    if (!byLower.has(lower)) byLower.set(lower, [key, value]);
+  const winners = new Map<string, [string, Severity | "off"]>();
+  for (const layer of layers) {
+    const seen = new Set<string>();
+    for (const [key, value] of Object.entries(layer.adapters.markdownlint?.rules ?? {})) {
+      const id = lookup?.(key)?.names[0] ?? key.toLowerCase();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      winners.set(id, [key, value]);
+    }
   }
-  const seenInOverride = new Set<string>();
-  for (const [key, value] of Object.entries(override ?? {})) {
-    const lower = key.toLowerCase();
-    if (seenInOverride.has(lower)) continue;
-    seenInOverride.add(lower);
-    byLower.set(lower, [key, value]);
-  }
-  return Object.fromEntries(byLower.values());
+  return Object.fromEntries(winners.values());
 }

@@ -88,11 +88,15 @@ Presets load left to right, including each preset's own parents before that pres
 config loads last. For `discovery`, `engine`, and the markdownlint adapter's `config`,
 `severity`, and `onUnavailable`, the last config that sets a value wins. A config that omits one
 of these keys keeps the value from the configs it extends. Layers accumulate `ignore`,
-`plugins`, `roots`, and `exemptions`, and merge the adapter's `rules` by rule key. Duplicate
-ignore patterns keep their first occurrence. Roots that name one directory count as one root, with
-the first declaration's spelling and `kind`. This includes paths that reach the directory through a
-symlink or, on a case-insensitive file system, in another letter case. A lint path can use any of
-those spellings.
+`plugins`, `roots`, and `exemptions`. Duplicate ignore patterns keep their first occurrence.
+Roots that name one directory count as one root, with the first declaration's spelling and
+`kind`. This includes paths that reach the directory through a symlink or, on a case-insensitive
+file system, in another letter case. A lint path can use any of those spellings.
+
+In [`adapters.markdownlint.rules`](adapters/markdownlint.md#severity-overrides), rule IDs and
+aliases match case-insensitively. The first matching key in each config wins, and the last
+config that specifies the rule wins across layers. For example, a child's `MD013: error`
+overrides a preset's `line-length: "off"`. Only a winning `"off"` disables the rule upstream.
 
 Defaults apply after merging. `discovery` is `auto`, and the adapter's `severity` and
 `onUnavailable` are `error`, when no config sets them. A config that omits `roots` or sets
