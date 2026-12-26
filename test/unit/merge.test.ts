@@ -245,6 +245,91 @@ describe("mergeConfigs — list and adapter merging", () => {
     expect(md?.severity).toBe("warn");
     expect(md?.onUnavailable).toBe("skipped");
   });
+
+  it("overrides inherited markdownlint rules case-insensitively and preserves unrelated keys", () => {
+    const parent = validateRawConfig(
+      {
+        version: 1,
+        adapters: {
+          markdownlint: {
+            rules: { md013: "off", MD001: "warn", "Line-Length": "note" },
+          },
+        },
+      },
+      "/cfg/parent.yaml",
+    );
+    const child = validateRawConfig(
+      {
+        version: 1,
+        adapters: {
+          markdownlint: {
+            rules: { MD013: "error", "line-length": "warn" },
+          },
+        },
+      },
+      "/cfg/child.yaml",
+    );
+    const md = mergeConfigs([parent, child]).adapters.markdownlint;
+    expect(md?.rules).toEqual({ MD013: "error", MD001: "warn", "line-length": "warn" });
+    expect(Object.keys(md?.rules ?? {})).toEqual(["MD013", "MD001", "line-length"]);
+  });
+
+  it("keeps the first key within a layer while letting a later layer override case-insensitively", () => {
+    const single = layer({
+      file: "/cfg/single.yaml",
+      adapters: { markdownlint: { rules: { md013: "warn", MD013: "error" } } },
+    });
+    expect(mergeConfigs([single]).adapters.markdownlint?.rules).toEqual({ md013: "warn" });
+
+    const parent = layer({
+      file: "/cfg/parent.yaml",
+      adapters: { markdownlint: { rules: { Md013: "note" } } },
+    });
+    const child = layer({
+      file: "/cfg/child.yaml",
+      adapters: { markdownlint: { rules: { MD013: "error", md013: "off" } } },
+    });
+    const md = mergeConfigs([single, parent, child]).adapters.markdownlint;
+    expect(md?.rules).toEqual({ MD013: "error" });
+    expect(Object.keys(md?.rules ?? {})).toEqual(["MD013"]);
+  });
+
+  it("merges prototype-named markdownlint rule keys safely", () => {
+    const parentRules: Record<string, "error" | "warn" | "note" | "off"> = Object.fromEntries([
+      ["constructor", "off"],
+      ["toString", "warn"],
+      ["__proto__", "off"],
+    ]);
+    const parent = layer({
+      file: "/cfg/parent.yaml",
+      adapters: { markdownlint: { rules: parentRules } },
+    });
+    const child = layer({
+      file: "/cfg/child.yaml",
+      adapters: { markdownlint: { rules: { CONSTRUCTOR: "error", __PROTO__: "warn" } } },
+    });
+    const md = mergeConfigs([parent, child]).adapters.markdownlint;
+    expect(md?.rules).toEqual(
+      Object.fromEntries([
+        ["CONSTRUCTOR", "error"],
+        ["toString", "warn"],
+        ["__PROTO__", "warn"],
+      ]),
+    );
+    expect(Object.getPrototypeOf(md?.rules)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).CONSTRUCTOR).toBeUndefined();
+
+    // Reverse: an own "__proto__" key in the child overrides parent's "__PROTO__" without
+    // altering the returned object's prototype or Object.prototype.
+    const reverseChild = layer({
+      file: "/cfg/reverse-child.yaml",
+      adapters: { markdownlint: { rules: parentRules } },
+    });
+    const reverseMd = mergeConfigs([child, reverseChild]).adapters.markdownlint;
+    expect(Object.getPrototypeOf(reverseMd?.rules)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(reverseMd?.rules, "__proto__")?.value).toBe("off");
+    expect(Object.keys(reverseMd?.rules ?? {})).toEqual(["constructor", "__proto__", "toString"]);
+  });
 });
 
 describe("mergeConfigs — keys a layer inherits", () => {

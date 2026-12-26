@@ -271,6 +271,63 @@ describe("lintProject end-to-end", () => {
       },
     ]);
   });
+
+  it("lets a child layer override a parent markdownlint rule regardless of letter case", async () => {
+    const longLine = "word ".repeat(20).trim();
+    const reenableDir = await configDir({
+      "base.yaml": [
+        "version: 1",
+        "discovery: walk",
+        "ignore: [.xlinter.yaml, base.yaml]",
+        "adapters:",
+        "  markdownlint:",
+        "    rules:",
+        '      md013: "off"',
+        '      md041: "off"',
+      ],
+      ".xlinter.yaml": [
+        "version: 1",
+        "extends: [./base.yaml]",
+        "adapters:",
+        "  markdownlint:",
+        "    rules:",
+        "      MD013: error",
+      ],
+      "doc.md": [longLine],
+    });
+    const reenabled = await lintProject({ cwd: reenableDir });
+    expect(reenabled.failed).toBe(true);
+    expect(reenabled.findings.map((f) => [f.ruleId, f.severity])).toEqual([
+      ["markdownlint/MD013", "error"],
+    ]);
+
+    const escalateDir = await configDir({
+      "base.yaml": [
+        "version: 1",
+        "discovery: walk",
+        "ignore: [.xlinter.yaml, base.yaml]",
+        "adapters:",
+        "  markdownlint:",
+        "    rules:",
+        "      md013: warn",
+        '      md041: "off"',
+      ],
+      ".xlinter.yaml": [
+        "version: 1",
+        "extends: [./base.yaml]",
+        "adapters:",
+        "  markdownlint:",
+        "    rules:",
+        "      MD013: error",
+      ],
+      "doc.md": [longLine],
+    });
+    const escalated = await lintProject({ cwd: escalateDir });
+    expect(escalated.failed).toBe(true);
+    expect(escalated.findings.map((f) => [f.ruleId, f.severity])).toEqual([
+      ["markdownlint/MD013", "error"],
+    ]);
+  });
 });
 
 describe("lintProject rules filter", () => {
