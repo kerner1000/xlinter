@@ -153,5 +153,8 @@ function locateOffset(file: string, text: string, offset: number): Locator {
       lineStart = i + 1;
     }
   }
-  return { file, line, column: offset - lineStart + 1 };
+  // A byte order mark that starts the file is not text, so what follows it on
+  // line 1 begins in column 1. A hit on the mark itself is in column 1 too.
+  const mark = line === 1 && offset > 0 && text.startsWith("\uFEFF") ? 1 : 0;
+  return { file, line, column: offset - lineStart + 1 - mark };
 }
