@@ -45,7 +45,8 @@ The literal key `__proto__` is reserved for row IDs, column names and cell names
 To check a document field with that name, use the cell selector `$['__proto__']`.
 
 Value checks are the shared assertion vocabulary (`eq`, `regex`, `enum`, `contains`,
-`notContains`, `notMatch`, `containsCount`, `scan`, `absent`) — see [nodes](nodes.md).
+`notContains`, `notMatch`, `containsCount`, `containsElement`, `scan`, `absent`) — see
+[nodes](nodes.md).
 
 Each column must bind to exactly one node per row. Setting `required: false` on the column
 allows zero matches. Multiple matches are always ambiguous.
