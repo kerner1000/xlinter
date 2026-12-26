@@ -35,7 +35,9 @@ the expanded regex fail to compile, such as `my-doc` inside a named group `(?<${
 
 Scanning details:
 
-- A leading frontmatter block (`---` ... `---` or `...`) is skipped entirely.
+- A leading UTF-8 BOM is stripped before scanning, and a leading frontmatter block (column-zero
+  `---` closed by a column-zero `---` or `...`) is skipped; an unclosed leading `---` is treated as
+  body content.
 - The Markdown parser identifies backtick and tilde fenced code blocks. An unclosed fence ends with
   its containing block or the document. Fence markers inside HTML blocks are literal text.
 - The first non-fenced line starting with `#` plus a space is taken as the H1; its text is trimmed

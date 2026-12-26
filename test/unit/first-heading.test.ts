@@ -7,8 +7,8 @@ import type { Target, TargetRoot } from "../../src/rule/types.js";
 
 /**
  * Edge cases the fixture harness cannot assert cleanly: non-LF line endings
- * (Git normalizes CRLF in checked-in fixtures), tab-indented fence lines, and exact
- * expected/found payload fields.
+ * (Git normalizes CRLF in checked-in fixtures), leading UTF-8 BOMs, tab-indented
+ * fence lines, and exact expected/found payload fields.
  */
 
 async function runFirstHeading(relPath: string, content: string, pattern = "^${stem}$") {
@@ -137,5 +137,110 @@ describe("first-heading fence and CRLF edge cases", () => {
       locator: { file: "guide.md", line: 1 },
       found: "no H1",
     });
+  });
+});
+
+describe("first-heading frontmatter boundary and BOM edge cases", () => {
+  it("treats an unclosed leading thematic break as body content", async () => {
+    const content = ["---", "", "# guide", ""].join("\n");
+    const inv = await runFirstHeading("guide.md", content);
+    expect(inv.findings).toEqual([]);
+  });
+
+  it("reports the real H1 line after an unclosed leading thematic break", async () => {
+    const content = ["---", "", "# Wrong Title", ""].join("\n");
+    const inv = await runFirstHeading("guide.md", content);
+    expect(inv.findings).toHaveLength(1);
+    expect(inv.findings[0]).toMatchObject({
+      kind: "mismatch",
+      locator: { file: "guide.md", line: 3 },
+      expected: "^guide$",
+      found: "Wrong Title",
+    });
+  });
+
+  it("stops on a lower heading after an unclosed leading thematic break", async () => {
+    const content = ["---", "", "## Subheading", "# guide", ""].join("\n");
+    const inv = await runFirstHeading("guide.md", content);
+    expect(inv.findings).toHaveLength(1);
+    expect(inv.findings[0]).toMatchObject({
+      kind: "absence",
+      locator: { file: "guide.md", line: 1 },
+      found: "no H1",
+    });
+  });
+
+  it("strips a leading UTF-8 BOM before checking line 1 headings", async () => {
+    const valid = await runFirstHeading("guide.md", "\uFEFF# guide\n");
+    expect(valid.findings).toEqual([]);
+
+    const mismatch = await runFirstHeading("guide.md", "\uFEFF# Wrong\n");
+    expect(mismatch.findings).toHaveLength(1);
+    expect(mismatch.findings[0]).toMatchObject({
+      kind: "mismatch",
+      locator: { file: "guide.md", line: 1 },
+      expected: "^guide$",
+      found: "Wrong",
+    });
+
+    const lower = await runFirstHeading("guide.md", "\uFEFF## Wrong\n# guide\n");
+    expect(lower.findings).toHaveLength(1);
+    expect(lower.findings[0]).toMatchObject({
+      kind: "absence",
+      locator: { file: "guide.md", line: 1 },
+      found: "no H1",
+    });
+  });
+
+  it("strips a leading UTF-8 BOM before frontmatter", async () => {
+    const lf = await runFirstHeading(
+      "guide.md",
+      ["\uFEFF---", "title: x", "# yaml comment", "---", "# guide", ""].join("\n"),
+    );
+    expect(lf.findings).toEqual([]);
+
+    const crlf = await runFirstHeading(
+      "guide.md",
+      ["\uFEFF---", "title: x", "# yaml comment", "...", "# guide", ""].join("\r\n"),
+    );
+    expect(crlf.findings).toEqual([]);
+  });
+
+  it("does not treat an indented --- on line 1 as frontmatter", async () => {
+    const content = ["  ---", "# guide", "---", ""].join("\n");
+    const inv = await runFirstHeading("guide.md", content);
+    expect(inv.findings).toEqual([]);
+  });
+
+  it("does not close frontmatter on indented --- or ... inside a YAML block scalar", async () => {
+    const withDashes = [
+      "---",
+      "title: x",
+      "body: |",
+      "  ---",
+      "# yaml comment after indented dashes",
+      "---",
+      "# guide",
+      "",
+    ].join("\n");
+    expect((await runFirstHeading("guide.md", withDashes)).findings).toEqual([]);
+
+    const withDots = [
+      "---",
+      "title: x",
+      "body: |",
+      "  ...",
+      "# yaml comment after indented dots",
+      "...",
+      "# guide",
+      "",
+    ].join("\n");
+    expect((await runFirstHeading("guide.md", withDots)).findings).toEqual([]);
+  });
+
+  it("allows trailing spaces and tabs on column-zero frontmatter delimiters", async () => {
+    const content = ["---  \t", "title: x", "# yaml comment", "... \t", "# guide", ""].join("\n");
+    const inv = await runFirstHeading("guide.md", content);
+    expect(inv.findings).toEqual([]);
   });
 });

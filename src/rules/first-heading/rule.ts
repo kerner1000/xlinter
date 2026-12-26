@@ -53,6 +53,17 @@ function collectFencedCodeLines(tokens: readonly MicromarkToken[], lines: Set<nu
   }
 }
 
+const FRONTMATTER_OPEN = /^---[ \t]*$/;
+const FRONTMATTER_CLOSE = /^(?:---|\.\.\.)[ \t]*$/;
+
+function skipFrontmatter(lines: readonly string[]): number {
+  if (!FRONTMATTER_OPEN.test(lines[0] ?? "")) return 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (FRONTMATTER_CLOSE.test(lines[i] ?? "")) return i + 1;
+  }
+  return 0;
+}
+
 export const firstHeadingRule = defineRule<z.infer<typeof options>>({
   type: "first-heading",
   meta: {
@@ -64,24 +75,14 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
   },
   async check(ctx) {
     for (const target of ctx.targets) {
-      const text = await readTextOrReport(ctx, target);
-      if (text === undefined) continue;
+      const rawText = await readTextOrReport(ctx, target);
+      if (rawText === undefined) continue;
+      const text = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;
       const lines = text.split(/\r\n|\r|\n/);
-      let i = 0;
-      // Skip a leading frontmatter block.
-      if (lines[0]?.trim() === "---") {
-        for (i = 1; i < lines.length; i++) {
-          const t = lines[i]?.trim();
-          if (t === "---" || t === "...") {
-            i += 1;
-            break;
-          }
-        }
-      }
-      const bodyStart = i;
+      const bodyStart = skipFrontmatter(lines);
       const fencedLines = fencedCodeLines(lines.slice(bodyStart).join("\n"));
       let h1: { text: string; line: number } | undefined;
-      for (; i < lines.length; i++) {
+      for (let i = bodyStart; i < lines.length; i++) {
         if (fencedLines.has(i - bodyStart + 1)) continue;
         const line = lines[i] ?? "";
         if (line.startsWith("# ")) {

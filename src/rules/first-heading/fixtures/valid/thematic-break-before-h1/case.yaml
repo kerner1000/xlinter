@@ -1,0 +1,7 @@
+# A leading thematic break without a closing delimiter is body content, not frontmatter.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []
