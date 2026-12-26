@@ -33,7 +33,10 @@ export async function runRules(opts: RulesCliOptions): Promise<number> {
   if (opts.format === "json") {
     process.stdout.write(JSON.stringify({ schemaVersion: 1, ruleTypes: rows }, null, 2) + "\n");
   } else {
-    const typeWidth = Math.max(22, ...rows.map((r) => r.type.length));
+    let typeWidth = 22;
+    for (const r of rows) {
+      if (r.type.length > typeWidth) typeWidth = r.type.length;
+    }
     for (const r of rows) {
       process.stdout.write(
         `${r.type.padEnd(typeWidth)} ${r.defaultSeverity.padEnd(6)} ${r.summary}\n`,
