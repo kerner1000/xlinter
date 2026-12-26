@@ -23,6 +23,7 @@ async function tempProject(ruleConfig: Record<string, unknown>, ruleType = "prob
 const base = { summary: "s", docsFile: "/dev/null", defaultSeverity: "error", remediation: "r", onUnobservable: "error" };
 export const rules = [
   { type: "probe", meta: { ...base, optionsSchema: z.strictObject({ mode: z.union([z.literal("all"), z.strictObject({ only: z.enum(["first", "last"]) })]) }) }, async check() {} },
+  { type: "shared-key", meta: { ...base, optionsSchema: z.strictObject({ o: z.union([z.strictObject({ kind: z.literal("x"), n: z.number() }), z.strictObject({ kind: z.literal("y"), n: z.number() })]) }) }, async check() {} },
   { type: "root-union", meta: { ...base, optionsSchema: z.union([z.string(), z.number()]) }, async check() {} },
 ];`,
   );
@@ -59,6 +60,10 @@ describe("plugin rule option union errors", () => {
     ["reports multiple issues from an entered union branch", { mode: { only: "middle", extra: 1 } }, "probe", [
       { message: msg("probe", 'Invalid option: expected one of "first"|"last"'), path: "rules.local/probe.mode.only" },
       { message: msg("probe", 'Unrecognized key: "extra"'), path: "rules.local/probe.mode" },
+    ]],
+    ["reports an error that two union branches share once", { o: { kind: "x", n: "1" } }, "shared-key", [
+      { message: msg("shared-key", "Invalid input: expected number, received string"), path: "rules.local/probe.o.n" },
+      { message: msg("shared-key", 'Invalid input: expected "y"'), path: "rules.local/probe.o.kind" },
     ]],
     ["omits path for a root-level union rejection", {}, "root-union", [
       { message: msg("root-union", "Invalid input: expected string or number") },

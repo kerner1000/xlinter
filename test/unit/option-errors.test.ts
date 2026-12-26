@@ -44,6 +44,12 @@ const discriminatedSchema = z.strictObject({
     z.strictObject({ kind: z.literal("b"), y: z.string() }),
   ]),
 });
+const sharedKeySchema = z.strictObject({
+  o: z.union([
+    z.strictObject({ kind: z.literal("x"), n: z.number() }),
+    z.strictObject({ kind: z.literal("y"), n: z.number() }),
+  ]),
+});
 
 const p = (tail: string) => `options invalid for probe: ${tail}`;
 
@@ -69,6 +75,21 @@ describe("rule option union errors in the fixture harness", () => {
       [p("kinded.kind: Invalid discriminator value. Expected 'a' | 'b'")]],
     ["discriminated union bad branch field", discriminatedSchema, { kinded: { kind: "a", x: "bad" } },
       [p("kinded.x: Invalid input: expected number, received string")]],
+    ["an error that two entered branches share once", sharedKeySchema, { o: { kind: "x", n: "1" } },
+      [p("o.n: Invalid input: expected number, received string"), p('o.kind: Invalid input: expected "y"')]],
+    ["an error that nested unions share once",
+      z.strictObject({ w: z.union([sharedKeySchema, sharedKeySchema.extend({ extra: z.string() })]) }),
+      { w: { o: { kind: "x", n: "1" } } },
+      [p("w.o.n: Invalid input: expected number, received string"), p('w.o.kind: Invalid input: expected "y"'),
+        p("w.extra: Invalid input: expected string, received undefined")]],
+    ["different errors at one path from two branches",
+      z.strictObject({ o: z.union([z.strictObject({ n: z.number() }), z.strictObject({ n: z.boolean() })]) }),
+      { o: { n: "1" } },
+      [p("o.n: Invalid input: expected number, received string"), p("o.n: Invalid input: expected boolean, received string")]],
+    ["one message at two paths",
+      z.strictObject({ o: z.union([z.strictObject({ a: z.number(), b: z.number() }), z.literal("off")]) }),
+      { o: { a: "1", b: "1" } },
+      [p("o.a: Invalid input: expected number, received string"), p("o.b: Invalid input: expected number, received string")]],
     ["custom error message on union",
       z.strictObject({ mode: z.union([z.literal("all"), z.strictObject({ only: z.enum(["first", "last"]) })], { error: "custom union error" }) }),
       { mode: { only: "middle" } }, [p("mode: custom union error")]],
