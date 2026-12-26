@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineRule, lintProject, type RunResult } from "../../src/index.js";
-import { runFixtureCase } from "../../src/testing/harness.js";
+import { runFixtureCase, runRuleOnDir } from "../../src/testing/harness.js";
 
 /**
  * A rule can throw any value, not only an Error. The crash handler describes what was thrown
@@ -44,7 +44,7 @@ function project(check: string, onUnobservable: "error" | "skipped" = "error"): 
           onUnobservable: "${onUnobservable}",
           optionsSchema: { safeParse: (v) => ({ success: true, data: v }) },
         },
-        async check() { ${check} },
+        async check(ctx) { ${check} },
       }];`,
     "a.md": "# A\n",
   });
@@ -64,6 +64,16 @@ const crashFinding = (message: string) => [{
 }];
 
 const UNPRINTABLE = "<unprintable thrown value>";
+
+function runCli(cwd: string, ...args: string[]) {
+  return new Promise<{
+    code: number | string | null | undefined; stdout: string; stderr: string;
+  }>((resolve) => {
+    execFile(process.execPath, [cliPath, ...args], { cwd, timeout: 20_000 }, (error, stdout, stderr) =>
+      resolve({ code: error ? error.code : 0, stdout, stderr }),
+    );
+  });
+}
 
 describe("a rule that throws a value that is not an Error", () => {
   const no = "throw new Error('no');";
@@ -124,14 +134,7 @@ describe("a rule that throws a value that is not an Error", () => {
 
   it("exits 1 from the built CLI with the result on stdout", async () => {
     const cwd = await project("throw null;");
-    const { code, stdout, stderr } = await new Promise<{
-      code: number | string | null | undefined; stdout: string; stderr: string;
-    }>((resolve) => {
-      execFile(
-        process.execPath, [cliPath, "--format", "json"], { cwd, timeout: 20_000 },
-        (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }),
-      );
-    });
+    const { code, stdout, stderr } = await runCli(cwd, "--format", "json");
     expect({ code, stderr }).toEqual({ code: 1, stderr: "" });
     expect((JSON.parse(stdout) as RunResult).findings).toEqual(crashFinding("undefined"));
   });
@@ -151,5 +154,133 @@ describe("a crash that was already reported", () => {
     expect(skipped.instances).toMatchObject([
       { outcome: "skipped", reason: `rule crashed: ${message}` },
     ]);
+  });
+});
+
+describe("a rule that passes malformed input to report or note", () => {
+  const at = 'locator: { file: "a.md" }';
+  const noFile = "ctx.report: locator.file must be a string, got undefined";
+  const malformed: [name: string, check: string, message: string][] = [
+    ["a report without a locator", 'ctx.report({ kind: "mismatch", message: "m" });', noFile],
+    ["an absence without a locator", 'ctx.report({ kind: "absence", message: "m" });', noFile],
+    ["an empty locator", 'ctx.report({ kind: "mismatch", message: "m", locator: {} });', noFile],
+    ["an empty locator on a warning", 'ctx.report({ kind: "mismatch", severity: "warn", message: "m", locator: {} });', noFile],
+    ["a path as the locator", 'ctx.report({ kind: "mismatch", message: "m", locator: "a.md" });', noFile],
+    ["a target as the locator", 'ctx.report({ kind: "mismatch", message: "m", locator: ctx.targets[0] });', noFile],
+    ["a file that is not a string", 'ctx.report({ kind: "mismatch", message: "m", locator: { file: 5 } });', "ctx.report: locator.file must be a string, got number"],
+    ["a note with an empty locator", 'ctx.note("n", {});', "ctx.note: locator.file must be a string, got undefined"],
+    ["a note with a file that is not a string", 'ctx.note("n", { file: 5 });', "ctx.note: locator.file must be a string, got number"],
+    ["a note without a message", "ctx.note();", "ctx.note: message is missing"],
+    ["an unknown severity", `ctx.report({ kind: "mismatch", severity: "critical", message: "m", ${at} });`, 'ctx.report: severity must be one of "error", "warn", "note", got "critical"'],
+    ["an unknown kind", `ctx.report({ kind: "nope", message: "m", ${at} });`, 'ctx.report: kind must be one of "absence", "mismatch", "forbidden", "parse-error", "unobservable", "other", got "nope"'],
+    ["a report without a message", `ctx.report({ kind: "mismatch", ${at} });`, "ctx.report: message is missing"],
+    ["a report without any input", "ctx.report();", noFile],
+  ];
+
+  it.each(malformed)("exits 1 in every run form for %s", async (_name, check, message) => {
+    const cwd = await project(check);
+    const [human, json, narrowed] = await Promise.all([
+      runCli(cwd), runCli(cwd, "--format", "json"), runCli(cwd, "--format", "json", "."),
+    ]);
+    expect([human, json, narrowed].map(({ code, stderr }) => ({ code, stderr }))).toEqual(
+      Array(3).fill({ code: 1, stderr: "" }),
+    );
+    expect(human.stdout).toContain(`rule implementation crashed: ${message}`);
+    for (const { stdout } of [json, narrowed]) {
+      const result = JSON.parse(stdout) as RunResult;
+      expect(result.findings).toEqual(crashFinding(message));
+      expect(result.notes).toHaveLength(1);
+      expect(result.notes[0]?.message).toContain(`internal error in local/probe: TypeError: ${message}\n`);
+    }
+  });
+
+  it.each(malformed)("skips a fail-open rule for %s", async (_name, check, message) => {
+    const result = await lintProject({ cwd: await project(check, "skipped") });
+    expect(result.instances).toMatchObject([
+      { outcome: "skipped", reason: `rule crashed: ${message}` },
+    ]);
+    expect(result.findings).toEqual([]);
+    expect(result.failed).toBe(false);
+  });
+
+  it("is a crash even if the rule catches the error", async () => {
+    const result = await lintProject({ cwd: await project("try { ctx.report({}); } catch {}") });
+    expect(result.findings).toEqual(crashFinding(noFile));
+  });
+
+  it("handles another exception that escapes after a caught one as usual", async () => {
+    const check = 'try { ctx.report({}); } catch {} throw new Error("later");';
+    const result = await lintProject({ cwd: await project(check) });
+    expect(result.findings).toEqual(crashFinding("later"));
+  });
+
+  it("keeps what the rule reported before", async () => {
+    const check = `
+      ctx.note("first");
+      ctx.report({ kind: "mismatch", message: "kept", ${at} });
+      ctx.report({ kind: "mismatch", message: "malformed" });`;
+    const result = await lintProject({ cwd: await project(check) });
+    expect(result.findings.map((f) => f.message)).toEqual([
+      `rule implementation crashed: ${noFile}`, "kept",
+    ]);
+    expect(result.notes[0]).toEqual({ message: "first", ruleId: "local/probe" });
+    const skipped = await lintProject({ cwd: await project(check, "skipped") });
+    expect(skipped.findings.map((f) => f.message)).toEqual(["kept"]);
+  });
+
+  it("accepts a note without a locator and a report without a severity", async () => {
+    const check = `
+      ctx.note("a"); ctx.note("b", undefined); ctx.note("c", null); ctx.note("d", { file: "a.md" });
+      ctx.report({ kind: "mismatch", message: "", ${at} });
+      ctx.report({ kind: "other", severity: null, message: "m", ${at} });`;
+    const result = await lintProject({ cwd: await project(check) });
+    expect(result.notes).toEqual([
+      ...["a", "b", "c"].map((message) => ({ message, ruleId: "local/probe" })),
+      { message: "d", ruleId: "local/probe", locator: { file: "a.md" } },
+    ]);
+    expect(result.findings).toMatchObject([
+      { kind: "mismatch", severity: "error", message: "" },
+      { kind: "other", severity: "error", message: "m" },
+    ]);
+  });
+
+  it("is a crash in the testing helpers too", async () => {
+    const dir = await tempDir({
+      "case.yaml": JSON.stringify({
+        expected: { outcome: "error", findings: [{ file: ".", kind: "unobservable" }] },
+      }),
+    });
+    const rule = defineRule({
+      type: "probe",
+      meta: {
+        summary: "Report nothing usable", docs: "https://example.com/probe", defaultSeverity: "error",
+        remediation: "Fix the probe.", optionsSchema: z.unknown(),
+      },
+      check(ctx) { (ctx as unknown as { report: (input: object) => void }).report({}); },
+    });
+    expect((await runFixtureCase(rule, dir)).problems).toEqual([
+      expect.stringContaining(`internal error in fixture/probe: TypeError: ${noFile}`),
+    ]);
+    expect((await runRuleOnDir(rule, dir, {})).findings).toMatchObject([
+      { kind: "unobservable", message: `rule implementation crashed: ${noFile}`, locator: { file: "." } },
+    ]);
+  });
+});
+
+describe("a DocParseError without a file", () => {
+  it("is a parse error at the root in every run form", async () => {
+    const index = JSON.stringify(new URL("../../dist/index.js", import.meta.url).href);
+    const cwd = await project(`
+      const { DocParseError } = await import(${index});
+      throw new DocParseError("bad content");`);
+    const [human, json, narrowed] = await Promise.all([
+      runCli(cwd), runCli(cwd, "--format", "json"), runCli(cwd, "--format", "json", "."),
+    ]);
+    expect([human.code, json.code, narrowed.code]).toEqual([1, 1, 1]);
+    for (const { stdout } of [json, narrowed]) {
+      expect((JSON.parse(stdout) as RunResult).findings).toMatchObject([
+        { kind: "parse-error", message: "cannot parse target: bad content", locator: { file: "." } },
+      ]);
+    }
   });
 });

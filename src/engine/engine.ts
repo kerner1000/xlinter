@@ -19,6 +19,7 @@ import {
 import { describeThrown } from "../rule/describe-thrown.js";
 import { describeReadError, parseErrorReport } from "../rule/parse-error.js";
 import { prerequisiteFor, reportPrerequisite } from "../rule/prerequisite.js";
+import { assertNoteInput, assertReportInput } from "../rule/report-input.js";
 import {
   DocParseError,
   TargetReadError,
@@ -560,6 +561,17 @@ async function runInstance(
   let naReason: string | undefined;
   const prerequisites = new Map<Finding, readonly string[] | undefined>();
 
+  // Kept so that a rule which catches the error does not lose the finding without a trace.
+  let malformedInput: { error: unknown } | undefined;
+  const checkInput = (assertInput: () => void): void => {
+    try {
+      assertInput();
+    } catch (error) {
+      malformedInput ??= { error };
+      throw error;
+    }
+  };
+
   const ctx: RuleContext = {
     instanceId: entry.id,
     options,
@@ -571,6 +583,7 @@ async function runInstance(
       parseStructured(t.relPath, await readTarget(t, services), format),
     stat: (t) => services.fs.stat(t.absPath),
     report: (input: ReportInput) => {
+      checkInput(() => assertReportInput(input));
       const finding: Finding = {
         ruleId: entry.id,
         ruleType: canonicalType,
@@ -597,6 +610,7 @@ async function runInstance(
       }
     },
     note: (message, locator) => {
+      checkInput(() => assertNoteInput(message, locator));
       notes.push({ message, ruleId: entry.id, ...(locator ? { locator } : {}) });
     },
     markSkipped: (reason) => {
@@ -609,6 +623,7 @@ async function runInstance(
 
   try {
     await rule.check(ctx);
+    if (malformedInput) throw malformedInput.error;
   } catch (e) {
     if (e instanceof DocParseError) {
       // Target content the rule asked for is malformed or unreadable: always a deterministic

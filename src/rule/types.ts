@@ -154,7 +154,12 @@ export interface RuleContext<O = unknown> {
   readDoc(target: Target, format: DocFormat): Promise<StructuredDoc>;
   stat(target: Target): Promise<FsNodeInfo>;
 
+  /**
+   * Report a finding. A locator without a string `file`, a missing message, or an unknown severity
+   * or kind throws a TypeError and counts as a rule crash, even if the rule catches it.
+   */
   report(finding: ReportInput): void;
+  /** Add an advisory note. The message and a supplied locator are checked like those of `report`. */
   note(message: string, locator?: Locator): void;
   /** Mark this invocation skipped directly, regardless of onUnobservable. */
   markSkipped(reason: string): void;

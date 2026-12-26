@@ -1,6 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describeThrownReason } from "./describe-thrown.js";
+import { SEVERITIES } from "./report-input.js";
 import type { RuleDescriptor } from "./types.js";
 import { adapterNamed, adapterPrefixOf } from "../adapters/names.js";
 import { resolvePackageSpecifier } from "../config/package-specifier.js";
@@ -28,7 +29,6 @@ export const builtinRules: readonly RuleDescriptor<never>[] = [
 ] as unknown as RuleDescriptor<never>[];
 
 const KEBAB_CASE = /^[a-z0-9][a-z0-9-]*$/;
-const SEVERITIES = new Set<unknown>(["error", "warn", "note"]);
 const ON_UNOBSERVABLE = new Set<unknown>(["skipped", "error"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -83,7 +83,7 @@ function validatePluginRule(
   if (typeof meta["docsFile"] !== "string") {
     problems.push("meta.docsFile must be a string");
   }
-  if (!SEVERITIES.has(meta["defaultSeverity"])) {
+  if (!SEVERITIES.includes(meta["defaultSeverity"])) {
     problems.push('meta.defaultSeverity must be "error", "warn", or "note"');
   }
   if (typeof meta["remediation"] !== "string" || meta["remediation"].trim().length === 0) {
