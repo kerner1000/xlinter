@@ -28,6 +28,7 @@ export interface MarkdownlintAdapterConfig {
 
 export interface ResolvedMarkdownlintAdapterConfig extends Omit<MarkdownlintAdapterConfig, "config"> {
   config?: { value: NonNullable<MarkdownlintAdapterConfig["config"]>; definedIn: string };
+  catalogError?: Error;
 }
 
 export interface ResolvedPlugin {

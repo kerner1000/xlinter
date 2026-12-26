@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { loadMarkdownlintRules } from "../adapters/markdownlint/rule-catalog.js";
 import { validateRawConfig } from "./schema.js";
 import { parseEngineRange, satisfies, satisfiesClauses } from "./engine-range.js";
 import { mergeConfigs } from "./merge.js";
@@ -40,7 +41,15 @@ export async function loadConfig(
   const layers: RawConfig[] = [];
   const visited = new Set<string>();
   await loadLayer(path.resolve(entryFile), [], visited, layers);
-  const resolved = mergeConfigs(layers);
+  const hasOverrides = layers.some((l) => Object.keys(l.adapters.markdownlint?.rules ?? {}).length > 0);
+  const lookup = hasOverrides
+    ? await loadMarkdownlintRules().catch((e: unknown) => e instanceof Error ? e : new Error(String(e)))
+    : undefined;
+  const resolved = mergeConfigs(layers, lookup instanceof Error ? undefined : lookup);
+  // An unavailable dependency belongs to the adapter's onUnavailable policy at lint time.
+  if (lookup instanceof Error && resolved.adapters.markdownlint) {
+    resolved.adapters.markdownlint.catalogError = lookup;
+  }
   if (resolved.engine !== undefined) {
     const parsed = parseEngineRange(resolved.engine);
     if (!parsed.ok) {

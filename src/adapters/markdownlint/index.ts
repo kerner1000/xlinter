@@ -45,6 +45,7 @@ export async function runMarkdownlint(
     readConfig: ReadConfig;
   };
   try {
+    if (cfg.catalogError) throw cfg.catalogError;
     markdownlint = (await import("markdownlint/promise")) as typeof markdownlint;
   } catch (e) {
     if (cfg.onUnavailable === "skipped") {
@@ -89,10 +90,12 @@ export async function runMarkdownlint(
     mdConfig = { ...config.value };
   }
 
-  // "off" overrides are pushed into the upstream config so disabled rules are
-  // not even computed; upstream accepts rule ids and aliases as keys natively.
   for (const [key, sev] of Object.entries(cfg.rules)) {
-    if (sev === "off") mdConfig[key] = false;
+    if (sev !== "off") continue;
+    // Upstream applies keys in order. Reinsert an existing key after any aliases or tags
+    // that would otherwise turn the rule back on.
+    delete mdConfig[key];
+    mdConfig[key] = false;
   }
 
   const byPath = new Map(mdTargets.map((t) => [t.absPath, t.relPath]));

@@ -1,8 +1,12 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { mergeConfigs } from "../../src/config/merge.js";
+import { loadMarkdownlintRules } from "../../src/adapters/markdownlint/rule-catalog.js";
+import { mergeConfigs as merge } from "../../src/config/merge.js";
 import { validateRawConfig } from "../../src/config/schema.js";
 import { XlinterConfigError, type RawConfig } from "../../src/config/types.js";
+
+const lookup = await loadMarkdownlintRules();
+const mergeConfigs = (layers: readonly RawConfig[]) => merge(layers, lookup);
 
 function layer(partial: Partial<RawConfig> & { file: string }): RawConfig {
   return {
@@ -220,7 +224,7 @@ describe("mergeConfigs — list and adapter merging", () => {
     expect(resolved.exemptions[0]?.reason).toBe("legacy");
   });
 
-  it("shallow-merges the markdownlint adapter rules record across layers", () => {
+  it("merges the markdownlint adapter rules record across layers", () => {
     // Built through the schema, so defaults it would fill per layer show up here.
     const a = validateRawConfig(
       {
@@ -246,7 +250,7 @@ describe("mergeConfigs — list and adapter merging", () => {
     expect(md?.onUnavailable).toBe("skipped");
   });
 
-  it("overrides inherited markdownlint rules case-insensitively and preserves unrelated keys", () => {
+  it("merges markdownlint IDs and aliases case-insensitively and preserves unrelated keys", () => {
     const parent = validateRawConfig(
       {
         version: 1,
@@ -270,8 +274,26 @@ describe("mergeConfigs — list and adapter merging", () => {
       "/cfg/child.yaml",
     );
     const md = mergeConfigs([parent, child]).adapters.markdownlint;
-    expect(md?.rules).toEqual({ MD013: "error", MD001: "warn", "line-length": "warn" });
-    expect(Object.keys(md?.rules ?? {})).toEqual(["MD013", "MD001", "line-length"]);
+    expect(md?.rules).toEqual({ MD013: "error", MD001: "warn" });
+    expect(Object.keys(md?.rules ?? {})).toEqual(["MD013", "MD001"]);
+  });
+
+  it("keeps the winning markdownlint spelling across aliases, IDs and unknown keys", () => {
+    const parent = layer({
+      file: "/cfg/parent.yaml",
+      adapters: { markdownlint: { rules: {
+        "first-line-heading": "error", MD013: "warn", future: "note", headings: "warn",
+      } } },
+    });
+    const child = layer({
+      file: "/cfg/child.yaml",
+      adapters: { markdownlint: { rules: {
+        "FIRST-line-H1": "off", md041: "warn", FUTURE: "error", Future: "off",
+      } } },
+    });
+    expect(mergeConfigs([parent, child]).adapters.markdownlint?.rules).toEqual({
+      "FIRST-line-H1": "off", MD013: "warn", FUTURE: "error", headings: "warn",
+    });
   });
 
   it("keeps the first key within a layer while letting a later layer override case-insensitively", () => {

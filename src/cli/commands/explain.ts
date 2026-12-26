@@ -70,8 +70,8 @@ async function explainMarkdown(id: string, configFile: string | undefined): Prom
       "Adapter rule: produced by the markdownlint adapter (exact-pinned upstream).",
       `Upstream documentation: ${url}`,
       "",
-      "Severity is controlled in .xlinter.yaml under adapters.markdownlint.rules;",
-      '"off" entries are pushed into the passthrough config so disabled rules are never computed.',
+      "Set severity in .xlinter.yaml under adapters.markdownlint.rules.",
+      'Only a winning "off" disables the rule in the upstream config.',
       "",
     ].join("\n");
   }
