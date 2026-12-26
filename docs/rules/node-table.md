@@ -52,7 +52,10 @@ a merge satisfies its expectations like a field of its own. See [nodes](nodes.md
 
 ## Examples
 
+This `.xlinter.yaml` checks the threshold and time window of a specific alert.
+
 ```yaml
+version: 1
 rules:
   example-app-alert-bindings:
     type: node-table
@@ -73,9 +76,33 @@ rules:
           scan: { extract: '\[[0-9]+[smhd]\]', setEq: ["[15m]"] }
 ```
 
-If `example-app-orders-error-rate` has the threshold `$B >= 10`, the rule reports a `mismatch`
-even if another row has `$B >= 15`. The message starts with `row "example-app-orders-error-rate":`
-and the locator carries the row key in `nodeId`.
+In `alerting/alert-rules.yaml`, query `A` uses the required 15-minute window, but query `C`
+has the wrong threshold.
+
+```yaml
+groups:
+  - name: example-app-orders
+    rules:
+      - uid: example-app-orders-error-rate
+        noDataState: OK
+        data:
+          - refId: A
+            model: { expr: "rate(errors[15m])" }
+          - refId: C
+            model: { expression: "$B >= 10" }
+```
+
+The `mismatch` names the row and column. A threshold of `$B >= 15` on another row cannot
+satisfy this check. The JSON locator also carries the row key in `nodeId`.
+
+```console
+$ xlinter
+alerting/alert-rules.yaml:10: [error] local/example-app-alert-bindings — row "example-app-orders-error-rate": column "threshold" has the wrong value at $.groups[0].rules[0].data[1].model.expression
+    expected: "$B >= 15"  found: "$B >= 10"
+    fix: Fix the named field on the named row — expectations are bound per key; never copy values across rows.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
+```
 
 Diagnostic contract: key unresolvable → `absence` (row excluded); duplicate key → names the
 first owner's document path; a required column matching zero nodes → "binding missing"; more

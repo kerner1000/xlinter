@@ -39,7 +39,12 @@ LF and CRLF line endings behave identically; line terminators are excluded from 
 
 ## Examples
 
+### Required text
+
+This `.xlinter.yaml` requires two literal heading strings in a runbook.
+
 ```yaml
+version: 1
 rules:
   runbook-sections:
     type: text
@@ -49,11 +54,31 @@ rules:
       - "## Queue saturation"
 ```
 
-Renaming a heading fails with `required text "## Queue saturation" not found`.
+In `apps/example-app/RUNBOOK.md`, the second heading has been renamed.
 
-A pattern where the rest of the line is open-ended:
+```markdown
+# Runbook
+
+## Stuck jobs
+
+## Queue backlog
+```
+
+```console
+$ xlinter
+apps/example-app/RUNBOOK.md: [error] local/runbook-sections — required text "## Queue saturation" not found
+    expected: contains "## Queue saturation"  found: missing
+    fix: Add the missing required text, or remove the forbidden text; the finding names the exact literal.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
+```
+
+### Required pattern
+
+This separate `.xlinter.yaml` checks a Make target's prerequisite list one line at a time.
 
 ```yaml
+version: 1
 rules:
   cluster-bootstrap-applies-traefik-config:
     type: text
@@ -62,9 +87,21 @@ rules:
       - '^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod'
 ```
 
-Dropping the prerequisite fails with
-`no line matches required pattern /^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod/`,
-while adding an unrelated prerequisite keeps passing.
+The target in `Makefile` is missing `apply-traefik-config-example-app-prod`. Other prerequisites
+can stay on the same line when you add it.
+
+```makefile
+apply-cluster-example-app-prod: example-app-prod-guard
+```
+
+```console
+$ xlinter
+Makefile: [error] local/cluster-bootstrap-applies-traefik-config — no line matches required pattern /^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod/
+    expected: a line matching /^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod/  found: no match
+    fix: Add the missing required text, or remove the forbidden text; the finding names the exact literal.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
+```
 
 ## Remediation
 

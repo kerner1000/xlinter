@@ -53,9 +53,10 @@ raw-text scan and emits an advisory note. Add `select: "$"` to scan the parsed d
 
 ## Examples
 
-Brand-form guard: the lowercase code form may appear only in code-shaped contexts.
+This `.xlinter.yaml` reserves the lowercase brand name for technical uses such as `acme.example`.
 
 ```yaml
+version: 1
 rules:
   brand-form:
     type: forbidden-tokens
@@ -66,9 +67,24 @@ rules:
       - 'acme[-_/:.]'
 ```
 
-`Try Acme today` passes (different token), `acme.example` passes (stripped), a bare prose
-`acme` fails with a `forbidden` finding carrying the exact line and column plus a ±20-char
-excerpt.
+`Try Acme today` passes because matching is case-sensitive. `acme.example` passes because
+`stripAllowed` masks the prefix. The bare `acme` in `i18n/locales/en.json` triggers a `forbidden` finding.
+
+```json
+{"title": "Try acme today"}
+```
+
+```console
+$ xlinter
+i18n/locales/en.json:1: [error] local/brand-form — forbidden token "acme" found
+    expected: no occurrence of "acme"  found: {"title": "Try acme today"}\n
+    fix: Remove or rephrase the flagged occurrence; allowed forms belong in stripAllowed, not in prose.
+
+FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
+```
+
+The excerpt includes up to 20 characters on each side of the token. The JSON report also gives
+the exact column (16 here).
 
 ## Remediation
 
