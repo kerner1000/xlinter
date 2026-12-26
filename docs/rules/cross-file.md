@@ -19,16 +19,21 @@ directly locates the finding at the value to fix and names the declaring file in
 
 ## Options
 
-| Option     | Type     | Default | Description                                      |
-| ---------- | -------- | ------- | ------------------------------------------------ |
-| `left`     | `object` | —       | The checked side (see fields below), plus `key`. |
-| `right`    | `object` | —       | The declaring side.                              |
-| `relation` | `enum`   | —       | `eq`, `contains`, or `memberOf`.                 |
+| Option     | Type     | Default | Description                                                |
+| ---------- | -------- | ------- | ---------------------------------------------------------- |
+| `left`     | `object` | —       | Required. The checked side (see fields below), plus `key`. |
+| `right`    | `object` | —       | Required. The declaring side.                              |
+| `relation` | `enum`   | —       | Required. `eq`, `contains`, or `memberOf`.                 |
 
-Each side: `file` (exact root-relative path — it must be covered by the instance's
-`targets.include`), `parse` (`yaml`, `yaml-multi`, `json`, `frontmatter`), `select` (anchor
-nodes, default `$`), `value` (node-relative selector for the compared value). `left.key`
-optionally names each checked node's identity for `nodeId` locators.
+Each side takes these fields:
+
+| Field    | Type     | Default | Description                                                                                 |
+| -------- | -------- | ------- | ------------------------------------------------------------------------------------------- |
+| `file`   | `string` | —       | Required. Exact root-relative path. The instance's `targets.include` must cover it.         |
+| `parse`  | `enum`   | —       | Required. `yaml`, `yaml-multi`, `json`, or `frontmatter`.                                   |
+| `select` | `string` | `$`     | Selector for the anchor nodes.                                                              |
+| `value`  | `string` | —       | Required. Node-relative selector for the compared value.                                    |
+| `key`    | `string` | —       | Only on `left`. Node-relative selector for each checked node's identity (`nodeId` locator). |
 
 Multiplicity contract: for `eq`/`contains` the right side must yield exactly one scalar (zero →
 `absence`, several → "right value ambiguous"); for `memberOf` the flattened scalars form the
