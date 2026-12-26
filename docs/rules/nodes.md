@@ -105,6 +105,10 @@ Evaluation notes:
 - A failing `required` or `absent` check skips the remaining checks of that assertion.
   Otherwise, `eq`, `regex`, `enum`, `contains`, `notContains`, `notMatch`, `containsCount` and
   `containsElement` each run against every value matched by `path`.
+- Integers beyond 9007199254740991 (2^53 - 1) in magnitude may be rounded, in target files and in the
+  config, so different integers can compare equal. This also applies to number literals in selector
+  filters. For such an id, write it as a quoted string on both sides: in the target file and in the
+  config.
 - `regex`, `contains`, `notContains`, `notMatch`, `containsCount` and `scan` read each value as
   text, converted with JavaScript `String()`. This is the stringified value. A finding that shows
   the value shows it as JSON, so the two can differ. A string is read unchanged, and a number,

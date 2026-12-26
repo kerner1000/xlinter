@@ -48,6 +48,10 @@ Value checks are the shared assertion vocabulary (`eq`, `regex`, `enum`, `contai
 `notContains`, `notMatch`, `containsCount`, `containsElement`, `scan`, `absent`) — see
 [nodes](nodes.md).
 
+Integers beyond 9007199254740991 (2^53 - 1) in magnitude may be rounded, in target files and in the
+config, so different integers can compare equal, also as row keys. For such an id, write it as a
+quoted string on both sides: in the target file and in the config.
+
 Each column must bind to exactly one node per row. Setting `required: false` on the column
 allows zero matches. Multiple matches are always ambiguous.
 
