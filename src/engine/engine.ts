@@ -538,6 +538,25 @@ async function readTarget(target: Target, services: Services): Promise<string> {
   }
 }
 
+/**
+ * The crash note's detail and the crash message for whatever a rule threw. That can be any value:
+ * `await Promise.reject()` throws undefined, and reading or printing an object can itself throw.
+ */
+function describeThrown(e: unknown): { detail: string; message: string } {
+  const text = (read: () => unknown): string => {
+    try {
+      return String(read());
+    } catch {
+      return "<unprintable thrown value>";
+    }
+  };
+  const thrown = e as { stack?: unknown; message?: unknown } | null | undefined;
+  return {
+    detail: text(() => thrown?.stack ?? String(e)),
+    message: text(() => thrown?.message),
+  };
+}
+
 async function runInstance(
   rule: RuleDescriptor<unknown>,
   canonicalType: string,
@@ -628,20 +647,21 @@ async function runInstance(
     } else {
       // A rule crash must never kill the run: surface it via the rule's
       // observability contract plus an internal-error note.
+      const crash = describeThrown(e);
       internalError = {
-        message: `internal error in ${entry.id}: ${(e as Error).stack ?? String(e)}`,
+        message: `internal error in ${entry.id}: ${crash.detail}`,
         ruleId: entry.id,
       };
       notes.push(internalError);
       if (rule.meta.onUnobservable === "skipped") {
-        skippedReason = `rule crashed: ${(e as Error).message}`;
+        skippedReason = `rule crashed: ${crash.message}`;
       } else {
         findings.push({
           ruleId: entry.id,
           ruleType: canonicalType,
           severity: "error",
           kind: "unobservable",
-          message: `rule implementation crashed: ${(e as Error).message}`,
+          message: `rule implementation crashed: ${crash.message}`,
           locator: { file: "." },
           remediation: "This is a bug in the rule implementation — report it upstream.",
         });
