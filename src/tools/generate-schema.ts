@@ -55,6 +55,7 @@ for (const rule of builtinRules) {
   if (options.type !== "object" || !options.properties) {
     throw new Error(`Expected an object options schema for ${rule.type}`);
   }
+  delete options.$schema;
   defs[definition] = options;
 
   // Reference individual options so the flat entry can also contain control fields.

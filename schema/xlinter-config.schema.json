@@ -255,7 +255,6 @@
   "title": "xlinter configuration (.xlinter.yaml)",
   "$defs": {
     "ruleType:cross-file": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "left": {
@@ -345,7 +344,6 @@
       "additionalProperties": false
     },
     "ruleType:file-name": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "pattern": {
@@ -366,7 +364,6 @@
       "additionalProperties": false
     },
     "ruleType:file-pairing": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "left": {
@@ -389,7 +386,6 @@
       "additionalProperties": false
     },
     "ruleType:first-heading": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "pattern": {
@@ -403,7 +399,6 @@
       "additionalProperties": false
     },
     "ruleType:forbidden-tokens": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "tokens": {
@@ -451,7 +446,6 @@
       "additionalProperties": false
     },
     "ruleType:index-completeness": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "index": {
@@ -498,7 +492,6 @@
       "additionalProperties": false
     },
     "ruleType:nodes": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "parse": {
@@ -723,7 +716,6 @@
       "additionalProperties": false
     },
     "ruleType:node-table": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "parse": {
@@ -1120,7 +1112,6 @@
       "additionalProperties": false
     },
     "ruleType:text": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "require": {
