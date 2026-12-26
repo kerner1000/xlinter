@@ -35,6 +35,9 @@ Each side takes these fields:
 | `value`  | `string` | —       | Required. Node-relative selector for the compared value.                                    |
 | `key`    | `string` | —       | Only on `left`. Node-relative selector for each checked node's identity (`nodeId` locator). |
 
+With `contains`, the left value must contain the right value, both read as text. `eq` and `memberOf`
+also compare types, so the string `"1"` does not equal the number `1`.
+
 Multiplicity contract: for `eq`/`contains` the right side must yield exactly one scalar (zero →
 `absence`, several → "right value ambiguous"); for `memberOf` the flattened scalars form the
 member set. Every left node's `value` must resolve to exactly one scalar.

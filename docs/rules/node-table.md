@@ -57,6 +57,9 @@ passes and a present value must still equal `42`. This applies to bare fields, s
 named columns. An optional cell cannot excuse a missing row or a column binding error.
 `absent: true` forbids a present value.
 
+`rows` and `closedWorld` apply to each matched file separately. Every file where `select` matches
+rows must contain every key in `rows`. Use one instance per file when files hold different rows.
+
 YAML merge keys (`<<`) are applied before rows are selected, so a field that a row receives through
 a merge satisfies its expectations like a field of its own. See [nodes](nodes.md#options).
 
@@ -114,10 +117,11 @@ alerting/alert-rules.yaml:10: [error] local/example-app-alert-bindings — row "
 FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
-Diagnostic contract: key unresolvable → `absence` (row excluded); duplicate key → names the
-first owner's document path; a required column matching zero nodes → "binding missing"; more
-than one → "binding ambiguous"; a `rows` entry with no matching node → `absence`; an unlisted
-key under `closedWorld` → `forbidden`.
+Diagnostic contract: key missing → `absence`; key selector matching several values → `other`; key
+that is `null`, a list or a mapping → `mismatch` (the row is excluded in all three cases);
+duplicate key → names the first owner's document path; a required column matching zero nodes →
+"binding missing"; more than one → "binding ambiguous"; a `rows` entry with no matching node →
+`absence`; an unlisted key under `closedWorld` → `forbidden`.
 
 ## Remediation
 
