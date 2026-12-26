@@ -393,11 +393,16 @@ export function compareDocOrder(a: DocNode, b: DocNode): number | undefined {
   return x.length - y.length;
 }
 
+/**
+ * Render a path as a selector. A key with both quote characters or a backslash
+ * has no selector spelling, so its text cannot be parsed back.
+ */
 function renderDocPath(path: readonly (string | number)[]): string {
   let out = "$";
   for (const p of path) {
     if (typeof p === "number") out += `[${p}]`;
-    else out += /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(p) ? `.${p}` : `['${p}']`;
+    else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(p)) out += `.${p}`;
+    else out += p.includes("'") && !p.includes('"') ? `["${p}"]` : `['${p}']`;
   }
   return out;
 }

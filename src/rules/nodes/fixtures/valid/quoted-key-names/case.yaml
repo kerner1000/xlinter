@@ -1,0 +1,11 @@
+options:
+  parse: yaml
+  select: "$"
+  requireMatch: true
+  assert:
+    - { path: "$[\"it's\"].v", required: true, eq: 1 }
+    - { path: "$['say \"hi\"'].v", required: true, eq: 2 }
+    - { path: "$.steps[?@.run == \"it's done\"].retries", required: true, eq: 0 }
+    - { path: "$.steps[?@.retries == 0 && @.limit == -0.5].run", required: true }
+expected:
+  outcome: pass

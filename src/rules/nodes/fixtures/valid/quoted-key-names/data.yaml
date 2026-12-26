@@ -1,0 +1,4 @@
+"it's": { v: 1 }
+'say "hi"': { v: 2 }
+steps:
+  - { run: "it's done", retries: 0, limit: -0.5 }

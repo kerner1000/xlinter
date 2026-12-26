@@ -40,6 +40,28 @@ describe("parseSelector — valid forms", () => {
     expect(parseSelector("$[-1]")).toEqual([{ kind: "index", index: -1 }]);
   });
 
+  it.each([0, 1, -1, 10, -10, 100])("parses the index [%d]", (index) => {
+    expect(parseSelector(`$[${index}]`)).toEqual([{ kind: "index", index }]);
+  });
+
+  it.each([
+    ["0", 0],
+    ["-0", -0],
+    ["-1", -1],
+    ["10", 10],
+    ["-10", -10],
+    ["0.5", 0.5],
+    ["-0.5", -0.5],
+    ["-0.0", -0],
+    ["1.0", 1],
+    ["1.50", 1.5],
+    ["10.01", 10.01],
+  ])("parses the filter number %s", (source, literal) => {
+    expect(parseSelector(`$[?@.a == ${source}]`)).toEqual([
+      { kind: "filter", conjuncts: [{ members: ["a"], op: "==", literal }] },
+    ]);
+  });
+
   it("parses bracket and dot wildcards identically", () => {
     expect(parseSelector("$[*]")).toEqual([{ kind: "wildcard" }]);
     expect(parseSelector("$.*")).toEqual([{ kind: "wildcard" }]);
@@ -188,6 +210,56 @@ describe("parseSelector — errors carry column info", () => {
     const e = errFor(selector);
     expect(e.message).toContain("union selectors '[a,b]' are reserved");
     expect(e.column).toBe(2);
+  });
+
+  it.each([
+    ["$['a\\nb']", 5],
+    ['$["C:\\dir"]', 6],
+    ["$['it\\'s']", 6],
+    ["$['a\\'b\\'c']", 5],
+    ["$.x['a\\\\b']", 7],
+    ["$[?@.a == 'C:\\dir']", 14],
+    ['$[?@.a == "\\""]', 12],
+    ["$[?@.a == 'ok' && @.b != 'x\\y']", 28],
+  ])("rejects the backslash inside quotes in %s", (selector, column) => {
+    const e = errFor(selector);
+    expect(e.message).toContain("backslashes inside quotes are reserved");
+    expect(e.message).toContain(`write ' inside "..." and " inside '...'`);
+    expect(e.column).toBe(column);
+  });
+
+  it.each([
+    ["00", "0"],
+    ["-0", "0"],
+    ["-00", "0"],
+    ["01", "1"],
+    ["-01", "-1"],
+    ["010", "10"],
+    ["012345678901234567890123", "12345678901234567890123"],
+  ])("rejects the index [%s] and names the spelling to use", (index, fixed) => {
+    const e = errFor(`$.a[${index}]`);
+    expect(e.message).toContain(`invalid index [${index}]`);
+    expect(e.message).toContain(`write [${fixed}]`);
+    expect(e.column).toBe(4);
+  });
+
+  it.each([
+    ["00", "0"],
+    ["-00", "-0"],
+    ["01", "1"],
+    ["-01", "-1"],
+    ["010", "10"],
+    ["00.5", "0.5"],
+    ["-01.5", "-1.5"],
+  ])("rejects the filter number %s and names the spelling to use", (literal, fixed) => {
+    const e = errFor(`$[?@.a == ${literal}]`);
+    expect(e.message).toContain(`invalid filter number ${literal}`);
+    expect(e.message).toContain(`write ${fixed}, or '${literal}' to compare with a string`);
+    expect(e.column).toBe(2);
+  });
+
+  it.each(["+1", ".5", "1.", "1e3", "0x10"])("still rejects the filter literal %s", (literal) => {
+    expect(errFor(`$[?@.a == ${literal}]`).message).toContain("invalid filter literal");
   });
 
   it("reports an unclosed bracket at the opening column", () => {

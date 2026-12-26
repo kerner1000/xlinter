@@ -1,0 +1,20 @@
+options:
+  parse: yaml
+  select: "$[*]"
+  assert:
+    - { path: "$.v", eq: 2 }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 2
+      docPath: "$[\"it's\"].v"
+    - file: data.yaml
+      kind: mismatch
+      line: 4
+      docPath: "$['say \"hi\"'].v"
+    - file: data.yaml
+      kind: mismatch
+      line: 6
+      docPath: "$['plain key'].v"

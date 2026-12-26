@@ -54,6 +54,10 @@ Evaluation notes:
   `[?@.field]`, `[?@.field == 'value']`, `[?@.a != 3]`, conjoined with `&&` (`@.a` or `@.a.b`
   paths, number or quoted-string literals only). Recursive descent (`..`), slices, and unions
   are reserved and rejected as config errors.
+- Quoted names and literals have no escapes, and a backslash inside quotes is a config error. Write
+  a name that contains `'` in double quotes (`$["it's"]`) and one that contains `"` in single
+  quotes. A key that contains a backslash or both quote characters cannot be selected by name.
+  Indexes and filter numbers have no leading zero: `[01]`, `[-0]` and `== 01` are config errors.
 - YAML merge keys (`<<`) are applied in every format except `json`, so a selector sees the
   merged mapping: with `web: { <<: *defaults, image: nginx }`, `$.web.restart` finds the value
   from `defaults`. A mapping's own keys win over merged ones, and an earlier merge source wins over
@@ -167,7 +171,8 @@ Notes:
   `parse-error` on the containing file, always at error severity even for a warning-level rule.
   Neither aborts the run.
 - Findings inside an embedded document carry `embeddedIn` (the outer path of the carrier) while
-  `docPath` stays relative to the embedded document, so it round-trips against it.
+  `docPath` stays relative to the embedded document. There it works as a selector, unless a key on
+  the path contains a backslash or both quote characters.
 - Positions map exactly for literal block scalars, including explicit indentation indicators
   such as `|2-`, CRLF line endings, and blocks in `parse: frontmatter` content. Folded (`>`) and
   quoted scalars re-wrap or unescape their source, so inner line N is not outer line N + k: those
