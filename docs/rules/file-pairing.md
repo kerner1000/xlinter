@@ -9,7 +9,8 @@ defaultSeverity: error
 
 Checks that two named sibling files co-exist in the same directory: wherever a matched file with the
 `left` basename exists, a file with the `right` basename must sit next to it. With `bidirectional`
-(the default) the requirement also runs the other way, so the pair can never drift apart.
+(the default) the requirement also runs the other way, so the pair can never drift apart. A directory
+with the sibling's name does not satisfy the pairing.
 
 ## Why
 
@@ -59,6 +60,7 @@ FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ## Remediation
 
 Create the missing sibling file next to its pair (for `absence` findings the `expected` field names
-the exact root-relative path to create). If the pair was intentionally removed, remove both halves
+the exact root-relative path to create). When `found` is `directory`, a directory holds that path:
+rename or remove it first. If the pair was intentionally removed, remove both halves
 in the same change; if a whole directory is genuinely exempt, exclude it via the instance's
 `targets.exclude` patterns.
