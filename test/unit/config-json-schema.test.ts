@@ -61,6 +61,40 @@ rules:
 });
 
 describe("published config schema", () => {
+  it("declares $schema only on the root schema object", () => {
+    expect(schema.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
+
+    const invalidPaths: string[] = [];
+    const escape = (segment: string): string => segment.replaceAll("~", "~0").replaceAll("/", "~1");
+    const visit = (value: unknown, pointer: string): void => {
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i += 1) {
+          visit(value[i], `${pointer}/${i}`);
+        }
+        return;
+      }
+      if (typeof value !== "object" || value === null) return;
+      const record = value as Record<string, unknown>;
+      if (pointer !== "" && "$schema" in record && typeof record["$id"] !== "string") {
+        invalidPaths.push(pointer);
+      }
+      for (const [key, child] of Object.entries(record)) {
+        if (key === "properties" || key === "$defs") {
+          if (typeof child === "object" && child !== null && !Array.isArray(child)) {
+            for (const [entryKey, entrySchema] of Object.entries(child as Record<string, unknown>)) {
+              visit(entrySchema, `${pointer}/${key}/${escape(entryKey)}`);
+            }
+          }
+          continue;
+        }
+        visit(child, `${pointer}/${escape(key)}`);
+      }
+    };
+
+    visit(schema, "");
+    expect(invalidPaths).toEqual([]);
+  });
+
   it("checks required options even on control-only entries when inheritance is impossible", () => {
     const qualifiedName = { pattern: "/" };
     expect(schema.if).toEqual({
