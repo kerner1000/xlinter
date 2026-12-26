@@ -171,7 +171,11 @@ export function aggregate(
     const indices = invIndicesByRule.get(inv.ruleId);
     if (indices) indices.push(index);
     else invIndicesByRule.set(inv.ruleId, [index]);
-    notes.push(...(emitRoot ? inv.notes.map((n) => ({ ...n, root: invRoot })) : inv.notes));
+    if (emitRoot) {
+      for (const n of inv.notes) notes.push({ ...n, root: invRoot });
+    } else {
+      for (const n of inv.notes) notes.push(n);
+    }
   }
 
   // Exemption audit — anti-monotone ratchet: an entry that suppressed nothing
@@ -267,7 +271,7 @@ export function aggregate(
       targetsMatched: inv.targetsMatched,
       ...(reason !== undefined ? { reason } : {}),
     });
-    findings.push(...invocationFindings);
+    for (const f of invocationFindings) findings.push(f);
   }
 
   const sortPath = (f: Finding) => emitRoot ? joinRootPath(f.root, f.locator.file) : f.locator.file;
