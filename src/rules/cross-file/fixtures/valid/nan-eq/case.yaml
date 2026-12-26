@@ -1,0 +1,16 @@
+# NaN equals NaN.
+options:
+  left:
+    file: limits.yaml
+    parse: yaml
+    select: '$.limits[*]'
+    value: '$.max'
+    key: '$.name'
+  right:
+    file: defaults.yaml
+    parse: yaml
+    value: '$.max'
+  relation: eq
+expected:
+  outcome: pass
+  findings: []

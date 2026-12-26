@@ -195,10 +195,10 @@ describe("cross-file rule on cyclic sequences, DAG aliases, and non-finite numbe
     expect(result.findings).toMatchObject([{ kind: "other", found: "2 scalars" }]);
   });
 
-  it("renders non-finite numbers as NaN/Infinity/-Infinity without changing NaN === NaN semantics", async () => {
+  it("renders non-finite numbers as NaN/Infinity/-Infinity", async () => {
     const nanEq = await runRule(
       crossFileRule as RuleDescriptor<unknown>,
-      { "left.yaml": "v: .nan\n", "right.yaml": "v: .nan\n" },
+      { "left.yaml": "v: .inf\n", "right.yaml": "v: .nan\n" },
       {
         left: { file: "left.yaml", parse: "yaml", value: "$.v" },
         right: { file: "right.yaml", parse: "yaml", value: "$.v" },
@@ -206,7 +206,7 @@ describe("cross-file rule on cyclic sequences, DAG aliases, and non-finite numbe
       },
     );
     expect(nanEq.findings).toMatchObject([
-      { kind: "mismatch", expected: "NaN (from right.yaml $.v)", found: "NaN" },
+      { kind: "mismatch", expected: "NaN (from right.yaml $.v)", found: "Infinity" },
     ]);
 
     const member = await runRule(
@@ -221,6 +221,28 @@ describe("cross-file rule on cyclic sequences, DAG aliases, and non-finite numbe
     expect(member.findings).toMatchObject([
       { kind: "mismatch", expected: "[NaN,Infinity,-Infinity] (from right.yaml $.v[0])", found: "1" },
     ]);
+  });
+
+  it.each([
+    { left: ".nan", right: ".nan", equal: true },
+    { left: "-0.0", right: "0.0", equal: true },
+    { left: "0.0", right: "-0.0", equal: true },
+    { left: '"NaN"', right: ".nan", equal: false },
+    { left: ".nan", right: "0", equal: false },
+    { left: '"1"', right: "1", equal: false },
+  ])("compares $left with $right for eq and memberOf (equal: $equal)", async ({ left, right, equal }) => {
+    for (const relation of ["eq", "memberOf"]) {
+      const result = await runRule(
+        crossFileRule as RuleDescriptor<unknown>,
+        { "left.yaml": `v: ${left}\n`, "right.yaml": `v: [${right}]\n` },
+        {
+          left: { file: "left.yaml", parse: "yaml", value: "$.v" },
+          right: { file: "right.yaml", parse: "yaml", value: "$.v" },
+          relation,
+        },
+      );
+      expect(result.findings.map((f) => f.kind), relation).toEqual(equal ? [] : ["mismatch"]);
+    }
   });
 });
 

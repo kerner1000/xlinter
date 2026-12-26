@@ -1,0 +1,5 @@
+limits:
+  - name: example-app
+    max: .nan
+  - name: example-web
+    max: -0.0

@@ -7,7 +7,7 @@ defaultSeverity: error
 
 ## Summary
 
-Asserts that a value in one file agrees with a value declared in another file: strict equality,
+Asserts that a value in one file agrees with a value declared in another file: equality,
 substring containment, or membership in a declared set. Both files are parsed as structured
 documents and addressed with selectors.
 
@@ -44,6 +44,8 @@ member set. Every left node's `value` must resolve to exactly one scalar.
 
 YAML merge keys (`<<`) are applied on both sides, so `select`, `value` and `key` see merged fields.
 See [nodes](nodes.md#options).
+
+For `eq` and `memberOf`, the YAML number `.nan` equals `.nan`, and `-0.0` equals `0`.
 
 ## Examples
 

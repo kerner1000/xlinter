@@ -1,0 +1,16 @@
+# NaN is a member of a set that holds NaN, and -0 of a set that holds 0.
+options:
+  left:
+    file: limits.yaml
+    parse: yaml
+    select: '$.limits[*]'
+    value: '$.max'
+    key: '$.name'
+  right:
+    file: defaults.yaml
+    parse: yaml
+    value: '$.allowed'
+  relation: memberOf
+expected:
+  outcome: pass
+  findings: []

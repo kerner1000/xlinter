@@ -1,0 +1,28 @@
+# NaN equals only NaN: neither the string "NaN" nor another number.
+options:
+  left:
+    file: limits.yaml
+    parse: yaml
+    select: '$.limits[*]'
+    value: '$.max'
+    key: '$.name'
+  right:
+    file: defaults.yaml
+    parse: yaml
+    value: '$.max'
+  relation: eq
+expected:
+  outcome: error
+  findings:
+    - file: limits.yaml
+      kind: mismatch
+      line: 5
+      nodeId: example-web
+      docPath: "$.limits[1].max"
+      messageIncludes: 'relation: eq'
+    - file: limits.yaml
+      kind: mismatch
+      line: 7
+      nodeId: example-batch
+      docPath: "$.limits[2].max"
+      messageIncludes: 'relation: eq'
