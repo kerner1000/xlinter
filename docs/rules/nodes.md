@@ -64,6 +64,9 @@ Evaluation notes:
 - A merge key is a `parse-error` when its value is not a mapping or a list of mappings, when it
   uses an alias with no anchor before it, when it merges a mapping that contains it, or when
   nested merges expand to more than 100,000 in one document.
+- `scan` requires `extract`, a regex applied globally to each value matched by the assertion's
+  `path`. `each` and `first` accept `eq`, `regex`, `enum`, `contains` and `notContains`. They
+  compare the extracted text, so `eq` and the entries of `enum` must be strings.
 - For each selected node, `scan` collects extractions across all values matched by the assertion's
   `path`. It keeps each regex match in full by default (`group: 0`). If the chosen capture group
   did not participate in a match, `scan` skips that match. It yields no extraction and does
@@ -102,13 +105,20 @@ Evaluation notes:
 - A failing `required` or `absent` check skips the remaining checks of that assertion.
   Otherwise, `eq`, `regex`, `enum`, `contains`, `notContains`, `notMatch`, `containsCount` and
   `containsElement` each run against every value matched by `path`.
+- `regex`, `contains`, `notContains`, `notMatch`, `containsCount` and `scan` read each value as
+  text, converted with JavaScript `String()`. This is the stringified value. A finding that shows
+  the value shows it as JSON, so the two can differ. A string is read unchanged, and a number,
+  boolean or `null` as JavaScript prints it (`1.0` is `1`). An array is read as its elements joined
+  by commas, without brackets or quotes: `[a, b, [c, d]]` is `a,b,c,d`, and a `null` element is
+  empty text. A mapping is always `[object Object]`, whatever it contains, so point `path` at a
+  scalar inside it.
 - `containsCount` counts non-overlapping occurrences in the stringified value. For example,
   `aa` occurs once in `aaa` and twice in `aaaa`.
 - A file that cannot be read or parsed, such as a dangling symlink or a YAML alias without an
   anchor, produces a `parse-error` finding, always at error severity. Other files are still checked.
 - When `requireMatch` is `false`, a file where `select` matches nothing passes silently.
 - `containsElement` respects element boundaries, which `contains` cannot: `contains` stringifies
-  the array, so it accepts `…ip=10.0.0.11` for an expected `…ip=10.0.0.1`.
+  the array, so it accepts `…ip=203.0.113.771` for an expected `…ip=203.0.113.77`.
   Object key order does not affect `eq`, `enum`, or `containsElement`; array order and scalar
   types remain significant.
 
