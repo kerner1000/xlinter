@@ -44,6 +44,9 @@ See [nodes](nodes.md#options).
 
 For `eq` and `memberOf`, the YAML number `.nan` equals `.nan`, and `-0.0` equals `0`.
 
+Integers beyond 9007199254740991 (2^53 - 1) in magnitude may be rounded when a file is read, so
+different integers can compare equal. For such an id, write it as a quoted string in both files.
+
 ## Examples
 
 This `.xlinter.yaml` checks each alert's dashboard reference against the dashboard's declared uid.
