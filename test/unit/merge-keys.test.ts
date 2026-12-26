@@ -64,6 +64,51 @@ describe("merge keys under YAML 1.2", () => {
     expect(doc.select("$.twice")[0]?.value).toEqual({ x: "b", y: "own", w: "b", z: "a" });
   });
 
+  it.each([
+    { base: "80", own: '"80"', name: "80" },
+    { base: '"80"', own: "80", name: "80" },
+    { base: "true", own: '"true"', name: "true" },
+    { base: '"false"', own: "false", name: "false" },
+  ])("keeps mixed scalar overrides from $base to $own through another merge", ({ base, own, name }) => {
+    const doc = parseStructured("data.yaml", `base: &base { ${base}: old }
+mid: &mid
+  <<: *base
+  ${own}: new
+top:
+  <<: *mid
+inline:
+  <<:
+    ${own}: new
+    <<: *base
+first: { <<: [*base, { ${own}: later }] }
+`, "yaml");
+    expect(doc.select(`$.mid['${name}']`)[0]?.value).toBe("new");
+    expect(doc.select(`$.top['${name}']`)[0]).toMatchObject({ value: "new", locator: { line: 6 } });
+    expect(doc.select(`$.inline['${name}']`)[0]).toMatchObject({ value: "new", locator: { line: 9 } });
+    expect(doc.select(`$.first['${name}']`)[0]?.value).toBe("old");
+  });
+
+  it("preserves scalar key anchors used as values during a merge", () => {
+    const doc = parseStructured("data.yaml", `base: &base
+  &port 80: old
+mid: &mid { <<: *base, "80": new }
+top: { <<: *mid }
+port: *port
+`, "yaml");
+    expect(doc.select("$.port")[0]?.value).toBe(80);
+    expect(doc.select("$.top['80']")[0]?.value).toBe("new");
+  });
+
+  it("uses an alias key to override a merged string key", () => {
+    const doc = parseStructured("data.yaml", `port: &port 80
+out:
+  <<:
+    <<: { "80": old }
+    *port : new
+`, "yaml");
+    expect(doc.select("$.out['80']")[0]).toMatchObject({ value: "new", locator: { line: 5 } });
+  });
+
   it("leaves other scalars to the YAML 1.2 core schema", () => {
     const doc = parseStructured(
       "data.yaml",

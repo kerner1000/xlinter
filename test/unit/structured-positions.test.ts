@@ -329,7 +329,7 @@ z: {<<: {1: a, "1": b}}
 
   it.each([
     {
-      name: "a nested numeric key occurs before a distinct string key",
+      name: "a local string key overrides a merged numeric key",
       yaml: `%YAML 1.1
 ---
 base: &base
@@ -341,9 +341,9 @@ out:
     "1": |
       field: local
 `,
-      value: "nested",
-      carrierLine: 8,
-      fieldLine: 5,
+      value: "local",
+      carrierLine: 9,
+      fieldLine: 10,
     },
     {
       name: "an alias key overwrites a pair with the same raw key",
