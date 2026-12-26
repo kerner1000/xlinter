@@ -17,7 +17,11 @@ class MethodRule {
   type = "method";
   meta = meta({ aliases: ["old-method"] });
   helper(word) { return this.#prefix + " " + word; }
-  async check(ctx) { say(ctx, this.helper("method")); }
+  async check(ctx) {
+    // Later than a microtask, so the report is lost if the engine does not wait for check.
+    await new Promise((resolve) => setImmediate(resolve));
+    say(ctx, this.helper("method"));
+  }
 }
 class AccessorRule {
   #prefix = "private";
