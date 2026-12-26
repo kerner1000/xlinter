@@ -1,5 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { describeThrownReason } from "./describe-thrown.js";
 import type { RuleDescriptor } from "./types.js";
 import { adapterNamed, adapterPrefixOf } from "../adapters/names.js";
 import { resolvePackageSpecifier } from "../config/package-specifier.js";
@@ -246,7 +247,7 @@ export async function loadPlugins(
       mod = (await import(url)) as Record<string, unknown>;
     } catch (e) {
       throw XlinterConfigError.single(
-        `cannot load plugin "${spec}": ${(e as Error).message}`,
+        `cannot load plugin "${spec}": ${describeThrownReason(e)}`,
         { file: configFile },
       );
     }

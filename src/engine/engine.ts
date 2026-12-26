@@ -15,6 +15,7 @@ import {
   qualifiedTypesNamed,
   resolveType,
 } from "../rule/registry.js";
+import { describeThrown } from "../rule/describe-thrown.js";
 import { describeReadError, parseErrorReport } from "../rule/parse-error.js";
 import { prerequisiteFor, reportPrerequisite } from "../rule/prerequisite.js";
 import {
@@ -536,25 +537,6 @@ async function readTarget(target: Target, services: Services): Promise<string> {
     if (code === undefined) throw e;
     throw new TargetReadError(describeReadError(e), target.relPath, code, e);
   }
-}
-
-/**
- * The crash note's detail and the crash message for whatever a rule threw. That can be any value:
- * `await Promise.reject()` throws undefined, and reading or printing an object can itself throw.
- */
-function describeThrown(e: unknown): { detail: string; message: string } {
-  const text = (read: () => unknown): string => {
-    try {
-      return String(read());
-    } catch {
-      return "<unprintable thrown value>";
-    }
-  };
-  const thrown = e as { stack?: unknown; message?: unknown } | null | undefined;
-  return {
-    detail: text(() => thrown?.stack ?? String(e)),
-    message: text(() => thrown?.message),
-  };
 }
 
 async function runInstance(

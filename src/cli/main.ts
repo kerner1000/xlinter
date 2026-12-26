@@ -11,6 +11,7 @@
  */
 import { parseArgs } from "node:util";
 import { XlinterConfigError } from "../config/types.js";
+import { describeThrownDetail } from "../rule/describe-thrown.js";
 import { formatConfigErrorsJson } from "./formats/json.js";
 import { runLint } from "./commands/lint.js";
 import { runExplain } from "./commands/explain.js";
@@ -168,10 +169,18 @@ async function exitAfterOutput(code: number): Promise<void> {
   process.exit(code);
 }
 
+function isConfigError(err: unknown): err is XlinterConfigError {
+  try {
+    return err instanceof XlinterConfigError;
+  } catch {
+    return false;
+  }
+}
+
 main().then(
   (code) => exitAfterOutput(code),
   (err) => {
-    if (err instanceof XlinterConfigError) {
+    if (isConfigError(err)) {
       if (wantsJson()) {
         process.stdout.write(formatConfigErrorsJson(err.details) + "\n");
       } else {
@@ -182,7 +191,7 @@ main().then(
       }
       return exitAfterOutput(2);
     }
-    process.stderr.write(`internal error: ${(err as Error).stack ?? String(err)}\n`);
+    process.stderr.write(`internal error: ${describeThrownDetail(err)}\n`);
     return exitAfterOutput(3);
   },
 );
