@@ -82,7 +82,7 @@ export function parseStructured(
           );
         }
       }
-      const { value, lookup, orderOf } = convertDocument(doc);
+      const { value, lookup, orderOf } = convertDocument(doc, file, lineCounter);
       return makeDoc(
         file,
         [
@@ -107,7 +107,7 @@ export function parseStructured(
       return makeDoc(
         file,
         docs.map((d, i) => {
-          const { value, lookup, orderOf } = convertDocument(d);
+          const { value, lookup, orderOf } = convertDocument(d, file, lineCounter);
           return {
             value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
@@ -127,7 +127,7 @@ export function parseStructured(
       const lineCounter = new LineCounter();
       const doc = parseDocument(fm.block, { lineCounter, keepSourceTokens: true, merge: true });
       throwOnErrors(doc, file, lineCounter, fm.lineOffset);
-      const { value, lookup, orderOf } = convertDocument(doc);
+      const { value, lookup, orderOf } = convertDocument(doc, file, lineCounter, fm.lineOffset);
       const base = positionLookup(lookup, lineCounter);
       const offset: PositionOf = (path) => {
         const p = base(path);
@@ -240,10 +240,13 @@ function throwOnErrors(
     );
   }
   checkMerges(doc, (message, node) => {
-    const start = node.range?.[0];
-    const line = start === undefined ? undefined : lineCounter.linePos(start).line + lineOffset;
-    throw new DocParseError(message, file, line);
+    throw new DocParseError(message, file, lineOf(node, lineCounter, lineOffset));
   });
+}
+
+function lineOf(node: Node, lineCounter: LineCounter, lineOffset: number): number | undefined {
+  const start = node.range?.[0];
+  return start === undefined ? undefined : lineCounter.linePos(start).line + lineOffset;
 }
 
 /** Most merges one document may expand to; see `checkMerges`. */
@@ -350,8 +353,17 @@ type SourceNodeLookup = (
   options?: LookupOptions,
 ) => { node: unknown; steps: readonly number[]; anchorRef: unknown } | undefined;
 
-/** Convert a YAML document once and bind lookups to its anchor map. */
-function convertDocument(doc: Document): {
+/**
+ * Convert a YAML document once and bind lookups to its anchor map. yaml rejects some content only
+ * here, such as an alias without an anchor or too many aliases, with an error that names neither
+ * the file nor a position.
+ */
+function convertDocument(
+  doc: Document,
+  file: string,
+  lineCounter: LineCounter,
+  lineOffset = 0,
+): {
   value: unknown;
   lookup: SourceNodeLookup;
   orderOf: OrderOf;
@@ -364,13 +376,36 @@ function convertDocument(doc: Document): {
     mapKeyWarned: false,
     maxAliasCount: 100,
   };
-  const value: unknown = toJS(doc.contents, "", docCtx);
+  let value: unknown;
+  try {
+    value = toJS(doc.contents, "", docCtx);
+  } catch (e) {
+    const alias = findUnresolvedAlias(doc, docCtx);
+    if (!alias) throw new DocParseError((e as Error).message, file);
+    throw new DocParseError(
+      `alias *${alias.source} has no anchor before it`,
+      file,
+      lineOf(alias, lineCounter, lineOffset),
+    );
+  }
   const lookup = sourceNodeLookup(doc, docCtx);
   return {
     value,
     lookup,
     orderOf: (path) => lookup(path)?.steps,
   };
+}
+
+function findUnresolvedAlias(doc: Document, ctx: ToJSContext): Alias | undefined {
+  let found: Alias | undefined;
+  visit(doc, {
+    Alias(_key, alias) {
+      if (alias.resolve(doc, ctx) !== undefined) return undefined;
+      found = alias;
+      return visit.BREAK;
+    },
+  });
+  return found;
 }
 
 const MERGE_KEY = Symbol("merge key");

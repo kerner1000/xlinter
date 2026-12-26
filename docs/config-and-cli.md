@@ -57,6 +57,9 @@ the options each built-in type accepts.
 | `targets.exclude` | No exclusions | Drop paths matching these gitignore-style patterns after inclusion. |
 | `onEmpty` | `na` | For each root with no matching targets, use `na` for a not-applicable outcome or `warn`/`error` for an empty-scope finding. |
 
+A target that a built-in rule cannot read or parse gets a `parse-error` finding, always at error
+severity, and the rule still checks the targets that do not depend on it.
+
 The full instance ID is `<namespace>/<name>`, for example `local/doc-heading`. Use it in
 exemptions and CLI filters. Quote patterns starting with `*` or `!` in YAML. IDs starting with
 `markdownlint/`, in any letter case, belong to the markdownlint adapter's findings, so a rule key
@@ -186,10 +189,10 @@ change in the paths caused it.
 The exception is a failure outside the paths that may have kept a selected target from being
 checked. The run reports it at the root (`.`), or notes it if it is exempted:
 
-- A parse error that ends a rule.
-- For `index-completeness`, a missing index when a selected page must be listed in it.
-- For `cross-file`, a missing or malformed file on the other side, or a right side that does not
-  yield the declared value.
+- A read or parse error that ends a rule.
+- For `index-completeness`, a missing or unreadable index when a selected page must be listed in it.
+- For `cross-file`, a missing, unreadable or malformed file on the other side, or a right side
+  that does not yield the declared value.
 
 | Lint flag | Effect |
 | --- | --- |
@@ -290,8 +293,8 @@ error.
 `ctx.targets` holds the instance's whole scope even when lint paths restrict the run, and findings
 located outside the paths are then dropped. A rule that stops because of one file therefore passes
 for targets it never checked, unless it reports the failure at the root (`.`) or lets the
-`DocParseError` thrown by `ctx.readDoc` escape. A rule that checks each target on its own can
-instead catch `DocParseError`, report it on that file, and continue with the next target.
+`DocParseError` thrown by `ctx.readText` or `ctx.readDoc` escape. A rule that checks each target on
+its own can instead catch `DocParseError`, report it on that file, and continue with the next target.
 
 With xlinter and Zod 4 installed, save the following as `pack.mjs` beside the config. Create
 `marker-prefix.md` to describe the rule and its remediation.

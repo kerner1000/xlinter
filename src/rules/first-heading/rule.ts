@@ -4,6 +4,7 @@ import { lint as lintMarkdown } from "markdownlint/sync";
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
 import { regexStringWithSource } from "../../selector/schema.js";
+import { readTextOrReport } from "../shared/read-doc.js";
 
 const options = z.strictObject({
   /**
@@ -63,7 +64,8 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
   },
   async check(ctx) {
     for (const target of ctx.targets) {
-      const text = await ctx.readText(target);
+      const text = await readTextOrReport(ctx, target);
+      if (text === undefined) continue;
       const lines = text.split(/\r\n|\r|\n/);
       let i = 0;
       // Skip a leading frontmatter block.

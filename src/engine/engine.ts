@@ -2,6 +2,7 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { getSystemErrorMap } from "node:util";
 import { discoverConfigFile, loadConfig } from "../config/extends.js";
 import {
   XlinterConfigError,
@@ -19,6 +20,7 @@ import { parseErrorReport } from "../rule/parse-error.js";
 import { prerequisiteFor, reportPrerequisite } from "../rule/prerequisite.js";
 import {
   DocParseError,
+  TargetReadError,
   UnavailableError,
   type DocFormat,
   type Finding,
@@ -522,6 +524,28 @@ async function onDiskEntryName(
   return undefined;
 }
 
+/**
+ * Read a target's text. A file system error is about the file, so it becomes a TargetReadError;
+ * anything else is a bug and passes through. The message leaves out the absolute path that Node's
+ * own message carries.
+ */
+async function readTarget(target: Target, services: Services): Promise<string> {
+  try {
+    return await services.fs.readText(target.absPath);
+  } catch (e) {
+    if (!(e instanceof Error)) throw e;
+    const { code, errno, message }: NodeJS.ErrnoException = e;
+    if (code === undefined) throw e;
+    const description = errno === undefined ? undefined : getSystemErrorMap().get(errno)?.[1];
+    throw new TargetReadError(
+      description === undefined ? message : `${code}: ${description}`,
+      target.relPath,
+      code,
+      e,
+    );
+  }
+}
+
 async function runInstance(
   rule: RuleDescriptor<unknown>,
   canonicalType: string,
@@ -545,9 +569,9 @@ async function runInstance(
     targets: matched,
     root,
     services,
-    readText: (t) => services.fs.readText(t.absPath),
+    readText: (t) => readTarget(t, services),
     readDoc: async (t, format: DocFormat) =>
-      parseStructured(t.relPath, await services.fs.readText(t.absPath), format),
+      parseStructured(t.relPath, await readTarget(t, services), format),
     stat: (t) => services.fs.stat(t.absPath),
     report: (input: ReportInput) => {
       const finding: Finding = {
@@ -590,7 +614,7 @@ async function runInstance(
     await rule.check(ctx);
   } catch (e) {
     if (e instanceof DocParseError) {
-      // Target content the rule asked for is malformed: always a deterministic
+      // Target content the rule asked for is malformed or unreadable: always a deterministic
       // ERROR — the content is the thing under test, never an observability gap.
       reportPrerequisite(ctx, undefined, parseErrorReport(e));
     } else if (e instanceof UnavailableError) {

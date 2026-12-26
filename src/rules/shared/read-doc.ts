@@ -19,8 +19,25 @@ export async function readDocOrReport(
   format: DocFormat,
   dependents: readonly string[] = [],
 ): Promise<StructuredDoc | undefined> {
+  return contentOrReport(ctx, () => ctx.readDoc(target, format), dependents);
+}
+
+/** `readDocOrReport` for plain text. An empty file is `""`, so compare with `undefined`. */
+export async function readTextOrReport(
+  ctx: Pick<RuleContext<unknown>, "readText" | "report">,
+  target: Target,
+  dependents: readonly string[] = [],
+): Promise<string | undefined> {
+  return contentOrReport(ctx, () => ctx.readText(target), dependents);
+}
+
+async function contentOrReport<T>(
+  ctx: Pick<RuleContext<unknown>, "report">,
+  read: () => Promise<T>,
+  dependents: readonly string[],
+): Promise<T | undefined> {
   try {
-    return await ctx.readDoc(target, format);
+    return await read();
   } catch (e) {
     if (!(e instanceof DocParseError)) throw e;
     reportPrerequisite(ctx, dependents, parseErrorReport(e));

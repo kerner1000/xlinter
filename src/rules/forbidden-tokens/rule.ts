@@ -2,7 +2,7 @@ import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
 import { regexString, selectorString } from "../../selector/schema.js";
 import type { Locator } from "../../rule/types.js";
-import { readDocOrReport } from "../shared/read-doc.js";
+import { readDocOrReport, readTextOrReport } from "../shared/read-doc.js";
 
 const options = z
   .strictObject({
@@ -69,7 +69,8 @@ export const forbiddenTokensRule = defineRule<Options>({
           });
         }
       } else {
-        const raw = await ctx.readText(target);
+        const raw = await readTextOrReport(ctx, target);
+        if (raw === undefined) continue;
         scanText(maskAllowed(raw, o.stripAllowed), o, (token, offset, excerpt) => {
           ctx.report({
             kind: "forbidden",
