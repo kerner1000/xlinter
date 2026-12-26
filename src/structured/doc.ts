@@ -281,18 +281,12 @@ function makeNode(
           ? { ok: true, doc: inner, degraded: true, degradedReason: located }
           : { ok: true, doc: inner, degraded: false };
       } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        if (!(e instanceof MultipleDocumentsError)) {
-          return { ok: false, reason: "parse-error", message };
-        }
         const failure: DecodeResult = {
           ok: false,
           reason: "parse-error",
-          // The message ends with the line the second document starts on. That
-          // line counts inside this string, and the finding sits on the carrier.
-          message: e.line === undefined ? message : `${message} of the embedded string`,
+          message: e instanceof Error ? e.message : String(e),
         };
-        secondDocumentFailures.add(failure);
+        if (e instanceof MultipleDocumentsError) secondDocumentFailures.add(failure);
         return failure;
       }
     },
