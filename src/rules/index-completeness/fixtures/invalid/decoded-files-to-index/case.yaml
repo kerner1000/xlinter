@@ -1,0 +1,11 @@
+options:
+  index: README.md
+  direction: files-to-index
+  scope:
+    include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: unlisted.md
+      kind: absence
+      messageIncludes: not linked from README.md

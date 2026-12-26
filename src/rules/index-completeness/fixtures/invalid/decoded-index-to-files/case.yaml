@@ -1,0 +1,20 @@
+options:
+  index: README.md
+  direction: index-to-files
+  scope:
+    include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: README.md
+      kind: mismatch
+      line: 6
+      messageIncludes: links to gone page.md, which does not exist
+    - file: README.md
+      kind: mismatch
+      line: 9
+      messageIncludes: links to why?now.md, which does not exist
+    - file: README.md
+      kind: mismatch
+      line: 10
+      messageIncludes: links to line%0Abreak.md, which does not exist

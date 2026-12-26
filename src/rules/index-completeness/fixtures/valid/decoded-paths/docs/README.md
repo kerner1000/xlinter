@@ -1,0 +1,17 @@
+# Docs
+
+- [Parent page](%2e%2E/guide.md)
+- [Literal percent](literal%2520.md)
+- [Malformed escape](sub%20dir/bad%20%zz.md?raw)
+- [Malformed UTF-8](bad%FF.md)
+- [Excluded](draft%20page.md)
+- [Self](%52EADME.md)
+- [Escaped query](README.md\?other.md)
+- [Root](%2E%2E/)
+- [Outside](%2e%2e/%2e%2e/outside.md)
+- [External](https://example.com/a%20b.md)
+- [Protocol-relative](//example.com/a%20b.md)
+- [Absolute](/a%20b.md)
+- [Query only](?page.md)
+- [Anchor](#heading.md)
+- [Empty]()

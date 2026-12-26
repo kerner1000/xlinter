@@ -1,0 +1,8 @@
+options:
+  index: docs/README.md
+  scope:
+    include: ["**/*.md"]
+    exclude: ["docs/draft page.md"]
+expected:
+  outcome: pass
+  findings: []

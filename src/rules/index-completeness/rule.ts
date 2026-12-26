@@ -65,12 +65,10 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
     const linked = new Set<string>();
     const linkLines = new Map<string, number>();
     for (const { destination, line } of extractMarkdownLinks(index, text)) {
-      const raw = destination.split("#")[0] ?? "";
-      // Ignore pure #anchor, URI schemes (https:, mailto:, ...), and absolute/protocol-relative paths.
-      if (raw === "" || URI_SCHEME.test(raw) || raw.startsWith("/")) continue;
-      const resolved = path.posix.normalize(
-        indexDir === "." ? raw : `${indexDir}/${raw}`,
-      );
+      // Separate URI components first so encoded '?' and '#' stay part of the filename.
+      const [raw] = destination.split(/[?#]/, 1);
+      if (!raw || URI_SCHEME.test(raw) || raw.startsWith("/")) continue;
+      const resolved = path.posix.join(indexDir, decodeLinkPath(raw));
       // Skip paths outside or at the root (".", "./", "..", "../...") that ignore() rejects.
       if (!ignoreFactory.isPathValid(resolved)) continue;
       linked.add(resolved);
@@ -98,11 +96,13 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
         // out of this rule's jurisdiction.
         if (!isInScope(resolved)) continue;
         if (!scopedSet.has(resolved)) {
+          // Keep decoded control characters out of the diagnostic text.
+          const displayPath = resolved.replace(/\p{Cc}/gu, encodeURIComponent);
           ctx.report({
             kind: "mismatch",
-            message: `${index} links to ${resolved}, which does not exist`,
+            message: `${index} links to ${displayPath}, which does not exist`,
             locator: { file: index, ...(linkLines.has(resolved) ? { line: linkLines.get(resolved)! } : {}) },
-            expected: `${resolved} to exist`,
+            expected: `${displayPath} to exist`,
             found: "dead link",
           });
         }
@@ -110,6 +110,16 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
     }
   },
 });
+
+function decodeLinkPath(raw: string): string {
+  try {
+    // Protect the percent sign of encoded separators so decoding cannot add path segments.
+    return decodeURIComponent(raw.replace(/%(2f|5c)/gi, "%25$1"));
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error;
+    return raw;
+  }
+}
 
 function extractMarkdownLinks(name: string, text: string): ExtractedLink[] {
   const results: ExtractedLink[] = [];
