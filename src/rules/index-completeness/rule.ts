@@ -38,10 +38,12 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
   async check(ctx) {
     const { index, scope, direction } = ctx.options;
     const inScope = ignoreFactory().add(scope.include);
-    const excluded = ignoreFactory().add([...scope.exclude, index]);
+    const excluded = ignoreFactory().add(scope.exclude);
+    const isInScope = (rel: string): boolean =>
+      rel !== index && inScope.ignores(rel) && !excluded.ignores(rel);
     const scoped = ctx.targets
       .map((t) => t.relPath)
-      .filter((rel) => inScope.ignores(rel) && !excluded.ignores(rel));
+      .filter(isInScope);
 
     // With index-to-files, only the index itself is checked, so no page depends on it.
     const dependents = direction === "index-to-files" ? [] : scoped;
@@ -94,7 +96,7 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
       for (const resolved of linked) {
         // Only judge links that point into the index's scope; foreign links are
         // out of this rule's jurisdiction.
-        if (!inScope.ignores(resolved) || excluded.ignores(resolved)) continue;
+        if (!isInScope(resolved)) continue;
         if (!scopedSet.has(resolved)) {
           ctx.report({
             kind: "mismatch",

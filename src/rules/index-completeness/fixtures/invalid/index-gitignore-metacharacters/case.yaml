@@ -1,0 +1,14 @@
+options:
+  index: "[index].md"
+  scope:
+    include: ["**/*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: i.md
+      kind: absence
+      messageIncludes: not linked from [index].md
+    - file: "[index].md"
+      kind: mismatch
+      line: 4
+      messageIncludes: n.md, which does not exist
