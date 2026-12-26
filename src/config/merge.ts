@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { Severity } from "../rule/types.js";
 import type {
   RawConfig,
   ResolvedConfig,
@@ -68,7 +69,7 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
         : { value: a.config, definedIn: layer.file };
       markdownlint = {
         severity: a.severity ?? markdownlint?.severity ?? "error",
-        rules: { ...(markdownlint?.rules ?? {}), ...(a.rules ?? {}) },
+        rules: mergeMarkdownlintRules(markdownlint?.rules, a.rules),
         onUnavailable: a.onUnavailable ?? markdownlint?.onUnavailable ?? "error",
         ...(config !== undefined ? { config } : {}),
       };
@@ -166,4 +167,28 @@ export function mergeConfigs(layers: readonly RawConfig[]): ResolvedConfig {
     file: last.file,
     ...(engine !== undefined ? { engine } : {}),
   };
+}
+
+/**
+ * Merge `adapters.markdownlint.rules` case-insensitively across layers.
+ * Within a single layer the first configured key wins; across layers a later
+ * layer replaces any earlier key with the same lowercased spelling.
+ */
+function mergeMarkdownlintRules(
+  base: Record<string, Severity | "off"> | undefined,
+  override: Record<string, Severity | "off"> | undefined,
+): Record<string, Severity | "off"> {
+  const byLower = new Map<string, [string, Severity | "off"]>();
+  for (const [key, value] of Object.entries(base ?? {})) {
+    const lower = key.toLowerCase();
+    if (!byLower.has(lower)) byLower.set(lower, [key, value]);
+  }
+  const seenInOverride = new Set<string>();
+  for (const [key, value] of Object.entries(override ?? {})) {
+    const lower = key.toLowerCase();
+    if (seenInOverride.has(lower)) continue;
+    seenInOverride.add(lower);
+    byLower.set(lower, [key, value]);
+  }
+  return Object.fromEntries(byLower.values());
 }
