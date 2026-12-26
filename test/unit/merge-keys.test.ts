@@ -48,7 +48,8 @@ describe("merge keys under YAML 1.2", () => {
     expect(doc.select("$.values")[0]!.decode("yaml")).toEqual({
       ok: false,
       reason: "parse-error",
-      message: "the value of a merge key (<<) must be a mapping or a list of mappings",
+      message:
+        "the value of a merge key (<<) must be a mapping or a list of mappings at line 2 of the embedded string",
     });
   });
 

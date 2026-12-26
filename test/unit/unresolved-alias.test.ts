@@ -49,7 +49,7 @@ describe("content that yaml rejects only when converting it", () => {
   it("reports an alias in an embedded document as a value, not a throw", () => {
     const doc = parseStructured("data.yaml", "values: |\n  ref: *missing\n", "yaml");
     expect(doc.select("$.values")[0]!.decode("yaml")).toEqual({
-      ok: false, reason: "parse-error", message: UNRESOLVED,
+      ok: false, reason: "parse-error", message: `${UNRESOLVED} at line 1 of the embedded string`,
     });
   });
 });

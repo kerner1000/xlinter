@@ -126,6 +126,55 @@ describe("YAML parse-error messages", () => {
     expect(finding?.message.endsWith(":")).toBe(false);
   });
 
+  // The parser accepts this content; the alias and merge checks reject it later.
+  it.each<{ name: string; inner: string[]; detail: string }>([
+    {
+      name: "alias without an anchor",
+      inner: ["name: app", "ref: *missing"],
+      detail: "alias *missing has no anchor before it",
+    },
+    {
+      name: "merge of an alias without an anchor",
+      inner: ["name: app", "<<: *missing"],
+      detail: "merge key (<<) uses alias *missing, which has no anchor before it",
+    },
+    {
+      name: "merge of a scalar",
+      inner: ["name: app", "<<: 5"],
+      detail: "the value of a merge key (<<) must be a mapping or a list of mappings",
+    },
+    {
+      name: "merge of an enclosing mapping",
+      inner: ["base: &base", "  <<: *base"],
+      detail: "a merge key (<<) merges a mapping that contains it",
+    },
+  ])("names the line of a conversion error only for an embedded string: $name", ({ inner, detail }) => {
+    const text = `${inner.join("\n")}\n`;
+    expect(parseError("plain.yaml", text, "yaml")).toMatchObject({ line: 2, message: detail });
+
+    const message = `${detail} at line 2 of the embedded string`;
+    const carriers = [
+      `|\n${inner.map((line) => `    ${line}\n`).join("")}`,
+      `${JSON.stringify(text)}\n`,
+    ];
+    for (const carrier of carriers) {
+      const content = `kind: Chart\nspec:\n  note: x\n  values: ${carrier}`;
+      const doc = parseStructured("outer.yaml", content, "yaml");
+      expect(doc.select("$.spec.values")[0]!.decode("yaml")).toEqual({
+        ok: false,
+        reason: "parse-error",
+        message,
+      });
+      expect(decodeFindings(content)).toMatchObject([
+        {
+          kind: "parse-error",
+          message: `cannot parse embedded yaml at $.spec.values: ${message}`,
+          locator: { file: "outer.yaml", line: 4, docPath: "$.spec.values" },
+        },
+      ]);
+    }
+  });
+
   it("marks a nested embedded parse error as string-relative", () => {
     const doc = parseStructured(
       "outer.yaml",
