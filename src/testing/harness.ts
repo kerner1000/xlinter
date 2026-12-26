@@ -108,25 +108,11 @@ export async function runFixtureCase(
           : ""),
     );
   }
-  const unmatched = [...result.findings];
-  for (const exp of spec.expected.findings) {
-    const idx = unmatched.findIndex(
-      (f) =>
-        f.locator.file === exp.file &&
-        (exp.kind === undefined || f.kind === exp.kind) &&
-        (exp.line === undefined || f.locator.line === exp.line) &&
-        (exp.messageIncludes === undefined || f.message.includes(exp.messageIncludes)) &&
-        (exp.nodeId === undefined || f.locator.nodeId === exp.nodeId) &&
-        (exp.docPath === undefined || f.locator.docPath === exp.docPath) &&
-        (exp.embeddedIn === undefined || f.locator.embeddedIn === exp.embeddedIn),
-    );
-    if (idx === -1) {
-      problems.push(`expected finding not produced: ${JSON.stringify(exp)}`);
-    } else {
-      unmatched.splice(idx, 1);
-    }
+  const { unmatchedExpected, unmatchedActual } = matchFindings(spec.expected.findings, result.findings);
+  for (const exp of unmatchedExpected) {
+    problems.push(`expected finding not produced: ${JSON.stringify(exp)}`);
   }
-  for (const f of unmatched) {
+  for (const f of unmatchedActual) {
     problems.push(
       `unexpected finding: ${f.locator.file}${f.locator.line ? `:${f.locator.line}` : ""} [${f.kind}] ${f.message}`,
     );
@@ -184,4 +170,80 @@ async function runCase(
 
 function emptyResult(): RunResult {
   return aggregate([], [], "error");
+}
+
+type ExpectedFinding = z.infer<typeof caseSchema>["expected"]["findings"][number];
+type ActualFinding = RunResult["findings"][number];
+
+function matchesExpectedFinding(f: ActualFinding, exp: ExpectedFinding): boolean {
+  return (
+    f.locator.file === exp.file &&
+    (exp.kind === undefined || f.kind === exp.kind) &&
+    (exp.line === undefined || f.locator.line === exp.line) &&
+    (exp.messageIncludes === undefined || f.message.includes(exp.messageIncludes)) &&
+    (exp.nodeId === undefined || f.locator.nodeId === exp.nodeId) &&
+    (exp.docPath === undefined || f.locator.docPath === exp.docPath) &&
+    (exp.embeddedIn === undefined || f.locator.embeddedIn === exp.embeddedIn)
+  );
+}
+
+/**
+ * Maximum-cardinality 1-to-1 matching between expected matchers and actual findings
+ * (Kuhn's DFS augmenting-path algorithm). Avoids order-dependent false failures when
+ * a strict bijection exists, and minimizes unmatched diagnostics when none exists.
+ */
+function matchFindings(
+  expected: readonly ExpectedFinding[],
+  actual: readonly ActualFinding[],
+): { unmatchedExpected: ExpectedFinding[]; unmatchedActual: ActualFinding[] } {
+  const candidates: number[][] = expected.map((exp) => {
+    const matches: number[] = [];
+    for (let f = 0; f < actual.length; f++) {
+      const finding = actual[f];
+      if (finding !== undefined && matchesExpectedFinding(finding, exp)) {
+        matches.push(f);
+      }
+    }
+    return matches;
+  });
+
+  const matchedExpectedForActual = new Int32Array(actual.length).fill(-1);
+  const matchedActualForExpected = new Int32Array(expected.length).fill(-1);
+
+  function tryMatch(e: number, visited: Uint8Array): boolean {
+    const edges = candidates[e];
+    if (edges === undefined) return false;
+    for (const f of edges) {
+      if (visited[f] === 1) continue;
+      visited[f] = 1;
+      const prev = matchedExpectedForActual[f] ?? -1;
+      if (prev === -1 || tryMatch(prev, visited)) {
+        matchedExpectedForActual[f] = e;
+        matchedActualForExpected[e] = f;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  for (let e = 0; e < expected.length; e++) {
+    const visited = new Uint8Array(actual.length);
+    tryMatch(e, visited);
+  }
+
+  const unmatchedExpected: ExpectedFinding[] = [];
+  for (let e = 0; e < expected.length; e++) {
+    const exp = expected[e];
+    if (exp !== undefined && matchedActualForExpected[e] === -1) {
+      unmatchedExpected.push(exp);
+    }
+  }
+  const unmatchedActual: ActualFinding[] = [];
+  for (let f = 0; f < actual.length; f++) {
+    const finding = actual[f];
+    if (finding !== undefined && matchedExpectedForActual[f] === -1) {
+      unmatchedActual.push(finding);
+    }
+  }
+  return { unmatchedExpected, unmatchedActual };
 }
