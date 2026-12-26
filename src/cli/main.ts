@@ -17,7 +17,11 @@ import { runExplain } from "./commands/explain.js";
 import { runRules } from "./commands/rules.js";
 import { runValidateConfig } from "./commands/validate-config.js";
 
-const SUBCOMMANDS = new Set(["explain", "rules", "validate-config"]);
+const MAX_POSITIONALS = new Map([
+  ["explain", 1],
+  ["rules", 0],
+  ["validate-config", 1],
+]);
 
 const CLI_OPTIONS = {
   config: { type: "string" },
@@ -78,7 +82,7 @@ async function main(): Promise<number> {
   // Option values belong to their option token. A leading terminator or path commits
   // the rest of the positionals to lint, even if a file is named like a command.
   const first = tokens.find((token) => token.kind !== "option");
-  const sub = first?.kind === "positional" && SUBCOMMANDS.has(first.value) ? first.value : "lint";
+  const sub = first?.kind === "positional" && MAX_POSITIONALS.has(first.value) ? first.value : "lint";
   if (sub !== "lint") positionals.shift();
 
   // Check explicit options only. For example, --fail-on has a default on every parse.
@@ -88,6 +92,11 @@ async function main(): Promise<number> {
     if ((lintOnly && sub !== "lint") || (token.name === "check-docs" && sub !== "rules")) {
       throw XlinterConfigError.single(`--${token.name} is not valid for ${sub}`);
     }
+  }
+
+  const max = MAX_POSITIONALS.get(sub);
+  if (max !== undefined && positionals.length > max) {
+    throw XlinterConfigError.single(`unexpected argument ${JSON.stringify(positionals[max])} for ${sub}`);
   }
 
   const common = {

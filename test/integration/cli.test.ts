@@ -1394,6 +1394,46 @@ describe("command selection and JSON through the built CLI", () => {
   });
 });
 
+describe("subcommand positional arguments through the built CLI", () => {
+  it.each([
+    ["rules", [], "nodes"],
+    ["explain", ["nodes"], "file-name"],
+    ["validate-config", [".xlinter.yaml"], "missing.yaml"],
+    ["rules", ["--check-docs", "--"], "--help"],
+    ["validate-config", ["missing.yaml"], "extra.yaml"],
+  ])("rejects the extra argument in %s %j %s before running the command", async (command, args, extra) => {
+    const argv = [command, ...args, extra];
+    const message = `unexpected argument "${extra}" for ${command}`;
+    const human = await runCli(argv, repo("clean"));
+    expect(human).toEqual({ code: 2, stdout: "", stderr: `config error: ${message}\n` });
+    const json = await runCli(["--format", "json", ...argv], repo("clean"));
+    expect(json.code).toBe(2);
+    expect(json.stderr).toBe("");
+    expect(JSON.parse(json.stdout)).toEqual({ schemaVersion: 1, configErrors: [{ message }] });
+  });
+
+  it("quotes the first extra argument on one line", async () => {
+    const result = await runCli(["rules", "two\nlines", "another"], repo("clean"));
+    expect(result).toEqual({
+      code: 2,
+      stdout: "",
+      stderr: 'config error: unexpected argument "two\\nlines" for rules\n',
+    });
+  });
+
+  it("keeps a positional config file ahead of --config", async () => {
+    const file = path.join(repo("basic"), ".xlinter.yaml");
+    const result = await runCli(["validate-config", "--config", "missing.yaml", file], repo("clean"));
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(file);
+  });
+
+  it("prints help before checking extra arguments", async () => {
+    const result = await runCli(["rules", "nodes", "--help"], repo("clean"));
+    expect(result).toMatchObject({ code: 0, stdout: expect.stringContaining("Usage:"), stderr: "" });
+  });
+});
+
 describe("invalid command-line arguments through the built CLI", () => {
   const cases: [label: string, args: string[], option: string][] = [
     ["an unknown long option", [".", "--output", "x.json"], "--output"],
