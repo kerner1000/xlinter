@@ -450,7 +450,8 @@ function convertDocument(
     doc,
     keep: true,
     mapAsMap: false,
-    mapKeyWarned: false,
+    // Only silences yaml's warning about collection keys, which advises an option xlinter lacks.
+    mapKeyWarned: true,
     maxAliasCount: 100,
   };
   let value: unknown;

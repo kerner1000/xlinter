@@ -295,6 +295,34 @@ describe("relative paths from an extended xlinter config", () => {
   });
 });
 
+describe("a YAML mapping with a collection as key", () => {
+  const files = {
+    yaml: ["data.yaml", "? [x, y]\n: k\n"],
+    "yaml-multi": ["multi.yaml", "a: 1\n---\n? [x, y]\n: k\n"],
+    frontmatter: ["page.md", "---\n? [x, y]\n: k\n---\n"],
+  };
+
+  // The yaml package warns about such a key and advises an option that xlinter does not have.
+  it.each([
+    { eq: "k", code: 0, findings: 0 },
+    { eq: "other", code: 1, findings: 3 },
+  ])("writes nothing to stderr when its value is compared with $eq", async ({ eq, code, findings }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "xlinter-collection-key-"));
+    fixtureDirs.push(dir);
+    const rules = Object.fromEntries(Object.entries(files).map(([parse, [file]]) => [parse, {
+      type: "nodes", targets: { include: [file] }, parse, select: "$['[ x, y ]']", requireMatch: true,
+      assert: [{ path: "$", eq }],
+    }]));
+    await writeFile(path.join(dir, ".xlinter.yaml"), JSON.stringify({ version: 1, discovery: "walk", rules }));
+    for (const [name, content] of Object.values(files)) await writeFile(path.join(dir, name!), content!);
+
+    expect(await runCli([], dir)).toMatchObject({ code, stderr: "" });
+    const json = await runCli(["--format", "json"], dir);
+    expect(json).toMatchObject({ code, stderr: "" });
+    expect((JSON.parse(json.stdout) as RunResult).findings).toHaveLength(findings);
+  });
+});
+
 describe("markdownlint rule overrides", () => {
   it.each([
     ["{}", "{ MD013: error }", "error"],
