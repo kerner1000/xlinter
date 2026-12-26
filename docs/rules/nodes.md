@@ -64,6 +64,10 @@ Evaluation notes:
 - A merge key is a `parse-error` when its value is not a mapping or a list of mappings, when it
   uses an alias with no anchor before it, when it merges a mapping that contains it, or when
   nested merges expand to more than 100,000 in one document.
+- A UTF-8 byte order mark at the start of a file is accepted by every format except `json`, where
+  the file is a `parse-error`. It takes no column in findings or in YAML error messages. This covers
+  only the first character of the file. A mark elsewhere, including at the start of a string read
+  with `decode`, takes a column and can make the YAML invalid.
 - `scan` requires `extract`, a regex applied globally to each value matched by the assertion's
   `path`. `each` and `first` accept `eq`, `regex`, `enum`, `contains` and `notContains`. They
   compare the extracted text, so `eq` and the entries of `enum` must be strings.
