@@ -87,7 +87,7 @@ export function parseStructured(
           );
         }
       }
-      const { value, lookup, orderOf } = convertDocument(doc, file, lineCounter);
+      const { value, lookup, orderOf } = convertDocument(doc, file, lineCounter, 0, embedded !== undefined);
       return makeDoc(
         file,
         [
@@ -113,7 +113,7 @@ export function parseStructured(
       return makeDoc(
         file,
         docs.map((d, i) => {
-          const { value, lookup, orderOf } = convertDocument(d, file, lineCounter);
+          const { value, lookup, orderOf } = convertDocument(d, file, lineCounter, 0, embedded !== undefined);
           return {
             value,
             positionOf: relocate(positionLookup(lookup, lineCounter)),
@@ -138,7 +138,13 @@ export function parseStructured(
         prettyErrors: false,
       });
       throwOnErrors(doc, file, lineCounter, fm.lineOffset, embedded !== undefined);
-      const { value, lookup, orderOf } = convertDocument(doc, file, lineCounter, fm.lineOffset);
+      const { value, lookup, orderOf } = convertDocument(
+        doc,
+        file,
+        lineCounter,
+        fm.lineOffset,
+        embedded !== undefined,
+      );
       const base = positionLookup(lookup, lineCounter);
       const offset: PositionOf = (path) => {
         const p = base(path);
@@ -278,8 +284,22 @@ function throwOnErrors(
     throw new DocParseError(`${detail}${location}`, file, contentLine);
   }
   checkMerges(doc, (message, node) => {
-    throw new DocParseError(message, file, lineOf(node, lineCounter, lineOffset));
+    throw errorAt(message, file, lineOf(node, lineCounter, lineOffset), embedded);
   });
+}
+
+/**
+ * An error whose message has no position of its own. A decode reports it at the
+ * carrier, so only the message can name the line in the embedded string.
+ */
+function errorAt(
+  message: string,
+  file: string,
+  line: number | undefined,
+  embedded: boolean,
+): DocParseError {
+  const where = embedded && line !== undefined ? ` at line ${line} of the embedded string` : "";
+  return new DocParseError(`${message}${where}`, file, line);
 }
 
 function lineOf(node: Node, lineCounter: LineCounter, lineOffset: number): number | undefined {
@@ -401,6 +421,7 @@ function convertDocument(
   file: string,
   lineCounter: LineCounter,
   lineOffset = 0,
+  embedded = false,
 ): {
   value: unknown;
   lookup: SourceNodeLookup;
@@ -420,10 +441,11 @@ function convertDocument(
   } catch (e) {
     const alias = findUnresolvedAlias(doc, docCtx);
     if (!alias) throw new DocParseError((e as Error).message, file);
-    throw new DocParseError(
+    throw errorAt(
       `alias *${alias.source} has no anchor before it`,
       file,
       lineOf(alias, lineCounter, lineOffset),
+      embedded,
     );
   }
   const lookup = sourceNodeLookup(doc, docCtx);
