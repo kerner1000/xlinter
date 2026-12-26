@@ -136,12 +136,15 @@ rules:
   shared/legacy-check: "off"
 ```
 
-An override can omit `type`, which is fixed across layers. The example changes only severity
-and excludes, retaining the inherited includes and rule options. Supplying any rule-specific
+An override can omit `type` once an earlier layer defines the instance. The type is fixed across
+layers. The example changes only severity and excludes, retaining the inherited includes and
+rule options. Supplying any rule-specific
 option replaces the whole option object. Include every option you still need, including any
 required options.
 
 Use `"off"` to disable an instance. A later layer can re-enable it by restating the entry.
+If no earlier layer defines the instance, `"off"` alone supplies no type. An override without
+`type` at that point is a config error (exit 2), even if a subsequent layer defines the instance.
 An `"off"` with no definition in any layer stays valid and produces an advisory note in lint and
 `validate-config`. This lets the same entry config disable an instance from an optional preset.
 JSON output includes these diagnostics in `notes` when present.

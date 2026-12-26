@@ -665,6 +665,32 @@ describe("built CLI (dist/cli/main.js)", () => {
     expect(stdout).toMatch(/NOTE: .*"local\/doc-nmaes".*\.xlinter\.yaml/);
   });
 
+  it.each([
+    { command: "validate-config", args: ["validate-config"] },
+    { command: "lint", args: [] },
+  ])("rejects an override before definition after an unmatched 'off' in $command", async ({ args }) => {
+    const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "xlinter-early-override-")));
+    fixtureDirs.push(cwd);
+    const override = path.join(cwd, "tune.yaml");
+    await Promise.all([
+      writeFile(path.join(cwd, ".xlinter.yaml"), `version: 1
+discovery: walk
+extends: [./optout.yaml, ./tune.yaml, ./defs.yaml]
+`),
+      writeFile(path.join(cwd, "optout.yaml"), 'version: 1\nrules: { todo: "off" }\n'),
+      writeFile(override, "version: 1\nrules: { local/todo: { severity: warn } }\n"),
+      writeFile(path.join(cwd, "defs.yaml"), "version: 1\nrules: { todo: { type: text, forbid: [TODO] } }\n"),
+    ]);
+
+    const result = await runCli([...args, "--format", "json"], cwd);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout).configErrors).toEqual([{
+      file: override,
+      path: "rules.local/todo",
+      message: 'rule instance "local/todo" has no "type" and no earlier layer defines it',
+    }]);
+  });
+
   it("includes unmatched 'off' notes in JSON validation and lint outputs", async () => {
     const cwd = repo("unmatched-off");
     const validation = await runCli(["validate-config", "--format", "json"], cwd);
