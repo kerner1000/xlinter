@@ -64,12 +64,16 @@ Evaluation notes:
 - A merge key is a `parse-error` when its value is not a mapping or a list of mappings, when it
   uses an alias with no anchor before it, when it merges a mapping that contains it, or when
   nested merges expand to more than 100,000 in one document.
-- `scan` extracts every match of a regex (optionally a capture `group`, optionally `split` on a
-  delimiter) from each value and then asserts: `first` (checks on the first extraction), `each`
-  (checks on every extraction), `setEq` (the deduplicated set of all extractions across every
-  matched value equals exactly the given set — an empty extraction set fails a non-empty
-  expectation). With `each`/`first`, at least one extraction is required unless
-  `allowEmpty: true`; `minCount` overrides the threshold.
+- For each selected node, `scan` collects extractions across all values matched by the assertion's
+  `path`. It keeps each regex match in full by default (`group: 0`). If the chosen capture group
+  did not participate in a match, `scan` skips that match. It yields no extraction and does
+  not count toward `minCount`. An empty capture counts as one extraction unless you use `split`.
+- With `split`, `scan` splits each capture on the delimiter, trims each piece and discards empty
+  pieces. For example, splitting `a, , b` on a comma yields two extractions, `a` and `b`.
+- `first` checks the first extraction in the collection and `each` checks every extraction.
+  Either requires at least one extraction unless `allowEmpty: true`. An explicit `minCount`
+  overrides that minimum. `setEq` compares the set of distinct extractions with the expected set.
+  An empty collection fails a non-empty `setEq` expectation.
 - `order` entries are evaluated against the document root of each file: every node matched by
   `before` must precede every node matched by `after` in document order. Either selector
   matching nothing is an `absence` finding.
@@ -95,9 +99,11 @@ Evaluation notes:
   own line for an inline source with no alias. Findings under a merged key can have no line if a
   key's spelling depends on an alias to a collection that is still being built.
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
-- A failing `required` or `absent` check short-circuits the remaining checks of that assertion;
-  the value checks (`eq`, `regex`, `enum`, `contains`, `notContains`) each run against every value
-  matched by `path`.
+- A failing `required` or `absent` check skips the remaining checks of that assertion.
+  Otherwise, `eq`, `regex`, `enum`, `contains`, `notContains`, `notMatch`, `containsCount` and
+  `containsElement` each run against every value matched by `path`.
+- `containsCount` counts non-overlapping occurrences in the stringified value. For example,
+  `aa` occurs once in `aaa` and twice in `aaaa`.
 - A file the parser cannot read produces a `parse-error` finding — malformed target content is
   always an error.
 - When `requireMatch` is `false`, a file where `select` matches nothing passes silently.

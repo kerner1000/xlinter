@@ -70,9 +70,9 @@ rules:
           scan: { extract: '\[[0-9]+[smhd]\]', setEq: ["[15m]"] }
 ```
 
-A file where `error-rate` carries `$B >= 10` fails with a `mismatch` finding whose message is
-prefixed `row "example-app-orders-error-rate":` and whose locator carries `nodeId` — even if
-`$B >= 15` appears on some other rule.
+If `example-app-orders-error-rate` has the threshold `$B >= 10`, the rule reports a `mismatch`
+even if another row has `$B >= 15`. The message starts with `row "example-app-orders-error-rate":`
+and the locator carries the row key in `nodeId`.
 
 Diagnostic contract: key unresolvable → `absence` (row excluded); duplicate key → names the
 first owner's document path; a required column matching zero nodes → "binding missing"; more
