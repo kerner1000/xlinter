@@ -208,6 +208,12 @@ describe("a rule that passes malformed input to report or note", () => {
     expect(result.findings).toEqual(crashFinding(noFile));
   });
 
+  it("reports the first of two calls that the rule catches", async () => {
+    const check = "try { ctx.report({}); } catch {} try { ctx.note(); } catch {}";
+    const result = await lintProject({ cwd: await project(check) });
+    expect(result.findings).toEqual(crashFinding(noFile));
+  });
+
   it("handles another exception that escapes after a caught one as usual", async () => {
     const check = 'try { ctx.report({}); } catch {} throw new Error("later");';
     const result = await lintProject({ cwd: await project(check) });
