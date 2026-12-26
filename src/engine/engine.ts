@@ -2,7 +2,6 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { getSystemErrorMap } from "node:util";
 import { discoverConfigFile, loadConfig } from "../config/extends.js";
 import {
   XlinterConfigError,
@@ -16,7 +15,7 @@ import {
   qualifiedTypesNamed,
   resolveType,
 } from "../rule/registry.js";
-import { parseErrorReport } from "../rule/parse-error.js";
+import { describeReadError, parseErrorReport } from "../rule/parse-error.js";
 import { prerequisiteFor, reportPrerequisite } from "../rule/prerequisite.js";
 import {
   DocParseError,
@@ -526,23 +525,16 @@ async function onDiskEntryName(
 
 /**
  * Read a target's text. A file system error is about the file, so it becomes a TargetReadError;
- * anything else is a bug and passes through. The message leaves out the absolute path that Node's
- * own message carries.
+ * anything else is a bug and passes through.
  */
 async function readTarget(target: Target, services: Services): Promise<string> {
   try {
     return await services.fs.readText(target.absPath);
   } catch (e) {
     if (!(e instanceof Error)) throw e;
-    const { code, errno, message }: NodeJS.ErrnoException = e;
+    const { code }: NodeJS.ErrnoException = e;
     if (code === undefined) throw e;
-    const description = errno === undefined ? undefined : getSystemErrorMap().get(errno)?.[1];
-    throw new TargetReadError(
-      description === undefined ? message : `${code}: ${description}`,
-      target.relPath,
-      code,
-      e,
-    );
+    throw new TargetReadError(describeReadError(e), target.relPath, code, e);
   }
 }
 

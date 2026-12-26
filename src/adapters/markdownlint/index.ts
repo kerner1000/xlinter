@@ -1,9 +1,9 @@
 import path from "node:path";
 import fs from "node:fs";
-import { getSystemErrorMap } from "node:util";
 import { parse as parseYaml } from "yaml";
 import type { Configuration } from "markdownlint";
 import type { ResolvedMarkdownlintAdapterConfig } from "../../config/types.js";
+import { describeReadError, targetReadMessage } from "../../rule/parse-error.js";
 import type { Finding, Note, Severity, Target, TargetRoot } from "../../rule/types.js";
 import type { InvocationResult } from "../../engine/aggregate.js";
 
@@ -118,7 +118,7 @@ export async function runMarkdownlint(
       ruleType: "markdownlint",
       severity: "error",
       kind: "parse-error",
-      message: `cannot read target: ${describeReadError(error)}`,
+      message: targetReadMessage(describeReadError(error)),
       locator: { file: byPath.get(file) ?? file },
       remediation:
         "Make the file readable (check its permissions, or where it points if it is a symlink), " +
@@ -163,12 +163,6 @@ export async function runMarkdownlint(
   }
 
   return { ...base, findings, notes };
-}
-
-/** Node's own message repeats the absolute path, which the finding's locator already names. */
-function describeReadError({ code, errno, message }: NodeJS.ErrnoException): string {
-  const description = errno === undefined ? undefined : getSystemErrorMap().get(errno)?.[1];
-  return description === undefined ? message : `${code}: ${description}`;
 }
 
 function readMarkdownlintConfig(readConfig: ReadConfig, file: string): Promise<Configuration> {
