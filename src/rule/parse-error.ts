@@ -33,8 +33,8 @@ export function parseErrorReport(e: DocParseError): ReportInput {
       ? "Make the file readable (check its permissions, or where it points if it is a symlink), " +
         "or exclude it from the rule's targets."
       : e instanceof MultipleDocumentsError
-        ? "If the file is meant to hold several YAML documents, read it as `yaml-multi` " +
-          "(`parse: yaml-multi`); otherwise keep one document in it (remove the separator line)."
+        ? "Keep one document in the content the rule reads (remove the separator line); for a " +
+          "YAML file that is meant to hold several documents, have the rule parse it as `yaml-multi`."
         : "Fix the file's syntax; the rule cannot evaluate malformed content.",
   };
 }

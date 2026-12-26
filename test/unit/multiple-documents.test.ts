@@ -64,9 +64,12 @@ describe("a second document where one is read", () => {
       severity: "error",
       message: `cannot parse target: ${second(2)}`,
       locator: { file: "data.yaml", line: 2 },
-      remediation: expect.stringContaining("`parse: yaml-multi`"),
+      remediation: expect.stringContaining("`yaml-multi`"),
     });
     expect(report.remediation).not.toContain("syntax");
+    // Rules name the option differently, and not every target is a YAML file.
+    expect(report.remediation).not.toContain("parse:");
+    expect(report.remediation).toContain("a YAML file");
   });
 
   it("keeps the syntax error of a malformed first document", () => {
@@ -84,14 +87,22 @@ describe("a second document where one is read", () => {
 });
 
 describe("a second document in an embedded string", () => {
-  it("is a parse-error whose remediation does not offer yaml-multi", () => {
-    const [finding, ...rest] = decodeFindings("c: |\n  kind: A\n  ---\n  kind: B\n");
+  // The finding sits on the carrier, so the message has to say that its line
+  // counts inside the string. Each carrier is on line 4 of the file and the
+  // separator on line 2 of the string, which is line 6 of the file for the
+  // literal block.
+  it.each<{ name: string; content: string }>([
+    { name: "a literal block", content: "a: 1\nb: 2\nd: 3\nc: |\n  kind: A\n  ---\n  kind: B\n" },
+    { name: "a folded block", content: "a: 1\nb: 2\nd: 3\nc: >\n  kind: A\n\n  ---\n\n  kind: B\n" },
+    { name: "a quoted string", content: 'a: 1\nb: 2\nd: 3\nc: "kind: A\\n---\\nkind: B\\n"\n' },
+  ])("is a parse-error that counts lines in the string: $name", ({ content }) => {
+    const [finding, ...rest] = decodeFindings(content);
     expect(rest).toEqual([]);
     expect(finding).toMatchObject({
       kind: "parse-error",
       severity: "error",
-      message: `cannot parse embedded yaml at $.c: ${second(2)}`,
-      locator: { file: "chart.yaml", line: 1, docPath: "$.c" },
+      message: `cannot parse embedded yaml at $.c: ${second(2)} of the embedded string`,
+      locator: { file: "chart.yaml", line: 4, docPath: "$.c" },
       remediation: expect.stringContaining("embedded string"),
     });
     expect(finding?.remediation).not.toContain("yaml-multi");
@@ -108,7 +119,11 @@ describe("a second document in an embedded string", () => {
   it("adds no field to the decode result", () => {
     const doc = parseStructured("chart.yaml", "c: |\n  kind: A\n  ---\n  kind: B\n", "yaml");
     const result = doc.select("$.c")[0]!.decode("yaml");
-    expect(result).toEqual({ ok: false, reason: "parse-error", message: second(2) });
+    expect(result).toEqual({
+      ok: false,
+      reason: "parse-error",
+      message: `${second(2)} of the embedded string`,
+    });
     expect(Object.keys(result)).toEqual(["ok", "reason", "message"]);
   });
 });
