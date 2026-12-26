@@ -1,4 +1,4 @@
-import type { Locator } from "../rule/types.js";
+import { MultipleDocumentsError, type Locator } from "../rule/types.js";
 import {
   parseSelector,
   type FilterConjunct,
@@ -167,6 +167,17 @@ export function lineFollowsOrder(node: DocNode): boolean {
   return !linesApartFromOrder.has(node);
 }
 
+/**
+ * Failed decodes whose string is well-formed YAML with a second document.
+ * Kept here rather than on DecodeResult, which is public API through DocNode.
+ */
+const secondDocumentFailures = new WeakSet<DecodeResult>();
+
+/** True when a decode failed because its string holds more than one document. */
+export function failedOnSecondDocument(result: DecodeResult): boolean {
+  return secondDocumentFailures.has(result);
+}
+
 export function makeDoc(
   file: string,
   docs: readonly {
@@ -270,11 +281,13 @@ function makeNode(
           ? { ok: true, doc: inner, degraded: true, degradedReason: located }
           : { ok: true, doc: inner, degraded: false };
       } catch (e) {
-        return {
+        const failure: DecodeResult = {
           ok: false,
           reason: "parse-error",
           message: e instanceof Error ? e.message : String(e),
         };
+        if (e instanceof MultipleDocumentsError) secondDocumentFailures.add(failure);
+        return failure;
       }
     },
   };

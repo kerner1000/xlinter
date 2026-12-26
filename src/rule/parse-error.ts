@@ -1,5 +1,10 @@
 import { getSystemErrorMap } from "node:util";
-import { TargetReadError, type DocParseError, type ReportInput } from "./types.js";
+import {
+  MultipleDocumentsError,
+  TargetReadError,
+  type DocParseError,
+  type ReportInput,
+} from "./types.js";
 
 /** Prefer the system description because Node's message also includes the absolute path. */
 export function describeReadError({ code, errno, message }: NodeJS.ErrnoException): string {
@@ -27,6 +32,9 @@ export function parseErrorReport(e: DocParseError): ReportInput {
     remediation: unreadable
       ? "Make the file readable (check its permissions, or where it points if it is a symlink), " +
         "or exclude it from the rule's targets."
-      : "Fix the file's syntax; the rule cannot evaluate malformed content.",
+      : e instanceof MultipleDocumentsError
+        ? "If the file is meant to hold several YAML documents, read it as `yaml-multi` " +
+          "(`parse: yaml-multi`); otherwise keep one document in it (remove the separator line)."
+        : "Fix the file's syntax; the rule cannot evaluate malformed content.",
   };
 }

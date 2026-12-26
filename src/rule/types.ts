@@ -210,6 +210,17 @@ export class TargetReadError extends DocParseError {
   }
 }
 
+/**
+ * Well-formed content with a second YAML document where exactly one is read. The fix is how the
+ * content is read or split, not its syntax, so the finding gets its own remediation.
+ */
+export class MultipleDocumentsError extends DocParseError {
+  constructor(message: string, file: string, line?: number) {
+    super(message, file, line);
+    this.name = "MultipleDocumentsError";
+  }
+}
+
 /** A rule or service can signal an unavailable capability to the engine. */
 export class UnavailableError extends Error {
   constructor(readonly capability: string) {

@@ -1,0 +1,17 @@
+# `decode` reads one embedded document. A string that holds two is reported
+# on the carrier, like any embedded content the rule cannot read.
+options:
+  parse: yaml
+  decode: { path: "$.spec.valuesContent", as: yaml }
+  select: '$'
+  assert:
+    - { path: '$.service.type', eq: ClusterIP, required: true }
+include: ["chart.yaml"]
+expected:
+  outcome: error
+  findings:
+    - file: chart.yaml
+      kind: parse-error
+      line: 3
+      docPath: '$.spec.valuesContent'
+      messageIncludes: expected a single YAML document

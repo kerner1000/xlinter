@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { selectorString } from "../../selector/schema.js";
-import type { DegradeReason, StructuredDoc } from "../../structured/doc.js";
+import {
+  failedOnSecondDocument,
+  type DegradeReason,
+  type StructuredDoc,
+} from "../../structured/doc.js";
 import type { Locator, ReportInput } from "../../rule/types.js";
 
 /**
@@ -99,7 +103,10 @@ export function applyDecode(
         report({
           kind: "parse-error",
           severity: "error",
-          remediation: "Fix the embedded YAML syntax; the rule cannot evaluate malformed content.",
+          remediation: failedOnSecondDocument(result)
+            ? "Keep a single YAML document in the embedded string (remove the separator line); " +
+              "`decode` reads exactly one document."
+            : "Fix the embedded YAML syntax; the rule cannot evaluate malformed content.",
           message: `cannot parse embedded ${decode.as} at ${locator.docPath ?? decode.path}: ${result.message}`,
           locator,
           expected: `well-formed ${decode.as}`,
