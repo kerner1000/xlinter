@@ -155,6 +155,24 @@ const shapes: Shape[] = [
     excluded: ["sub/f", "sub/b/f", "sub/b/c/f"],
   },
   {
+    name: "trailing directory spaces at the root and below it",
+    ignores: { ".": "dist/ \n", app: "build/  \r\n" },
+    kept: ["app/keep.txt", "other/build/a.txt", "app/dist.txt"],
+    excluded: ["dist/a.txt", "pkg/dist/a.txt", "app/build/a.txt", "app/pkg/build/a.txt"],
+  },
+  {
+    name: "trailing directory spaces on negated patterns",
+    ignores: { ".": "dist/\n!dist/  \r\n" },
+    kept: ["dist/a.txt", "pkg/dist/a.txt"],
+    excluded: [],
+  },
+  {
+    name: "escaped spaces followed by unescaped spaces",
+    ignores: { ".": "literal\\   \nbackslash\\\\  \n" },
+    kept: ["literal", "literal  ", "backslash", "backslash\\ "],
+    excluded: ["literal ", "pkg/literal ", "backslash\\", "pkg/backslash\\"],
+  },
+  {
     name: "root globstars with trailing spaces and escaped names",
     ignores: { ".": "b/f\r\n!/**  \r\n/b/**/  \r\n\\!keep\n\\#name\n/top\n" },
     kept: ["b/f", "b/top", "keep"],
