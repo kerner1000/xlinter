@@ -36,10 +36,15 @@ Mechanics:
   and shortcut reference links (`[text][ref]`, `[ref][]`, `[ref]`). Unreferenced link definitions,
   images (`![alt](path)`), code blocks, inline code spans, HTML comments, and leading frontmatter
   are ignored.
-- Links with a URL scheme (`https:`, `mailto:`, ...), pure `#anchor` links, and `/`-prefixed
-  absolute or protocol-relative paths are ignored, and `#fragment` suffixes are stripped. Relative
-  paths resolve from the index file's directory; links resolving at or outside the target root
-  (such as `.`, `./`, or `../...`) are outside scope and are never judged.
+- The rule ignores links with a URL scheme (`https:`, `mailto:`, ...), paths starting with `/`
+  or `//`, and empty paths (including query-only and fragment-only links).
+- The first literal `?` or `#` ends the path. The rule then percent-decodes the relative path once.
+  For example, `a%20b.md?view=full#intro` links to `a b.md`. Use `%23` and `%3F` for a literal
+  `#` and `?` in a filename, and `%2520` for the text `%20`. Encoded separators (`%2F` and `%5C`)
+  stay encoded. If an escape or UTF-8 sequence is malformed, the whole path keeps its original
+  spelling after the query and fragment are removed.
+- Relative paths resolve from the index file's directory. After decoding and normalization,
+  links that resolve to the target root or outside it are ignored.
 - The scope is evaluated over the instance's matched targets; the index file itself is always
   excluded from the scope. Links resolving outside the scope are out of the rule's jurisdiction and
   are never judged.

@@ -1,0 +1,21 @@
+options:
+  index: README.md
+  scope:
+    include: ["**/*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: dir/page.md
+      kind: absence
+    - file: README.md
+      kind: mismatch
+      line: 3
+      messageIncludes: dir%2Fpage.md
+    - file: README.md
+      kind: mismatch
+      line: 4
+      messageIncludes: dir%5Cpage.md
+    - file: README.md
+      kind: mismatch
+      line: 5
+      messageIncludes: dir%2fother page.md
