@@ -1,0 +1,17 @@
+# `contains`, like `eq`, needs exactly one declared value, even when one of several would match.
+options:
+  left:
+    file: route.yaml
+    parse: yaml
+    value: '$.url'
+  right:
+    file: hosts.yaml
+    parse: yaml
+    value: '$.hosts[*]'
+  relation: contains
+expected:
+  outcome: error
+  findings:
+    - file: hosts.yaml
+      kind: other
+      messageIncludes: right value ambiguous

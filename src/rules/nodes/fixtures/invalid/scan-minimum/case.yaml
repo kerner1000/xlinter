@@ -1,0 +1,21 @@
+# `first` needs an extraction, and an explicit `minCount` applies even with `allowEmpty`.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.query", scan: { extract: '\[[0-9]+m\]', first: { eq: "[5m]" } } }
+    - path: "$.args"
+      scan: { extract: '--port=[0-9]+', each: { eq: "--port=80" }, allowEmpty: true, minCount: 1 }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: absence
+      line: 1
+      docPath: "$.query"
+      messageIncludes: 'matched 0 time(s), expected at least 1'
+    - file: data.yaml
+      kind: absence
+      line: 2
+      docPath: "$.args"
+      messageIncludes: 'matched 0 time(s), expected at least 1'

@@ -1,0 +1,4 @@
+rules:
+  - { name: api, env: prod }
+  - { name: web, env: dev }
+  - { name: batch }

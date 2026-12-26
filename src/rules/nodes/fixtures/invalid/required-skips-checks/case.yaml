@@ -1,0 +1,12 @@
+# A failing `required` is the only finding: the assertion's other checks do not run.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", required: true, scan: { extract: '--port=[0-9]+', minCount: 1 } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: absence
+      messageIncludes: missing

@@ -1,0 +1,13 @@
+# Every extraction must be one of the `enum` entries.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", scan: { extract: '--port=[0-9]+', each: { enum: ["--port=80", "--port=443"] } } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.args"

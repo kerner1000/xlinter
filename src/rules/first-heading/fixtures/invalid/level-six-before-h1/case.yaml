@@ -1,0 +1,10 @@
+# Any lower-level heading before the H1 ends the scan, down to level six.
+options:
+  pattern: '^Title$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: notice.md
+      kind: absence
+      messageIncludes: no first-level heading

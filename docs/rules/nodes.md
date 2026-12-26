@@ -102,6 +102,7 @@ Evaluation notes:
   own line for an inline source with no alias. Findings under a merged key can have no line if a
   key's spelling depends on an alias to a collection that is still being built.
 - With `parse: yaml-multi`, `select` runs across all documents in the file.
+- A `!=` filter such as `[?@.env != 'prod']` also selects a node that has no `env` field.
 - A failing `required` or `absent` check skips the remaining checks of that assertion.
   Otherwise, `eq`, `regex`, `enum`, `contains`, `notContains`, `notMatch`, `containsCount` and
   `containsElement` each run against every value matched by `path`.

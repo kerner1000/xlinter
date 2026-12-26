@@ -1,0 +1,14 @@
+# A key selector must resolve to one scalar; a row with two is reported.
+options:
+  parse: yaml
+  select: "$.rules[*]"
+  key: "$.ids[*]"
+  common:
+    - { path: "$.state", eq: OK }
+expected:
+  outcome: error
+  findings:
+    - file: alerts.yaml
+      line: 3
+      docPath: "$.rules[1]"
+      messageIncludes: row key

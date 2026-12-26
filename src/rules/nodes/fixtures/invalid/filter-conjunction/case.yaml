@@ -1,0 +1,13 @@
+# Both conditions joined with `&&` must hold for a node to be selected.
+options:
+  parse: yaml
+  select: "$.rules[?@.env == 'prod' && @.tier == 1]"
+  assert:
+    - { path: "$.owner", required: true }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: absence
+      line: 2
+      docPath: "$.rules[0]"

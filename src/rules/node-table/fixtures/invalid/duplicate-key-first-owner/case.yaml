@@ -1,0 +1,18 @@
+# Every later row with the key names the first owner, not the previous one.
+options:
+  parse: yaml
+  select: "$.rules[*]"
+  key: "$.uid"
+expected:
+  outcome: error
+  findings:
+    - file: alerts.yaml
+      kind: other
+      line: 3
+      nodeId: errors
+      messageIncludes: 'first defined at $.rules[0]'
+    - file: alerts.yaml
+      kind: other
+      line: 4
+      nodeId: errors
+      messageIncludes: 'first defined at $.rules[0]'

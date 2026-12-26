@@ -1,0 +1,14 @@
+# A match in which the capture group took no part does not count toward `minCount`.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", scan: { extract: '--port(?:=([0-9]+))?', group: 1, minCount: 2 } }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: absence
+      line: 1
+      docPath: "$.args"
+      messageIncludes: 'matched 1 time(s), expected at least 2'

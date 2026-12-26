@@ -1,0 +1,9 @@
+# `setEq` compares distinct extractions, so a repeated one is not a difference.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", scan: { extract: '--port=[0-9]+', setEq: ["--port=80", "--port=443"] } }
+expected:
+  outcome: pass
+  findings: []
