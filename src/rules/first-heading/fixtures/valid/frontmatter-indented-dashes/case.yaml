@@ -1,0 +1,7 @@
+# An indented `---` inside a YAML block scalar must not close frontmatter early.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

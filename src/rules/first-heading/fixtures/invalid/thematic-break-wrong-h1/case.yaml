@@ -1,0 +1,11 @@
+# An unclosed leading thematic break must still check the H1 and report its real line.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: guide.md
+      kind: mismatch
+      line: 3
+      messageIncludes: does not match the required pattern
