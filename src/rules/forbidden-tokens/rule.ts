@@ -31,7 +31,7 @@ const options = z
 type Options = z.infer<typeof options>;
 
 const WORD = /[A-Za-z0-9_]/;
-const MASK = "\u0000";
+const CIRCULAR_PLACEHOLDER = "\u0000";
 
 export const forbiddenTokensRule = defineRule<Options>({
   type: "forbidden-tokens",
@@ -57,9 +57,19 @@ export const forbiddenTokensRule = defineRule<Options>({
         const doc = await readDocOrReport(ctx, target, o.parse);
         if (!doc) continue;
         for (const node of doc.select(o.select)) {
-          const json = serializeValue(node.value, { circular: MASK, nonFinite: "null" }) ?? "";
-          const text = decodeJsonEscapes(json, maskAllowed(json, o.stripAllowed));
-          scanText(text, o, (token, _offset, excerpt) => {
+          const circularRanges: Array<[number, number]> = [];
+          const json =
+            serializeValue(node.value, {
+              circular: CIRCULAR_PLACEHOLDER,
+              nonFinite: "null",
+              onCircular: (start, end) => circularRanges.push([start, end]),
+            }) ?? "";
+          const jsonMask = maskAllowed(json, o.stripAllowed);
+          for (const [start, end] of circularRanges) {
+            jsonMask.fill(1, start, end);
+          }
+          const { text, mask } = decodeJsonEscapes(json, jsonMask);
+          scanText(text, mask, o, (token, _offset, excerpt) => {
             ctx.report({
               kind: "forbidden",
               message: `forbidden token ${JSON.stringify(token)} found`,
@@ -72,7 +82,8 @@ export const forbiddenTokensRule = defineRule<Options>({
       } else {
         const raw = await readTextOrReport(ctx, target);
         if (raw === undefined) continue;
-        scanText(maskAllowed(raw, o.stripAllowed), o, (token, offset, excerpt) => {
+        const mask = maskAllowed(raw, o.stripAllowed);
+        scanText(raw, mask, o, (token, offset, excerpt) => {
           ctx.report({
             kind: "forbidden",
             message: `forbidden token ${JSON.stringify(token)} found`,
@@ -86,41 +97,74 @@ export const forbiddenTokensRule = defineRule<Options>({
   },
 });
 
-function maskAllowed(text: string, patterns: string[]): string {
+function maskAllowed(text: string, patterns: string[]): Uint8Array {
+  const mask = new Uint8Array(text.length);
   for (const pattern of patterns) {
-    text = text.replace(new RegExp(pattern, "g"), (m) => MASK.repeat(m.length));
+    for (const match of text.matchAll(new RegExp(pattern, "g"))) {
+      const len = match[0].length;
+      if (len > 0) {
+        mask.fill(1, match.index, match.index + len);
+      }
+    }
   }
-  return text;
+  return mask;
 }
 
 /** Decode from the original JSON so an allowlist cannot leave half of an escape to scan. */
-function decodeJsonEscapes(json: string, masked: string): string {
+function decodeJsonEscapes(
+  json: string,
+  jsonMask: Uint8Array,
+): { text: string; mask: Uint8Array } {
+  if (!json.includes("\\")) {
+    return { text: json, mask: jsonMask };
+  }
   const parts: string[] = [];
+  const outMask = new Uint8Array(json.length);
+  let outPos = 0;
   let start = 0;
   for (const escape of json.matchAll(/\\(?:u[0-9a-f]{4}|.)/g)) {
     const encoded = escape[0];
     const end = escape.index + encoded.length;
-    const covered = masked.slice(escape.index, end) === MASK.repeat(encoded.length);
-    parts.push(masked.slice(start, escape.index), covered ? MASK : JSON.parse(`"${encoded}"`) as string);
+    const literalLen = escape.index - start;
+    if (literalLen > 0) {
+      parts.push(json.slice(start, escape.index));
+      outMask.set(jsonMask.subarray(start, escape.index), outPos);
+      outPos += literalLen;
+    }
+    const decoded = JSON.parse(`"${encoded}"`) as string;
+    parts.push(decoded);
+    const covered = isFullyMasked(jsonMask, escape.index, end) ? 1 : 0;
+    outMask.fill(covered, outPos, outPos + decoded.length);
+    outPos += decoded.length;
     start = end;
   }
-  parts.push(masked.slice(start));
-  return parts.join("");
+  const tailLen = json.length - start;
+  if (tailLen > 0) {
+    parts.push(json.slice(start));
+    outMask.set(jsonMask.subarray(start), outPos);
+    outPos += tailLen;
+  }
+  return { text: parts.join(""), mask: outMask.subarray(0, outPos) };
 }
 
 function scanText(
   text: string,
+  mask: Uint8Array,
   o: Options,
   report: (token: string, offset: number, excerpt: string) => void,
 ): void {
   for (const token of o.tokens) {
     let idx = text.indexOf(token);
     while (idx !== -1) {
-      if (boundaryHolds(text, idx, token, o.boundary)) {
+      const maskedAt = lastMaskedIndex(mask, idx, idx + token.length);
+      if (maskedAt !== -1) {
+        idx = text.indexOf(token, maskedAt + 1);
+        continue;
+      }
+      if (boundaryHolds(text, mask, idx, token, o.boundary)) {
         const from = Math.max(0, idx - 20);
         const to = Math.min(text.length, idx + token.length + 20);
-        const excerpt = text.slice(from, to).replaceAll(MASK, "");
-        report(token, idx, excerpt);
+        report(token, idx, buildExcerpt(text, mask, from, to));
         idx = text.indexOf(token, idx + token.length);
       } else {
         idx = text.indexOf(token, idx + 1);
@@ -129,18 +173,55 @@ function scanText(
   }
 }
 
+function lastMaskedIndex(mask: Uint8Array, start: number, end: number): number {
+  for (let i = end - 1; i >= start; i--) {
+    if (mask[i] === 1) return i;
+  }
+  return -1;
+}
+
+function isFullyMasked(mask: Uint8Array, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    if (mask[i] !== 1) return false;
+  }
+  return true;
+}
+
+function buildExcerpt(text: string, mask: Uint8Array, from: number, to: number): string {
+  const parts: string[] = [];
+  let runStart = -1;
+  for (let i = from; i < to; i++) {
+    if (mask[i] === 0) {
+      if (runStart === -1) runStart = i;
+    } else if (runStart !== -1) {
+      parts.push(text.slice(runStart, i));
+      runStart = -1;
+    }
+  }
+  if (runStart !== -1) {
+    parts.push(text.slice(runStart, to));
+  }
+  return parts.join("");
+}
+
 function boundaryHolds(
   text: string,
+  mask: Uint8Array,
   idx: number,
   token: string,
   boundary: Options["boundary"],
 ): boolean {
   if (boundary === "none") return true;
-  const before = idx === 0 ? undefined : text[idx - 1];
-  if (before !== undefined && WORD.test(before)) return false;
+  if (idx > 0 && mask[idx - 1] === 0) {
+    const before = text[idx - 1];
+    if (before !== undefined && WORD.test(before)) return false;
+  }
   if (boundary === "word") {
-    const after = text[idx + token.length];
-    if (after !== undefined && WORD.test(after)) return false;
+    const afterIdx = idx + token.length;
+    if (afterIdx < text.length && mask[afterIdx] === 0) {
+      const after = text[afterIdx];
+      if (after !== undefined && WORD.test(after)) return false;
+    }
   }
   return true;
 }

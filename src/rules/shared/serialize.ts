@@ -3,6 +3,20 @@ export interface SerializeOptions {
   circular: string;
   /** How non-finite numbers (NaN, Infinity, -Infinity) are formatted. */
   nonFinite: "literal" | "null";
+  /** Optional callback notified with `[start, end)` output offsets for each circular replacement. */
+  onCircular?: (start: number, end: number) => void;
+}
+
+interface Output {
+  parts: string[];
+  length: number;
+}
+
+function append(out: Output, chunk: string): void {
+  if (chunk.length > 0) {
+    out.parts.push(chunk);
+    out.length += chunk.length;
+  }
 }
 
 /**
@@ -11,15 +25,11 @@ export interface SerializeOptions {
  * serialize normally at every reference while true cycles emit `circular`.
  */
 export function serializeValue(value: unknown, options: SerializeOptions): string | undefined {
-  return visit(value, "", new Set(), options);
+  const out: Output = { parts: [], length: 0 };
+  return writeValue(value, "", new Set(), options, out) ? out.parts.join("") : undefined;
 }
 
-function visit(
-  value: unknown,
-  key: string,
-  ancestors: Set<object>,
-  options: SerializeOptions,
-): string | undefined {
+function formatScalar(value: unknown, options: SerializeOptions): string | undefined {
   if (value === null) return "null";
   if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "boolean") return value ? "true" : "false";
@@ -28,35 +38,68 @@ function visit(
     return options.nonFinite === "literal" ? String(value) : "null";
   }
   if (typeof value === "bigint") return String(value);
-  if (typeof value !== "object") return undefined;
+  return undefined;
+}
 
-  if (ancestors.has(value)) return options.circular;
+function writeValue(
+  value: unknown,
+  key: string,
+  ancestors: Set<object>,
+  options: SerializeOptions,
+  out: Output,
+): boolean {
+  if (value === null || typeof value !== "object") {
+    const scalar = formatScalar(value, options);
+    if (scalar === undefined) return false;
+    append(out, scalar);
+    return true;
+  }
+
+  if (ancestors.has(value)) {
+    const start = out.length;
+    append(out, options.circular);
+    options.onCircular?.(start, out.length);
+    return true;
+  }
   ancestors.add(value);
   try {
     const toJSON = (value as { toJSON?: unknown }).toJSON;
     if (typeof toJSON === "function") {
-      return visit(
+      return writeValue(
         (toJSON as (this: object, k: string) => unknown).call(value, key),
         key,
         ancestors,
         options,
+        out,
       );
     }
     if (Array.isArray(value)) {
-      const items: string[] = [];
+      append(out, "[");
       for (let i = 0; i < value.length; i++) {
-        items.push(visit(value[i], String(i), ancestors, options) ?? "null");
+        if (i > 0) append(out, ",");
+        if (!writeValue(value[i], String(i), ancestors, options, out)) {
+          append(out, "null");
+        }
       }
-      return `[${items.join(",")}]`;
+      append(out, "]");
+      return true;
     }
-    const entries: string[] = [];
+    append(out, "{");
+    let written = 0;
     for (const k of Object.keys(value)) {
-      const rendered = visit((value as Record<string, unknown>)[k], k, ancestors, options);
-      if (rendered !== undefined) {
-        entries.push(`${JSON.stringify(k)}:${rendered}`);
+      const savedParts = out.parts.length;
+      const savedLength = out.length;
+      if (written > 0) append(out, ",");
+      append(out, `${JSON.stringify(k)}:`);
+      if (writeValue((value as Record<string, unknown>)[k], k, ancestors, options, out)) {
+        written += 1;
+      } else {
+        out.parts.length = savedParts;
+        out.length = savedLength;
       }
     }
-    return `{${entries.join(",")}}`;
+    append(out, "}");
+    return true;
   } finally {
     ancestors.delete(value);
   }
