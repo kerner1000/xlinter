@@ -182,6 +182,10 @@ All commands accept `--config` and `--format`. Only lint accepts `--fail-on`, `-
 `--list-targets`. Only `rules` accepts `--check-docs`. Using a command-specific option with
 another command is a usage error (exit `2`). Help always prints text.
 
+`rules` takes no positional arguments, `validate-config` takes at most one file, and `explain`
+takes exactly one ID. xlinter reports the first extra argument and exits `2` before running
+the subcommand. To check several configs or explain several IDs, run the command once per item.
+
 Paths narrow the report, not what rules read. Each rule instance with a target in the paths (or
 whose scope matches no targets at all) reads its whole configured scope, and the run reports its
 findings located in the paths, plus findings at the root (`.`), which concern the instance
