@@ -37,9 +37,10 @@ before scanning, so offsets and line numbers stay exact.
 With `parse` and `select`, each selected subtree is serialized deterministically and scanned
 independently. `select: "$"` scans each whole parsed document. Findings point to the selected
 node. Structured scans cover parsed values, which exclude comments and, with `parse: frontmatter`,
-the Markdown body. A target that cannot be read or parsed yields a `parse-error` finding. YAML merge
-keys (`<<`) are applied, so a token in a shared mapping is also reported at each selected node that
-merges it. See [nodes](nodes.md#options).
+the Markdown body. A target that cannot be read or parsed yields a `parse-error` finding, and so does
+a file without a frontmatter block under `parse: frontmatter`. YAML merge keys (`<<`) are applied, so
+a token in a shared mapping is also reported at each selected node that merges it. See
+[nodes](nodes.md#options).
 
 `stripAllowed` matches the JSON serialization with keys and strings escaped. The scan applies
 those masks to the decoded text and checks literal tokens and their boundaries there. A newline

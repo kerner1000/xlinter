@@ -116,7 +116,9 @@ Evaluation notes:
   `aa` occurs once in `aaa` and twice in `aaaa`.
 - A file that cannot be read or parsed, such as a dangling symlink or a YAML alias without an
   anchor, produces a `parse-error` finding, always at error severity. Other files are still checked.
-- When `requireMatch` is `false`, a file where `select` matches nothing passes silently.
+- With `parse: frontmatter`, a file without a frontmatter block is also a `parse-error`, even when
+  `requireMatch` is `false`. Exclude such files with the instance's `targets`.
+- When `requireMatch` is `false`, a parsed file where `select` matches nothing passes silently.
 - `containsElement` respects element boundaries, which `contains` cannot: `contains` stringifies
   the array, so it accepts `…ip=203.0.113.771` for an expected `…ip=203.0.113.77`.
   Object key order does not affect `eq`, `enum`, or `containsElement`; array order and scalar
