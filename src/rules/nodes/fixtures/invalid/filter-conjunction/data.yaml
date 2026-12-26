@@ -1,0 +1,4 @@
+rules:
+  - { env: prod, tier: 1 }
+  - { env: prod, tier: 2 }
+  - { env: dev, tier: 1 }

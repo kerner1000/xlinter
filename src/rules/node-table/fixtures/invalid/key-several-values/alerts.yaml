@@ -1,0 +1,3 @@
+rules:
+  - { ids: [errors], state: OK }
+  - { ids: [latency, saturation], state: OK }

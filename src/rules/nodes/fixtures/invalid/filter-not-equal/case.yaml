@@ -1,0 +1,17 @@
+# A `!=` filter also selects a node that lacks the field.
+options:
+  parse: yaml
+  select: "$.rules[?@.env != 'prod']"
+  assert:
+    - { path: "$.owner", required: true }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: absence
+      line: 3
+      docPath: "$.rules[1]"
+    - file: data.yaml
+      kind: absence
+      line: 4
+      docPath: "$.rules[2]"

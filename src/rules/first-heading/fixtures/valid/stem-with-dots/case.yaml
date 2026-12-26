@@ -1,0 +1,7 @@
+# The stem is the basename without its final extension only.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

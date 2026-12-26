@@ -1,0 +1,10 @@
+# Occurrences are counted without overlap.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.three", containsCount: { substring: aa, eq: 1 } }
+    - { path: "$.four", containsCount: { substring: aa, eq: 2 } }
+expected:
+  outcome: pass
+  findings: []
