@@ -15,7 +15,8 @@ const options = z.strictObject({
 });
 
 function substituteStem(pattern: string, escapedStem: string): string {
-  return pattern.replaceAll("${stem}", escapedStem);
+  // A function, because a string replacement would expand `$&`, `` $` `` and `$'` in the stem.
+  return pattern.replaceAll("${stem}", () => escapedStem);
 }
 
 function fencedCodeLines(body: string): ReadonlySet<number> {

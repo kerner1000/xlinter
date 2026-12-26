@@ -1,0 +1,8 @@
+# A stem is inserted literally: `$&` and `$'` in a filename are not
+# replacement patterns.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []

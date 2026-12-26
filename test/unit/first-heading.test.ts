@@ -140,6 +140,37 @@ describe("first-heading fence and CRLF edge cases", () => {
   });
 });
 
+describe("first-heading stems containing replacement patterns", () => {
+  it.each(["a$&b", "cost$'s", "x$`y", "p$$q", "d$1e"])(
+    "accepts an H1 equal to the stem %s",
+    async (stem) => {
+      const inv = await runFirstHeading(`${stem}.md`, `# ${stem}\n`);
+      expect(inv.findings).toEqual([]);
+    },
+  );
+
+  it("reports the escaped stem as the expected pattern", async () => {
+    const inv = await runFirstHeading("a$&b.md", "# Wrong Title\n");
+    expect(inv.findings).toHaveLength(1);
+    expect(inv.findings[0]).toMatchObject({
+      kind: "mismatch",
+      expected: "^a\\$&b$",
+      found: "Wrong Title",
+    });
+  });
+
+  it("rejects an H1 that spells out the placeholder instead of the stem", async () => {
+    const inv = await runFirstHeading("a$&b.md", "# a${stem}b\n");
+    expect(inv.findings).toHaveLength(1);
+    expect(inv.findings[0]).toMatchObject({ kind: "mismatch", expected: "^a\\$&b$" });
+  });
+
+  it("does not copy the rest of the pattern into the stem", async () => {
+    const inv = await runFirstHeading("x$'.md", "# x$'a\n", "^${stem}(a)$");
+    expect(inv.findings).toEqual([]);
+  });
+});
+
 describe("first-heading frontmatter boundary and BOM edge cases", () => {
   it("treats an unclosed leading thematic break as body content", async () => {
     const content = ["---", "", "# guide", ""].join("\n");
