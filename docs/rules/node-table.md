@@ -47,6 +47,15 @@ To check a document field with that name, use the cell selector `$['__proto__']`
 Value checks are the shared assertion vocabulary (`eq`, `regex`, `enum`, `contains`,
 `notContains`, `notMatch`, `containsCount`, `scan`, `absent`) — see [nodes](nodes.md).
 
+Each column must bind to exactly one node per row. Setting `required: false` on the column
+allows zero matches. Multiple matches are always ambiguous.
+
+Cells in `rows` require a match by default, even for an optional column. For example, `{ eq: 42 }`
+requires the value to exist and equal `42`. With `{ required: false, eq: 42 }`, a missing value
+passes and a present value must still equal `42`. This applies to bare fields, selectors and
+named columns. An optional cell cannot excuse a missing row or a column binding error.
+`absent: true` forbids a present value.
+
 YAML merge keys (`<<`) are applied before rows are selected, so a field that a row receives through
 a merge satisfies its expectations like a field of its own. See [nodes](nodes.md#options).
 

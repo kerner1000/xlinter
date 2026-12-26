@@ -1,0 +1,20 @@
+options:
+  parse: yaml
+  select: "$.rows[*]"
+  key: "$.id"
+  columns:
+    limit: { path: "$.limits[*]", required: false }
+  rows:
+    sparse:
+      retries: { required: false, eq: 3 }
+      "$.settings.timeout": { required: false, eq: 30 }
+      limit: { required: false, eq: 42 }
+      tag: { required: false, scan: { extract: "[a-z]+", minCount: 1 } }
+      legacy: { absent: true }
+    complete:
+      retries: { required: false, eq: 3 }
+      "$.settings.timeout": { required: false, eq: 30 }
+      limit: { required: false, eq: 42 }
+expected:
+  outcome: pass
+  findings: []

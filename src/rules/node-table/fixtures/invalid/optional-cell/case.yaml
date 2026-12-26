@@ -1,0 +1,57 @@
+options:
+  parse: yaml
+  select: "$.rows[*]"
+  key: "$.id"
+  columns:
+    limit: { path: "$.limits[*]", required: false }
+  rows:
+    sparse:
+      retries: { required: false, eq: 3 }
+      "$.settings.timeout": { required: true, eq: 30 }
+      limit: { eq: 42 }
+    minimal:
+      retries: { eq: 3 }
+      "$.settings.timeout": { required: false, eq: 30 }
+      limit: { required: false, eq: 42 }
+    wrong:
+      retries: { required: false, eq: 3 }
+      "$.settings.timeout": { required: false, eq: 30 }
+      limit: { required: false, eq: 42 }
+      legacy: { required: false, absent: true }
+    missing:
+      limit: { required: false, eq: 42 }
+expected:
+  outcome: error
+  findings:
+    - file: rows.yaml
+      kind: absence
+      nodeId: sparse
+      messageIncludes: "$.settings.timeout matched nothing"
+    - file: rows.yaml
+      kind: absence
+      nodeId: sparse
+      messageIncludes: 'column "limit" matched nothing'
+    - file: rows.yaml
+      kind: absence
+      nodeId: minimal
+      messageIncludes: "$.retries matched nothing"
+    - file: rows.yaml
+      kind: mismatch
+      nodeId: wrong
+      docPath: "$.rows[2].retries"
+    - file: rows.yaml
+      kind: mismatch
+      nodeId: wrong
+      docPath: "$.rows[2].settings.timeout"
+    - file: rows.yaml
+      kind: mismatch
+      nodeId: wrong
+      docPath: "$.rows[2].limits[0]"
+    - file: rows.yaml
+      kind: forbidden
+      nodeId: wrong
+      docPath: "$.rows[2].legacy"
+    - file: rows.yaml
+      kind: absence
+      nodeId: missing
+      messageIncludes: 'expected row "missing" not found'
