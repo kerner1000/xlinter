@@ -142,10 +142,13 @@ export const crossFileRule = defineRule<Options>({
       return;
     }
 
+    // `includes` compares with SameValueZero: `===`, except that NaN equals NaN.
+    const rightValues = rightScalars.map((n) => n.value);
+
     const provenance = ` (from ${right.file} ${firstRight.locator.docPath ?? "$"})`;
     const expectedRendered =
       relation === "memberOf"
-        ? `${render(rightScalars.map((m) => m.value))}${provenance}`
+        ? `${render(rightValues)}${provenance}`
         : `${render(firstRight.value)}${provenance}`;
 
     // Left side: check every selected node's value against the declaration.
@@ -198,13 +201,13 @@ export const crossFileRule = defineRule<Options>({
       let holds: boolean;
       let message: string;
       if (relation === "eq") {
-        holds = leftValue === firstRight.value;
+        holds = rightValues.includes(leftValue);
         message = "left value does not equal the declared right value (relation: eq)";
       } else if (relation === "contains") {
         holds = String(leftValue).includes(String(firstRight.value));
         message = "left value does not contain the declared right value (relation: contains)";
       } else {
-        holds = rightScalars.some((m) => m.value === leftValue);
+        holds = rightValues.includes(leftValue);
         message = "left value is not a member of the declared right set (relation: memberOf)";
       }
       if (!holds) {

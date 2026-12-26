@@ -1,0 +1,7 @@
+limits:
+  - name: example-app
+    max: .nan
+  - name: example-web
+    max: "NaN"
+  - name: example-batch
+    max: 0
