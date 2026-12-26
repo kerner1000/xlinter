@@ -20,15 +20,16 @@ export function targetReadMessage(detail: string): string {
 /**
  * Convert a DocParseError into a deterministic ERROR finding input. Malformed or unreadable
  * target content is always an error — never downgraded to instance severity or routed through
- * onUnobservable.
+ * onUnobservable. An error that a plugin created without a file is reported at the root.
  */
 export function parseErrorReport(e: DocParseError): ReportInput {
   const unreadable = e instanceof TargetReadError;
+  const file = typeof e.file === "string" ? e.file : ".";
   return {
     kind: "parse-error",
     severity: "error",
     message: unreadable ? targetReadMessage(e.message) : `cannot parse target: ${e.message}`,
-    locator: { file: e.file, ...(e.line !== undefined ? { line: e.line } : {}) },
+    locator: { file, ...(e.line !== undefined ? { line: e.line } : {}) },
     remediation: unreadable
       ? "Make the file readable (check its permissions, or where it points if it is a symlink), " +
         "or exclude it from the rule's targets."

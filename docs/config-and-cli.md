@@ -423,6 +423,12 @@ Call `ctx.markNotApplicable(reason)` when the rule does not apply to this root, 
 directly, independent of `onUnobservable`. An error or warning takes precedence over either
 mark, and `skipped` takes precedence over `na`. Neither mark alone fails a run.
 
+`ctx.report` throws a `TypeError` that names the field if `locator.file` is not a string, `message`
+is missing, or `severity` or `kind` is not a known value. `ctx.note` does the same for a missing
+message, or for a locator whose `file` is not a string; its locator is optional. Such a call counts
+as a rule crash even if the rule catches the error: it is an `unobservable` error finding, or a
+skipped check with `onUnobservable: "skipped"`. Findings and notes reported before it are kept.
+
 For a finding that spans lines, a rule can supply `locator.endLine` along with `locator.line`.
 The JSON result preserves the supplied range.
 
