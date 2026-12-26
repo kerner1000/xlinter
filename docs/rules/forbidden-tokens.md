@@ -84,7 +84,7 @@ FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 The excerpt includes up to 20 characters on each side of the token. The JSON report also gives
-the exact column (16 here).
+the exact column (16 here). A UTF-8 byte order mark at the start of the file takes no column.
 
 ## Remediation
 

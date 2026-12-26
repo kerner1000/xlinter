@@ -63,7 +63,7 @@ export function parseStructured(
   format: DocFormat,
   embedded?: EmbeddedOptions,
 ): StructuredDoc {
-  const relocate: (base: PositionOf) => PositionOf = relocator(embedded);
+  const relocate: (base: PositionOf) => PositionOf = relocator(embedded, content);
   switch (format) {
     case "json":
     case "yaml": {
@@ -158,8 +158,19 @@ function fileLine(line: number, offset: EmbeddedSource): number {
 
 function relocator(
   embedded: EmbeddedOptions | undefined,
+  content: string,
 ): (base: PositionOf) => PositionOf {
-  if (!embedded) return (base) => base;
+  if (!embedded) {
+    if (!content.startsWith("\uFEFF")) return (base) => base;
+    // A byte order mark that starts the file is not text, and editors show
+    // what follows it in column 1. The parser's offsets count it, so take it
+    // off line 1. Frontmatter starts on line 2 and is never affected.
+    return (base) => (path) => {
+      const p = base(path);
+      if (!p || p.line !== 1 || p.column === undefined) return p;
+      return { ...p, column: p.column - 1 };
+    };
+  }
   if ("pin" in embedded) return () => () => ({ ...embedded.pin });
   const { offset } = embedded;
   return (base) => (path) => {
