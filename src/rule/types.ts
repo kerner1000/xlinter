@@ -13,8 +13,8 @@ export type RuleOutcome = "error" | "warn" | "pass" | "na" | "skipped";
 
 /**
  * What failed, structurally. Exemptions may suppress only `absence` findings;
- * `parse-error` marks target content the rule asked for but could not parse
- * (always an error — the content is the thing under test); `unobservable`
+ * `parse-error` marks target content the rule asked for but could not read or
+ * parse (always an error — the content is the thing under test); `unobservable`
  * marks an unavailable capability or a rule that could not finish.
  */
 export type FindingKind =
@@ -141,8 +141,12 @@ export interface RuleContext<O = unknown> {
   readonly root: TargetRoot;
   readonly services: Services;
 
+  /** Read a target as UTF-8 text. Throws DocParseError if the file cannot be read. */
   readText(target: Target): Promise<string>;
-  /** Parse a target as a structured document. Throws DocParseError on malformed content. */
+  /**
+   * Parse a target as a structured document. Throws DocParseError if the file cannot be read or
+   * its content is malformed.
+   */
   readDoc(target: Target, format: DocFormat): Promise<StructuredDoc>;
   stat(target: Target): Promise<FsNodeInfo>;
   /** List paths (relative, POSIX) that exist under the root and match the instance scope. */
@@ -180,7 +184,7 @@ export interface RuleDescriptor<O = unknown> {
   check(ctx: RuleContext<O>): void | Promise<void>;
 }
 
-/** Thrown by structured parsing when target content is malformed. */
+/** Thrown when target content is malformed, or cannot be read (see TargetReadError). */
 export class DocParseError extends Error {
   constructor(
     message: string,
@@ -189,6 +193,21 @@ export class DocParseError extends Error {
   ) {
     super(message);
     this.name = "DocParseError";
+  }
+}
+
+/** A target that exists in the scope but cannot be read, such as a dangling symlink. */
+export class TargetReadError extends DocParseError {
+  constructor(
+    message: string,
+    file: string,
+    /** The file system's error code, such as `ENOENT`. */
+    readonly code: string,
+    cause: unknown,
+  ) {
+    super(message, file);
+    this.name = "TargetReadError";
+    this.cause = cause;
   }
 }
 

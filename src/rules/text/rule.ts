@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineRule } from "../../rule/define.js";
 import { regexString } from "../../selector/schema.js";
+import { readTextOrReport } from "../shared/read-doc.js";
 
 const options = z
   .strictObject({
@@ -48,7 +49,8 @@ export const textRule = defineRule<Options>({
   async check(ctx) {
     for (const target of ctx.targets) {
       const file = target.relPath;
-      const text = await ctx.readText(target);
+      const text = await readTextOrReport(ctx, target);
+      if (text === undefined) continue;
       for (const literal of ctx.options.require) {
         if (!text.includes(literal)) {
           ctx.report({

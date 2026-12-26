@@ -5,6 +5,7 @@ import { lint as lintMarkdown } from "markdownlint/sync";
 import type { MicromarkToken } from "markdownlint";
 import { defineRule } from "../../rule/define.js";
 import { reportPrerequisite } from "../../rule/prerequisite.js";
+import { readTextOrReport } from "../shared/read-doc.js";
 
 const options = z.strictObject({
   /** Root-relative path of the index file (e.g. "docs/rules/README.md"). */
@@ -42,10 +43,11 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
       .map((t) => t.relPath)
       .filter((rel) => inScope.ignores(rel) && !excluded.ignores(rel));
 
+    // With index-to-files, only the index itself is checked, so no page depends on it.
+    const dependents = direction === "index-to-files" ? [] : scoped;
     const indexTarget = ctx.targets.find((t) => t.relPath === index);
     if (!indexTarget) {
-      // With index-to-files, only the index itself is checked, so no page depends on it.
-      reportPrerequisite(ctx, direction === "index-to-files" ? [] : scoped, {
+      reportPrerequisite(ctx, dependents, {
         kind: "absence",
         message: `index file ${index} not found among the instance's targets`,
         locator: { file: index },
@@ -56,7 +58,8 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
     }
 
     const indexDir = path.posix.dirname(index);
-    const text = await ctx.readText(indexTarget);
+    const text = await readTextOrReport(ctx, indexTarget, dependents);
+    if (text === undefined) return;
     const linked = new Set<string>();
     const linkLines = new Map<string, number>();
     for (const { destination, line } of extractMarkdownLinks(index, text)) {

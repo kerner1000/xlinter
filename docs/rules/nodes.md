@@ -104,8 +104,8 @@ Evaluation notes:
   `containsElement` each run against every value matched by `path`.
 - `containsCount` counts non-overlapping occurrences in the stringified value. For example,
   `aa` occurs once in `aaa` and twice in `aaaa`.
-- A file the parser cannot read produces a `parse-error` finding — malformed target content is
-  always an error.
+- A file that cannot be read or parsed, such as a dangling symlink or a YAML alias without an
+  anchor, produces a `parse-error` finding, always at error severity. Other files are still checked.
 - When `requireMatch` is `false`, a file where `select` matches nothing passes silently.
 - `containsElement` respects element boundaries, which `contains` cannot: `contains` stringifies
   the array, so it accepts `…ip=10.0.0.11` for an expected `…ip=10.0.0.1`.

@@ -1,0 +1,18 @@
+# An alias without an anchor is a parse error on its own file. It does not crash
+# the rule, so the wrong value in the later file is still found.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.kind", eq: app }
+include: ["*.yaml"]
+expected:
+  outcome: error
+  findings:
+    - file: a-alias.yaml
+      kind: parse-error
+      line: 2
+      messageIncludes: "alias *missing has no anchor before it"
+    - file: b-wrong.yaml
+      kind: mismatch
+      docPath: "$.kind"
