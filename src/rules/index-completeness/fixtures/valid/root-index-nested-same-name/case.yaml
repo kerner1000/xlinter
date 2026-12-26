@@ -1,0 +1,7 @@
+options:
+  index: README.md
+  scope:
+    include: ["**/*.md"]
+expected:
+  outcome: pass
+  findings: []
