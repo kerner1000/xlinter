@@ -12,10 +12,11 @@
  * Filter subset (RFC 9535-shaped): `@.a` or `@.a.b` (max two members), `==`/`!=`
  * against a number or quoted-string literal, conjunction with `&&`, one optional
  * paren wrap. No `||`, no ordering comparisons, no functions, no path-vs-path.
- * Recursive descent (`..`), slices (`[a:b]`), and unions (`[a,b]`) remain
- * RESERVED: they parse to an explicit error, so no selector written today
- * changes meaning when they arrive. A bad selector is a config error (exit 2),
- * never a lint failure.
+ * Recursive descent (`..`), slices (`[a:b]`), unions (`[a,b]`), and backslashes
+ * inside quotes remain RESERVED: they parse to an explicit error, so no selector
+ * written today changes meaning when they arrive. Numbers have no leading zero,
+ * and `-0` is a filter number but not an index, as in RFC 9535. A bad selector
+ * is a config error (exit 2), never a lint failure.
  */
 
 export type FilterOp = "==" | "!=";
@@ -46,6 +47,7 @@ export class SelectorError extends Error {
 }
 
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$-]*/;
+const LEADING_ZERO = /^-?0\d/;
 
 export function parseSelector(input: string): Segment[] {
   const src = input.trim();
@@ -90,6 +92,14 @@ export function parseSelector(input: string): Segment[] {
       } else if (inner === "*") {
         segments.push({ kind: "wildcard" });
       } else if (/^-?\d+$/.test(inner)) {
+        if (inner === "-0" || LEADING_ZERO.test(inner)) {
+          const index = dropLeadingZeros(inner).replace("-0", "0");
+          throw new SelectorError(
+            `invalid index [${inner}] — an index has no leading zero or negative zero, write [${index}]`,
+            input,
+            col,
+          );
+        }
         segments.push({ kind: "index", index: Number(inner) });
       } else {
         const quoted = unquoteLiteral(inner);
@@ -205,7 +215,17 @@ function parseConjunct(part: string, input: string, col: number): FilterConjunct
 }
 
 function parseLiteral(src: string, input: string, col: number): string | number {
-  if (/^-?\d+(\.\d+)?$/.test(src)) return Number(src);
+  if (/^-?\d+(\.\d+)?$/.test(src)) {
+    if (LEADING_ZERO.test(src)) {
+      throw new SelectorError(
+        `invalid filter number ${src} — a number has no leading zero, ` +
+          `write ${dropLeadingZeros(src)}, or '${src}' to compare with a string`,
+        input,
+        col,
+      );
+    }
+    return Number(src);
+  }
   const quoted = unquoteLiteral(src);
   if (quoted !== undefined) return quoted;
   if (src.startsWith("@") || src.startsWith("$")) {
@@ -220,6 +240,10 @@ function parseLiteral(src: string, input: string, col: number): string | number 
     input,
     col,
   );
+}
+
+function dropLeadingZeros(number: string): string {
+  return number.replace(/^(-?)0+(?=\d)/, "$1");
 }
 
 /** Unquote a single quoted string literal; returns undefined if anything lies outside it. */
@@ -259,11 +283,21 @@ function splitTopLevel(src: string, delim: string): string[] {
   return parts;
 }
 
+/** Find the closing bracket. Every quoted name and literal passes through here. */
 function findClose(src: string, open: number, original: string): number {
   let quote: string | undefined;
   for (let j = open + 1; j < src.length; j++) {
     const c = src[j];
     if (quote !== undefined) {
+      if (c === "\\") {
+        throw new SelectorError(
+          "backslashes inside quotes are reserved for a future xlinter version — " +
+            `write ' inside "..." and " inside '...'; no other character needs an escape, ` +
+            "and a selector cannot spell a backslash",
+          original,
+          j + 1,
+        );
+      }
       if (c === quote) quote = undefined;
       continue;
     }

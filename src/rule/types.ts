@@ -35,7 +35,11 @@ export interface Locator {
   /** Optional end of a range supplied by the rule and preserved in JSON findings. */
   endLine?: number;
   endColumn?: number;
-  /** Path into a structured document, e.g. "$.groups[0].rules[2].uid". */
+  /**
+   * Path into a structured document, e.g. "$.groups[0].rules[2].uid". It is a
+   * selector for the node unless a key on it contains a backslash or both quote
+   * characters, which a selector cannot spell.
+   */
   docPath?: string;
   /** Document index within a multi-document file. */
   docIndex?: number;
@@ -44,7 +48,7 @@ export interface Locator {
   /**
    * Path of the immediate carrier in its own document. For nested decodes
    * that document is itself embedded. `docPath` stays relative to the
-   * innermost document so it round-trips against it.
+   * innermost document.
    */
   embeddedIn?: string;
 }

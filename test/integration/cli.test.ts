@@ -728,6 +728,31 @@ describe("built CLI (dist/cli/main.js)", () => {
         error: "union selectors '[a,b]' are reserved",
       },
       {
+        name: "a decode path with a backslash inside quotes",
+        rules: [
+          "  escape:",
+          "    type: nodes",
+          "    parse: yaml",
+          "    decode: { path: '$[\"a\\nb\"]', as: yaml }",
+          '    select: "$"',
+          '    assert: [{ path: "$", required: true }]',
+        ],
+        error: 'invalid options for "local/escape" (nodes): backslashes inside quotes are reserved',
+        expectedPath: "rules.local/escape.decode.path",
+      },
+      {
+        name: "a cross-file value with a leading zero in an index",
+        rules: [
+          "  leading-zero:",
+          "    type: cross-file",
+          "    left: { file: a.yaml, parse: yaml, value: '$.items[01]' }",
+          "    right: { file: b.yaml, parse: yaml, value: '$.x' }",
+          "    relation: eq",
+        ],
+        error: 'invalid options for "local/leading-zero" (cross-file): invalid index [01]',
+        expectedPath: "rules.local/leading-zero.left.value",
+      },
+      {
         name: "a reserved node-table row selector",
         rules: [
           "  table:",

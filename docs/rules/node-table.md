@@ -39,7 +39,8 @@ shorthand for `$.name`. A field name that is not a declared column, a valid `$` 
 bare identifier is a config error at load time (exit 2). A bare identifier starts with an ASCII
 letter or `_`, followed by zero or more ASCII letters, digits, `_`, or `-`. For any other literal
 key, use a bracket selector. For example, `$['a.b']` selects the literal key `a.b`, while `$.a.b`
-selects the key `b` under `a`.
+selects the key `b` under `a`. A key that contains a backslash or both quote characters cannot be
+selected by name. See [nodes](nodes.md#options).
 
 The literal key `__proto__` is reserved for row IDs, column names and cell names in the config.
 To check a document field with that name, use the cell selector `$['__proto__']`.
