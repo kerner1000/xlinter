@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { DocNode } from "../../structured/doc.js";
 import type { Locator, ReportInput } from "../../rule/types.js";
 import { regexString, selectorString } from "../../selector/schema.js";
+import { serializeValue } from "./serialize.js";
 
 /**
  * The shared assertion vocabulary. `nodes` assertions, `node-table` common
@@ -70,8 +71,7 @@ export const assertion = valueChecks.extend({ path: selectorString });
 export type Assertion = z.infer<typeof assertion>;
 
 export function render(value: unknown): string {
-  if (typeof value === "string") return JSON.stringify(value);
-  return JSON.stringify(value) ?? String(value);
+  return serializeValue(value, { circular: "[Circular]", nonFinite: "literal" }) ?? String(value);
 }
 
 export function deepEqual(a: unknown, b: unknown): boolean {
