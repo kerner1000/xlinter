@@ -283,6 +283,27 @@ it("keeps a root with a symlink loop a config error", async () => {
   expect(await configError(dir, "walk", ["--list-targets"])).toContain("loop");
 });
 
+it("keeps an invalid root path a JSON config error even when stat cannot start", async () => {
+  const dir = await targetRepo();
+  await writeConfig(dir, "walk", "bad\0root");
+  for (const args of [[], ["--list-targets", "--format", "json"]]) {
+    expect(await configError(dir, "walk", args)).toContain("root does not exist: bad\0root");
+  }
+});
+
+it("reports a loop in a tracked file's parent instead of returning a partial listing", async () => {
+  const dir = await targetRepo();
+  await mkdir(path.join(dir, "docs"));
+  await writeFile(path.join(dir, "docs/note.md"), "tracked");
+  await execFileAsync("git", ["add", "docs"], { cwd: dir, env });
+  await rename(path.join(dir, "docs"), path.join(dir, "moved"));
+  await symlink("docs", path.join(dir, "docs"));
+  await writeConfig(dir, "tracked");
+  const message = await configError(dir, "tracked", ["--list-targets", "--format", "json"]);
+  expect(message).toContain("docs/note.md");
+  expect(message).toContain("ELOOP");
+});
+
 it("skips tracked files missing from the working tree", async () => {
   const dir = await targetRepo();
   await mkdir(path.join(dir, "docs"));
