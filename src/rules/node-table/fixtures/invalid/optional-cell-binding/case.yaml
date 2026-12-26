@@ -1,0 +1,22 @@
+options:
+  parse: yaml
+  select: "$.rows[*]"
+  key: "$.id"
+  columns:
+    owner: { path: "$.owner" }
+    limit: { path: "$.limits[*]", required: false }
+  rows:
+    api:
+      owner: { required: false, eq: platform }
+      limit: { required: false, eq: 42 }
+expected:
+  outcome: error
+  findings:
+    - file: rows.yaml
+      kind: absence
+      nodeId: api
+      messageIncludes: 'column "owner" binding missing'
+    - file: rows.yaml
+      kind: other
+      nodeId: api
+      messageIncludes: 'column "limit" binding ambiguous'

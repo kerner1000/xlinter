@@ -261,7 +261,7 @@ function runCell(
   }
 
   if (values.length === 0) {
-    if (checks.absent === true) return;
+    if (checks.absent === true || checks.required === false) return;
     report({
       kind: "absence",
       message: `row ${JSON.stringify(key)}: ${label} matched nothing`,
