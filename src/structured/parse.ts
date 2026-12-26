@@ -78,7 +78,7 @@ export function parseStructured(
       if (merge && doc.errors.length > 0 && !embedded && startsWithOneMark(content)) {
         return parseStructured(file, content.slice(1), format);
       }
-      throwOnErrors(doc, file, lineCounter, 0, embedded !== undefined);
+      const checked = checkDocument(doc, file, lineCounter, 0, embedded !== undefined);
       if (format === "json") {
         // Enforce actual JSON syntax: the YAML parser is laxer; re-check with JSON.parse.
         try {
@@ -90,7 +90,7 @@ export function parseStructured(
           );
         }
       }
-      const { value, lookup, orderOf } = convertDocument(doc, file, lineCounter, 0, embedded !== undefined);
+      const { value, lookup, orderOf } = convertDocument(checked, file, lineCounter, 0, embedded !== undefined);
       return makeDoc(
         file,
         [
@@ -115,10 +115,10 @@ export function parseStructured(
       if (docs.some((d) => d.errors.length > 0) && !embedded && startsWithOneMark(content)) {
         return parseStructured(file, content.slice(1), format);
       }
-      for (const d of docs) throwOnErrors(d, file, lineCounter, 0, embedded !== undefined);
+      const checked = docs.map((d) => checkDocument(d, file, lineCounter, 0, embedded !== undefined));
       return makeDoc(
         file,
-        docs.map((d, i) => {
+        checked.map((d, i) => {
           const { value, lookup, orderOf } = convertDocument(d, file, lineCounter, 0, embedded !== undefined);
           return {
             value,
@@ -143,9 +143,9 @@ export function parseStructured(
         merge: true,
         prettyErrors: false,
       });
-      throwOnErrors(doc, file, lineCounter, fm.lineOffset, embedded !== undefined);
+      const checked = checkDocument(doc, file, lineCounter, fm.lineOffset, embedded !== undefined);
       const { value, lookup, orderOf } = convertDocument(
-        doc,
+        checked,
         file,
         lineCounter,
         fm.lineOffset,
@@ -270,13 +270,19 @@ function sourceLookup(
   };
 }
 
-function throwOnErrors(
+type MergeSources = Map<YAMLMap, Set<unknown>>;
+interface CheckedDocument {
+  doc: Document;
+  sources: MergeSources;
+}
+
+function checkDocument(
   doc: Document,
   file: string,
   lineCounter: LineCounter,
   lineOffset = 0,
   embedded = false,
-): void {
+): CheckedDocument {
   const err = doc.errors[0];
   if (err) {
     const pos = err.pos[0] >= 0 ? lineCounter.linePos(err.pos[0]) : undefined;
@@ -301,9 +307,10 @@ function throwOnErrors(
         : ` at line ${contentLine}, column ${pos.col}${scope}`;
     throw new DocParseError(`${detail}${location}`, file, contentLine);
   }
-  checkMerges(doc, (message, node) => {
+  const sources = checkMerges(doc, (message, node) => {
     throw errorAt(message, file, lineOf(node, lineCounter, lineOffset), embedded);
   });
+  return { doc, sources };
 }
 
 /**
@@ -335,7 +342,8 @@ const MAX_MERGES = 100_000;
  * source again for every merge, outside its alias limit, so mappings that each
  * merge the previous one twice double the work per level.
  */
-function checkMerges(doc: Document, fail: (message: string, node: Node) => never): void {
+function checkMerges(doc: Document, fail: (message: string, node: Node) => never): MergeSources {
+  const sources: MergeSources = new Map();
   const ctx: ToJSContext = {
     anchors: new Map(),
     doc,
@@ -352,6 +360,7 @@ function checkMerges(doc: Document, fail: (message: string, node: Node) => never
     Object.keys(new Pair(key, emptyMap).toJSON("", ctx)).length === 0;
 
   const counted = new Map<unknown, number>();
+  const merging = new Set<YAMLMap>();
 
   /** How many merges converting `node` performs. */
   function countMerges(node: unknown): number {
@@ -363,9 +372,12 @@ function checkMerges(doc: Document, fail: (message: string, node: Node) => never
     const merges = isMap(node) || node.toJSON === YAMLSeq.prototype.toJSON;
     let count = 0;
     for (const item of node.items) {
-      count += merges && isPair(item) && isMergeKey(item.key)
-        ? countSources(item.key, item.value)
-        : countMerges(item);
+      if (merges && isPair(item) && isMergeKey(item.key)) {
+        if (isMap(node)) merging.add(node);
+        count += countSources(item.key, item.value);
+      } else {
+        count += countMerges(item);
+      }
       if (count > MAX_MERGES) {
         const at = isPair(item) ? item.key : item;
         fail(
@@ -395,12 +407,37 @@ function checkMerges(doc: Document, fail: (message: string, node: Node) => never
       if (key.range && source.range && key.range[0] >= source.range[0] && key.range[0] < source.range[1]) {
         fail("a merge key (<<) merges a mapping that contains it", at);
       }
-      count += 1 + countMerges(source);
+      const nested = countMerges(source);
+      if (merging.has(source) && source.toJSON === YAMLMap.prototype.toJSON && !sources.has(source)) {
+        const keys = new Set<unknown>();
+        for (const pair of source.items) {
+          const own = isAlias(pair.key) ? pair.key.resolve(doc, ctx) : pair.key;
+          if (isScalar(own)) keys.add(own.value);
+        }
+        sources.set(source, keys);
+      }
+      count += 1 + nested;
     }
     return count;
   }
 
   countMerges(doc.contents);
+  return sources;
+}
+
+/**
+ * yaml converts a merge source to a Map before copying it into an object.
+ * A numeric or boolean key and its string spelling occupy separate slots
+ * there. If only one is explicit, drop the inherited slot before the first
+ * one wins on conversion to an object. Keep collisions between two explicit
+ * keys in their original order.
+ */
+function preferOwnKeys(entries: Map<unknown, unknown>, own: Set<unknown>): void {
+  for (const key of entries.keys()) {
+    if (typeof key !== "number" && typeof key !== "boolean") continue;
+    const name = String(key);
+    if (own.has(key) !== own.has(name)) entries.delete(own.has(key) ? name : key);
+  }
 }
 
 function positionLookup(lookup: SourceNodeLookup, lineCounter: LineCounter): PositionOf {
@@ -435,7 +472,7 @@ type SourceNodeLookup = (
  * the file nor a position.
  */
 function convertDocument(
-  doc: Document,
+  { doc, sources }: CheckedDocument,
   file: string,
   lineCounter: LineCounter,
   lineOffset = 0,
@@ -454,6 +491,16 @@ function convertDocument(
     mapKeyWarned: true,
     maxAliasCount: 100,
   };
+  // Only forced Map conversions need this. Leave the parsed keys intact so
+  // aliases to scalar keys still resolve to their original values.
+  for (const [source, own] of sources) {
+    const convert = source.toJSON.bind(source);
+    source.toJSON = (arg, ctx, Type) => {
+      const result = convert(arg, ctx, Type);
+      if (result instanceof Map) preferOwnKeys(result, own);
+      return result;
+    };
+  }
   let value: unknown;
   try {
     value = toJS(doc.contents, "", docCtx);
@@ -467,7 +514,7 @@ function convertDocument(
       embedded,
     );
   }
-  const lookup = sourceNodeLookup(doc, docCtx);
+  const lookup = sourceNodeLookup(doc, docCtx, sources);
   return {
     value,
     lookup,
@@ -500,7 +547,7 @@ interface MapIndexInfo {
 }
 
 /** Find the source pair or sequence item that supplied each path step. */
-function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup {
+function sourceNodeLookup(doc: Document, docCtx: ToJSContext, sources: MergeSources): SourceNodeLookup {
   const mapInfo = new WeakMap<YAMLMap, MapIndexInfo>();
   const rawMergeEntries = new WeakMap<YAMLMap, Map<unknown, MergedSource>>();
   const namedMergeEntries = new WeakMap<YAMLMap, NamedMergeEntries>();
@@ -623,7 +670,8 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
     const cached = rawMergeEntries.get(map);
     if (cached) return cached;
     const entries = new Map<unknown, MergedSource>();
-    if (map.toJSON !== YAMLMap.prototype.toJSON) {
+    const own = sources.get(map);
+    if (!own && map.toJSON !== YAMLMap.prototype.toJSON) {
       // Tags such as !!set can override the forced Map conversion. The emitted
       // entries still take precedence, but do not necessarily come from pairs.
       if (readsEnclosingAnchor(map)) {
@@ -659,6 +707,7 @@ function sourceNodeLookup(doc: Document, docCtx: ToJSContext): SourceNodeLookup 
         }
       }
     }
+    if (own) preferOwnKeys(entries, own);
     rawMergeEntries.set(map, entries);
     return entries;
   }
