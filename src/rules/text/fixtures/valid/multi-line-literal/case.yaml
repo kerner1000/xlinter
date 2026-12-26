@@ -1,0 +1,8 @@
+# A line break in a literal matches the file's line endings, LF or CRLF.
+options:
+  require: ["[server]\nport = 8080"]
+  forbid: ["[server]\nport = 80\n"]
+include: ["server.ini"]
+expected:
+  outcome: pass
+  findings: []

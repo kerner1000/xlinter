@@ -68,3 +68,50 @@ describe("text patterns and the final line terminator", () => {
     }
   });
 });
+
+describe("multi-line text literals and CRLF", () => {
+  const block = "line one\nline two";
+  const forbiddenAt = (line: number, found: string) => [{ kind: "forbidden", line, found }];
+  const missing = [{ kind: "absence", line: undefined, found: "missing" }];
+
+  it.each([
+    ["LF", "line one\nline two\n", 1, "line one\nline two"],
+    ["CRLF", "line one\r\nline two\r\n", 1, "line one\r\nline two"],
+    ["LF block after CRLF lines", "a\r\nb\r\nline one\nline two\n", 3, "line one\nline two"],
+    ["CRLF block after LF lines", "a\nb\nline one\r\nline two", 3, "line one\r\nline two"],
+    ["lone CR before the block", "a\rb\r\nline one\r\nline two", 2, "line one\r\nline two"],
+    ["first of two spellings", "line one\r\nline two\nline one\nline two", 1, "line one\r\nline two"],
+  ])("matches %s and reports the file's own text", async (_label, content, line, found) => {
+    expect(await runText(content, { forbid: [block] })).toEqual(forbiddenAt(line, found));
+    expect(await runText(content, { require: [block] })).toEqual([]);
+  });
+
+  it.each([
+    ["a lone CR", "line one\rline two"],
+    ["a doubled CR", "line one\r\r\nline two"],
+    ["a blank line in between", "line one\r\n\r\nline two"],
+  ])("does not take %s for the line break", async (_label, content) => {
+    expect(await runText(content, { forbid: [block] })).toEqual([]);
+    expect(await runText(content, { require: [block] })).toEqual(missing);
+  });
+
+  it("matches line breaks at either end of the literal and in a row", async () => {
+    const content = "a\r\n\r\nb\r\n";
+    expect(await runText(content, { forbid: ["\n\nb\n"] })).toEqual(forbiddenAt(1, "\r\n\r\nb\r\n"));
+  });
+
+  it("keeps a literal with a carriage return byte-exact", async () => {
+    expect(await runText("a\nb\r\n", { forbid: ["\r\n"] })).toEqual(forbiddenAt(2, "\r\n"));
+    expect(await runText("a\nb\n", { forbid: ["\r\n"] })).toEqual([]);
+    expect(await runText("a\nb\r\n", { require: ["a\r\nb"] })).toEqual(missing);
+    expect(await runText("a\r\nb\r\n", { require: ["a\r\nb\n"] })).toEqual(missing);
+  });
+
+  it("takes every other character of the literal as it is", async () => {
+    const special = "^$.*+?()[]{}|\\/-\ud83d\ude00 d";
+    expect(await runText(`${special}\r\n${special}`, { forbid: [`${special}\n${special}`] }))
+      .toEqual(forbiddenAt(1, `${special}\r\n${special}`));
+    expect(await runText("aXb\r\nc", { forbid: ["a.b\nc"] })).toEqual([]);
+    expect(await runText("a\r\n1", { forbid: ["a\n\\d"] })).toEqual([]);
+  });
+});
