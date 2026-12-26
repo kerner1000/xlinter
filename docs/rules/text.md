@@ -31,6 +31,10 @@ At least one of the four must be non-empty. A missing `require` literal or unmat
 transition); a present `forbid` literal or matching `forbidMatch` pattern is a `forbidden` finding
 carrying the line of its first occurrence.
 
+A `require` or `forbid` literal can span lines, for example `"[server]\nport = 8080"`. Its `\n`
+matches both LF and CRLF line endings. A literal that contains `\r` is compared byte for byte, so
+`forbid: ["\r\n"]` finds CRLF line endings.
+
 Prefer the literal forms. Reach for the pattern forms only where a literal cannot express the
 invariant because the rest of the line is legitimately open-ended — a Make target's prerequisite
 list, for instance, where pinning the whole line would break the next time a prerequisite is

@@ -36,6 +36,27 @@ const options = z
 
 type Options = z.infer<typeof options>;
 
+/**
+ * First occurrence of the literal, with the file's own text. A `\n` also matches
+ * CRLF, unless the literal spells out a `\r` and so asks for exact line endings.
+ */
+function findLiteral(text: string, literal: string): { index: number; found: string } | undefined {
+  if (!literal.includes("\n") || literal.includes("\r")) {
+    const index = text.indexOf(literal);
+    return index === -1 ? undefined : { index, found: literal };
+  }
+  const lfText = text.replaceAll("\r\n", "\n");
+  const start = lfText.indexOf(literal);
+  if (start === -1) return undefined;
+  const fileOffset = (lfOffset: number): number => {
+    let offset = 0;
+    for (let i = 0; i < lfOffset; i++) offset += text.startsWith("\r\n", offset) ? 2 : 1;
+    return offset;
+  };
+  const index = fileOffset(start);
+  return { index, found: text.slice(index, fileOffset(start + literal.length)) };
+}
+
 export const textRule = defineRule<Options>({
   type: "text",
   meta: {
@@ -52,7 +73,7 @@ export const textRule = defineRule<Options>({
       const text = await readTextOrReport(ctx, target);
       if (text === undefined) continue;
       for (const literal of ctx.options.require) {
-        if (!text.includes(literal)) {
+        if (findLiteral(text, literal) === undefined) {
           ctx.report({
             kind: "absence",
             message: `required text ${JSON.stringify(literal)} not found`,
@@ -63,16 +84,16 @@ export const textRule = defineRule<Options>({
         }
       }
       for (const literal of ctx.options.forbid) {
-        const idx = text.indexOf(literal);
-        if (idx !== -1) {
+        const match = findLiteral(text, literal);
+        if (match !== undefined) {
           let line = 1;
-          for (let i = 0; i < idx; i++) if (text[i] === "\n") line += 1;
+          for (let i = 0; i < match.index; i++) if (text[i] === "\n") line += 1;
           ctx.report({
             kind: "forbidden",
             message: `forbidden text ${JSON.stringify(literal)} found`,
             locator: { file, line },
             expected: `no occurrence of ${JSON.stringify(literal)}`,
-            found: literal,
+            found: match.found,
           });
         }
       }

@@ -1,0 +1,14 @@
+options:
+  require: ["[server]\nport = 8080"]
+  forbid: ["[server]\nport = 80\n"]
+include: ["server.ini"]
+expected:
+  outcome: error
+  findings:
+    - file: server.ini
+      kind: absence
+      messageIncludes: required text
+    - file: server.ini
+      kind: forbidden
+      line: 3
+      messageIncludes: forbidden text
