@@ -4,6 +4,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { configMapping } from "../config/mapping.js";
+import { flattenIssue } from "../config/schema.js";
 import type { RuleDescriptor } from "../rule/types.js";
 import type { ResolvedConfig, ResolvedRuleEntry } from "../config/types.js";
 import { realServices } from "../engine/services.js";
@@ -89,9 +90,12 @@ export async function runFixtureCase(
     return {
       name,
       dir: caseDir,
-      problems: optionsParse.error.issues.map(
-        (i) => `options invalid for ${rule.type}: ${i.path.join(".")}: ${i.message}`,
-      ),
+      problems: optionsParse.error.issues
+        .flatMap((i) => flattenIssue(i))
+        .map(
+          ({ message, path: issuePath }) =>
+            `options invalid for ${rule.type}: ${issuePath.join(".")}: ${message}`,
+        ),
       result: emptyResult(),
     };
   }
