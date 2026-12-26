@@ -83,7 +83,9 @@ error severity. `severity`, `rules` and `onUnavailable` do not lower it. Its `ru
 `markdownlint/<canonical>`, or `markdownlint` when upstream does not say which rule crashed, and an
 `internal error` note carries the stack trace. Other rules and files are still reported.
 
-To keep linting until the cause is fixed, turn the rule off or exclude the file with `ignore`.
+To keep linting until the cause is fixed, turn the rule off or exclude the file with `ignore`. A rule
+that is off still runs in a file that turns it on with a `markdownlint-enable` or
+`markdownlint-configure-file` comment.
 
 ## Availability
 

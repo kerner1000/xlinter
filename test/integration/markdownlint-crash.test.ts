@@ -97,6 +97,19 @@ describe("a markdownlint rule that crashes", () => {
     expect(result.notes).toEqual([]);
   });
 
+  // The adapter lints eight files at once.
+  it("does not keep the ninth file from being linted", async () => {
+    const clean = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`b${i}.md`, "# Title\n"]));
+    const cwd = await project({ "a.md": `# Title\n\n${CRASH}`, ...clean, "c.md": "# Title\n\n#Missing space\n" });
+    const result = await lintProject({ cwd });
+    expect(result.instances).toMatchObject([{ targetsMatched: 9 }]);
+    expect(result.findings).toMatchObject([
+      crash("markdownlint/MD026", MD026),
+      setext(3),
+      { ruleId: "markdownlint/MD018", locator: { file: "c.md", line: 3 } },
+    ]);
+  });
+
   it("exits 1 from the built CLI with the result on stdout", async () => {
     const cwd = await project({ "a.md": `# Title\n\n${CRASH}` }, { severity: "warn" });
     const { code, stdout, stderr } = await new Promise<{
