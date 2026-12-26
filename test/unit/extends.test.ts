@@ -185,6 +185,99 @@ describe("loadConfig — extends resolution over real files", () => {
   });
 });
 
+describe("loadConfig - an unmet engine range in a layer that fails the schema", () => {
+  const unmet = `config requires engine ">=99.0.0" but this xlinter is ${ENGINE_VERSION}`;
+  const unknownKey = 'Unrecognized key: "futureKey"';
+
+  async function loadError(file: string): Promise<XlinterConfigError> {
+    const error = await loadConfig(file, ENGINE_VERSION).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(XlinterConfigError);
+    return error as XlinterConfigError;
+  }
+
+  it.each([
+    { name: "an unknown key", line: "futureKey: true", schemaError: { message: unknownKey } },
+    {
+      name: "an unknown enum value",
+      line: "discovery: watch",
+      schemaError: {
+        message: 'Invalid option: expected one of "auto"|"tracked"|"walk"',
+        path: "discovery",
+      },
+    },
+  ])("reports the range before $name", async ({ line, schemaError }) => {
+    const file = path.join(await realpath(await tempDir()), "config.yaml");
+    await writeFile(file, ["version: 1", 'engine: ">=99.0.0"', line].join("\n"));
+
+    expect((await loadError(file)).details).toEqual([
+      { message: unmet, file },
+      { ...schemaError, file },
+    ]);
+  });
+
+  it("names the preset that declared the range, whatever the entry config's own range", async () => {
+    const dir = await realpath(await tempDir());
+    const preset = path.join(dir, "preset.yaml");
+    const entry = path.join(dir, "entry.yaml");
+    await writeFile(preset, ["version: 1", 'engine: ">=99.0.0"', "futureKey: true"].join("\n"));
+    await writeFile(
+      entry,
+      ["version: 1", 'engine: ">=0.1.0"', 'extends: ["./preset.yaml"]'].join("\n"),
+    );
+
+    expect((await loadError(entry)).details).toEqual([
+      { message: unmet, file: preset },
+      { message: unknownKey, file: preset },
+    ]);
+  });
+
+  it.each([
+    { name: "absent", content: "version: 1\nfutureKey: true", messages: [unknownKey] },
+    {
+      name: "satisfied",
+      content: 'version: 1\nengine: ">=0.1.0"\nfutureKey: true',
+      messages: [unknownKey],
+    },
+    {
+      name: "malformed",
+      content: 'version: 1\nengine: "~99.0.0"\nfutureKey: true',
+      messages: [expect.stringContaining('invalid engine range "~99.0.0"'), unknownKey],
+    },
+    {
+      name: "not a string",
+      content: "version: 1\nengine: 99\nfutureKey: true",
+      messages: ["Invalid input: expected string, received number", unknownKey],
+    },
+    {
+      name: "inside a list",
+      content: '- engine: ">=99.0.0"',
+      messages: ["Invalid input: expected object, received array"],
+    },
+    {
+      name: "missing from an empty file",
+      content: "",
+      messages: ["Invalid input: expected object, received null"],
+    },
+  ])("reports only the schema errors when the range is $name", async ({ content, messages }) => {
+    const file = path.join(await realpath(await tempDir()), "config.yaml");
+    await writeFile(file, content);
+
+    expect((await loadError(file)).details.map((d) => d.message)).toEqual(messages);
+  });
+
+  it("still lets the entry config override the range of a preset that passes the schema", async () => {
+    const dir = await tempDir();
+    await writeFile(path.join(dir, "preset.yaml"), ["version: 1", 'engine: ">=99.0.0"'].join("\n"));
+    await writeFile(
+      path.join(dir, "entry.yaml"),
+      ["version: 1", 'engine: ">=0.1.0"', 'extends: ["./preset.yaml"]'].join("\n"),
+    );
+
+    const resolved = await loadConfig(path.join(dir, "entry.yaml"), ENGINE_VERSION);
+    expect(resolved.engine).toBe(">=0.1.0");
+  });
+});
+
 describe("loadConfig — a child keeps what its parent set and it omits", () => {
   it("keeps discovery and the markdownlint adapter's severity and onUnavailable", async () => {
     const dir = await tempDir();

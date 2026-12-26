@@ -61,7 +61,8 @@ Quote `engine` ranges in YAML. The supported forms are a bare version, expressio
 version. Space-separated comparisons must all match, for example `">=0.4.0 <1.0.0"`. Caret ranges
 lock on the leftmost non-zero component (`^1.2.0` matches `<2.0.0`, `^0.4.0` matches `<0.5.0`, and
 `^0.0.3` matches `<0.0.4`). Comparisons use the numeric version components and ignore prerelease
-suffixes. An unsupported range syntax or an unsatisfied range is a config error.
+suffixes. An unsupported range syntax or an unsatisfied range is a config error. When a config file
+fails validation and its own range is unsatisfied, the range error comes before the validation errors.
 
 ## Rule instances
 
