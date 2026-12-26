@@ -13,6 +13,8 @@ export interface InvocationResult {
   root?: string;
   findings: Finding[];
   notes: Note[];
+  /** The crash note in `notes`, distinguished from rule-authored advisories for fixture checks. */
+  internalError?: Note;
   targetsMatched: number;
   skippedReason?: string;
   naReason?: string;

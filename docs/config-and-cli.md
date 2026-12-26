@@ -411,7 +411,9 @@ patterns as `targets`. The required `expected` object has an `outcome` of `pass`
 `error`, `warn`, `na`, or `skipped`. `findings` defaults to an empty list. Each expected finding
 requires `file` and can also match `kind`, `line`, `messageIncludes`, `nodeId`, `docPath`, or
 `embeddedIn`. The match is one-to-one. Unexpected findings and missing expected findings both fail
-the case.
+the case. A rule crash always fails the case, even if the outcome and findings match. A case
+can expect `skipped` for `ctx.markSkipped(reason)` or for an `UnavailableError` when the rule
+sets `onUnobservable: "skipped"`.
 
 `runFixtureCase` returns the lint `result` and a `problems` array that should be empty. Save
 this as `check-fixture.mjs` beside `pack.mjs` and run it from that directory.

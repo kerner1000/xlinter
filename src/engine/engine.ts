@@ -559,6 +559,7 @@ async function runInstance(
 
   const findings: Finding[] = [];
   const notes: Note[] = [];
+  let internalError: Note | undefined;
   let skippedReason: string | undefined;
   let naReason: string | undefined;
   const prerequisites = new Map<Finding, readonly string[] | undefined>();
@@ -635,10 +636,11 @@ async function runInstance(
     } else {
       // A rule crash must never kill the run: surface it via the rule's
       // observability contract plus an internal-error note.
-      notes.push({
+      internalError = {
         message: `internal error in ${entry.id}: ${(e as Error).stack ?? String(e)}`,
         ruleId: entry.id,
-      });
+      };
+      notes.push(internalError);
       if (rule.meta.onUnobservable === "skipped") {
         skippedReason = `rule crashed: ${(e as Error).message}`;
       } else {
@@ -664,6 +666,7 @@ async function runInstance(
       targetsMatched: matched.length,
       onEmpty: entry.onEmpty,
       remediation: rule.meta.remediation,
+      ...(internalError !== undefined ? { internalError } : {}),
       ...(skippedReason !== undefined ? { skippedReason } : {}),
       ...(naReason !== undefined ? { naReason } : {}),
     },
