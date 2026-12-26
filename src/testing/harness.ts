@@ -96,9 +96,9 @@ export async function runFixtureCase(
     };
   }
 
-  const result = await runRuleOnDir(rule, caseDir, optionsParse.data, spec.include, spec.exclude);
+  const { result, internalError } = await runCase(rule, caseDir, optionsParse.data, spec.include, spec.exclude);
 
-  const problems: string[] = [];
+  const problems: string[] = internalError ? [internalError.message] : [];
   const outcome = result.instances[0]?.outcome ?? "pass";
   if (outcome !== spec.expected.outcome) {
     problems.push(
@@ -142,6 +142,16 @@ export async function runRuleOnDir(
   include?: string[],
   exclude?: string[],
 ): Promise<RunResult> {
+  return (await runCase(rule, rootDir, options, include, exclude)).result;
+}
+
+async function runCase(
+  rule: RuleDescriptor<unknown>,
+  rootDir: string,
+  options: unknown,
+  include?: string[],
+  exclude?: string[],
+) {
   const config: ResolvedConfig = {
     namespace: "fixture",
     roots: [{ path: ".", kind: "repo" }],
@@ -169,7 +179,7 @@ export async function runRuleOnDir(
   const root = roots[0];
   if (!root) throw new Error("fixture root did not resolve");
   const inv = await runInstanceForTesting(rule, entry, options, root, targets, realServices());
-  return aggregate([inv], [], "error");
+  return { result: aggregate([inv], [], "error"), internalError: inv.internalError };
 }
 
 function emptyResult(): RunResult {
