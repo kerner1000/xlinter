@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { parse as parseYaml } from "yaml";
 import type { Configuration } from "markdownlint";
 import type { ResolvedMarkdownlintAdapterConfig } from "../../config/types.js";
+import { describeThrown } from "../../rule/describe-thrown.js";
 import { describeReadError, targetReadMessage } from "../../rule/parse-error.js";
 import type { Finding, Note, Severity, Target, TargetRoot } from "../../rule/types.js";
 import type { InvocationResult } from "../../engine/aggregate.js";
@@ -18,6 +19,7 @@ interface MarkdownlintError {
   fixInfo?: unknown;
 }
 
+type Lint = (options: unknown) => Promise<Record<string, MarkdownlintError[]>>;
 type ReadConfig = typeof import("markdownlint/promise").readConfig;
 
 /**
@@ -41,7 +43,7 @@ export async function runMarkdownlint(
   };
 
   let markdownlint: {
-    lint: (options: unknown) => Promise<Record<string, MarkdownlintError[]>>;
+    lint: Lint;
     readConfig: ReadConfig;
   };
   try {
@@ -98,41 +100,18 @@ export async function runMarkdownlint(
     mdConfig[key] = false;
   }
 
-  const byPath = new Map(mdTargets.map((t) => [t.absPath, t.relPath]));
-  const unreadable = new Map<string, NodeJS.ErrnoException>();
-  const results = await markdownlint.lint({
-    files: mdTargets.map((t) => t.absPath),
-    config: mdConfig,
-    // Upstream stops at the first file it cannot read, so read errors are collected here instead
-    // and the file is linted as empty. Its result is dropped below.
-    fs: {
-      readFile(file: string, _encoding: string, callback: (error: null, text: string) => void) {
-        fs.readFile(file, "utf8", (error, text) => {
-          if (error) unreadable.set(file, error);
-          callback(null, error ? "" : text);
-        });
-      },
-    },
-  });
-
-  for (const [file, error] of unreadable) {
-    findings.push({
-      ruleId: "markdownlint",
-      ruleType: "markdownlint",
-      severity: "error",
-      kind: "parse-error",
-      message: targetReadMessage(describeReadError(error)),
-      locator: { file: byPath.get(file) ?? file },
-      remediation:
-        "Make the file readable (check its permissions, or where it points if it is a symlink), " +
-        "or exclude it with ignore.",
-    });
+  // Lint each file on its own, because upstream drops every result of a call in which a rule
+  // crashes. Results are collected in target order.
+  const linted: LintedFile[] = [];
+  for (let i = 0; i < mdTargets.length; i += CONCURRENCY) {
+    const group = mdTargets.slice(i, i + CONCURRENCY);
+    linted.push(...(await Promise.all(group.map((t) => lintFile(markdownlint.lint, t, mdConfig)))));
   }
 
-  for (const [file, errors] of Object.entries(results)) {
-    if (unreadable.has(file)) continue;
-    const relPath = byPath.get(file) ?? file;
-    for (const err of errors ?? []) {
+  for (const { file, errors, failures, note } of linted) {
+    findings.push(...failures);
+    if (note) notes.push(note);
+    for (const err of errors) {
       const canonical = err.ruleNames[0] ?? "unknown";
       const severity = severityFor(err.ruleNames, cfg);
       if (severity === undefined) continue; // override says off (post-filter safety net)
@@ -145,7 +124,7 @@ export async function runMarkdownlint(
         kind: "mismatch",
         message,
         locator: {
-          file: relPath,
+          file,
           line: err.lineNumber,
           ...(err.errorRange
             ? {
@@ -166,6 +145,84 @@ export async function runMarkdownlint(
   }
 
   return { ...base, findings, notes };
+}
+
+/** How many files are read and linted at once, as in markdownlint's own file loop. */
+const CONCURRENCY = 8;
+
+interface LintedFile {
+  file: string;
+  errors: MarkdownlintError[];
+  /** What kept the file from being fully checked. */
+  failures: Finding[];
+  note?: Note;
+}
+
+async function lintFile(lint: Lint, target: Target, config: object): Promise<LintedFile> {
+  const file = target.relPath;
+  let text: string;
+  try {
+    text = await fs.promises.readFile(target.absPath, "utf8");
+  } catch (e) {
+    const unreadable: Finding = {
+      ruleId: "markdownlint",
+      ruleType: "markdownlint",
+      severity: "error",
+      kind: "parse-error",
+      message: targetReadMessage(describeReadError(e as NodeJS.ErrnoException)),
+      locator: { file },
+      remediation:
+        "Make the file readable (check its permissions, or where it points if it is a symlink), " +
+        "or exclude it with ignore.",
+    };
+    return { file, errors: [], failures: [unreadable] };
+  }
+
+  const run = async (handleRuleFailures: boolean): Promise<MarkdownlintError[]> =>
+    (await lint({ strings: { [file]: text }, config, handleRuleFailures }))[file] ?? [];
+  try {
+    return { file, errors: await run(false), failures: [] };
+  } catch (e) {
+    const { detail, message } = describeThrown(e);
+    // Lint again for the other rules' findings. This time upstream records a crash as an ordinary
+    // error, but not if a comment turns the rule off at line 1, so the first run has to detect it.
+    const errors: MarkdownlintError[] = [];
+    const failures: Finding[] = [];
+    for (const err of await run(true).catch((): MarkdownlintError[] => [])) {
+      if (err.errorDetail?.startsWith(CRASH_DETAIL)) {
+        failures.push(crashFinding(file, err.errorDetail.slice(CRASH_DETAIL.length), err.ruleNames));
+      } else {
+        errors.push(err);
+      }
+    }
+    if (failures.length === 0) failures.push(crashFinding(file, message));
+    const note = {
+      message: `internal error in markdownlint: ${detail}`,
+      ruleId: "markdownlint",
+      locator: { file },
+    };
+    return { file, errors, failures, note };
+  }
+}
+
+/** How the pinned markdownlint starts the detail of a crash it records with handleRuleFailures. */
+const CRASH_DETAIL = "This rule threw an exception: ";
+
+/** Always an error, like a crash of xlinter's own rules: the file was not fully checked. */
+function crashFinding(file: string, message: string, ruleNames: readonly string[] = []): Finding {
+  const [canonical, ...aliases] = ruleNames;
+  return {
+    ruleId: canonical === undefined ? "markdownlint" : `markdownlint/${canonical}`,
+    ruleType: "markdownlint",
+    severity: "error",
+    kind: "unobservable",
+    message: `rule implementation crashed: ${message}`,
+    locator: { file },
+    remediation:
+      "Check the rule's options in the markdownlint config. If they are valid, this is a bug in " +
+      "markdownlint: report it upstream, and turn the rule off or exclude the file with ignore.",
+    ...(canonical === undefined ? {} : { sourceRuleId: canonical, sourceRuleAliases: aliases }),
+  };
 }
 
 function readMarkdownlintConfig(readConfig: ReadConfig, file: string): Promise<Configuration> {

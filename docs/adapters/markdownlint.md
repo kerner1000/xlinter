@@ -75,6 +75,16 @@ its rule IDs cannot collide with a config's own. A config namespace `markdownlin
 key starting with `markdownlint/`, or a plugin alias `markdownlint` or starting with `markdownlint/`
 is a config error.
 
+## Rule crashes
+
+If an upstream rule crashes, because of a bug in markdownlint or an invalid option in its config,
+the file has not been fully checked. The crash is an `unobservable` finding on that file, always at
+error severity. `severity`, `rules` and `onUnavailable` do not lower it. Its `ruleId` is
+`markdownlint/<canonical>`, or `markdownlint` when upstream does not say which rule crashed, and an
+`internal error` note carries the stack trace. Other rules and files are still reported.
+
+To keep linting until the cause is fixed, turn the rule off or exclude the file with `ignore`.
+
 ## Availability
 
 If the markdownlint library cannot be loaded, the `onUnavailable` contract decides the outcome:
