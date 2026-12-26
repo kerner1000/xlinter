@@ -22,7 +22,9 @@ working directory unless absolute. For editor assistance, the package exports `x
 | `plugins` | `[]` | ESM rule packs to load. See [Rule packs](#rule-packs). |
 
 Relative root paths resolve from the entry config's directory, including roots inherited from a
-preset. Patterns match root-relative paths with `/` separators.
+preset. Patterns match root-relative paths with `/` separators. Those in `ignore`,
+`targets.include` and `targets.exclude` match in any letter case, so `README.md` also matches
+`readme.md`.
 
 - `auto` uses `tracked` for a root with a `.git` entry or a root that Git discovers inside a work
   tree. It uses `walk` otherwise. Set `discovery: walk` to include untracked files in a work tree.
@@ -243,7 +245,7 @@ error (exit `2`). It reports every such ID together, before any plugin loads.
 
 | Command | Effect |
 | --- | --- |
-| `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Then load its plugins and check every enabled instance's rule type and options, reporting the config errors lint would. An explicit positional file takes precedence over `--config`. |
+| `xlinter validate-config [file]` | Load, schema-check, and merge the config, including its preset chain and engine range. Then load its plugins and check every enabled instance's rule type and options, reporting the same type and option errors as lint. It does not check that roots exist or that file discovery works. An explicit positional file takes precedence over `--config`. |
 | `xlinter rules` | List built-in rule types and any rule types from configured plugins (uses `--config` or the nearest `.xlinter.yaml`). Add `--check-docs` to verify built-in packaged doc pages. |
 | `xlinter explain <id>` | Show built-in or plugin rule docs or resolved instance settings. Plugin types and instance IDs come from `--config` or the nearest `.xlinter.yaml`. |
 | `xlinter explain markdownlint` | Print the packaged markdownlint adapter page. |
@@ -258,13 +260,19 @@ error (exit `2`). It reports every such ID together, before any plugin loads.
 
 ### JSON output
 
-With `--format json` or `--format=json`, successful explanations and target listings now
-write a single JSON object to stdout. Omit the option for the original text output.
+With `--format json` or `--format=json`, successful explanations, target listings, rule type
+listings and config validations write a single JSON object to stdout. Omit the option for the
+original text output.
 
 - `explain` returns `schemaVersion: 1`, the requested `id`, and a `markdown` string containing
   the complete human-readable explanation.
 - `--list-targets` returns `schemaVersion: 1` and a `targets` array of path strings in the same
   order as the human output. An empty listing returns an empty array.
+- `rules` returns `schemaVersion: 1` and a `ruleTypes` array. Each entry has a `type`, a `summary`
+  and a `defaultSeverity`.
+- `validate-config` returns `schemaVersion: 1`, `valid: true`, the absolute path of the config
+  `file`, and an `instances` array with the full IDs of the enabled instances. A `notes` array is
+  present only when there are notes.
 
 Config and usage errors use the existing `schemaVersion: 1` envelope with a `configErrors`
 array and exit code `2`.
@@ -405,6 +413,11 @@ If an `UnavailableError` escapes `check`, the default `meta.onUnobservable` poli
 `unobservable` error finding. Set it to `"skipped"` to record a skipped check instead.
 The same policy applies when the rule throws `UnavailableError` itself.
 
+The policy also covers a crash, meaning any other exception that escapes `check` except
+`DocParseError`. By default a crash is an `unobservable` error finding. With `"skipped"` it is a
+skipped check, which does not fail the run by itself. Either way the run adds an `internal error`
+note with the details. An escaped `DocParseError` is always a `parse-error` finding at error severity.
+
 Call `ctx.markNotApplicable(reason)` when the rule does not apply to this root, or
 `ctx.markSkipped(reason)` when the rule applies but cannot finish. These calls set the outcome
 directly, independent of `onUnobservable`. An error or warning takes precedence over either
@@ -412,6 +425,9 @@ mark, and `skipped` takes precedence over `na`. Neither mark alone fails a run.
 
 For a finding that spans lines, a rule can supply `locator.endLine` along with `locator.line`.
 The JSON result preserves the supplied range.
+
+Call `ctx.note(message, locator)` to add an advisory message to the result's `notes`. The locator is
+optional. A note changes neither the outcome nor the exit code.
 
 ### Fixture cases
 

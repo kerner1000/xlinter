@@ -21,6 +21,10 @@ target discovery, severity policy, exemption-free aggregation, and uniform outpu
   packages. Child values replace parent values for identically spelled keys. An empty file
   contributes no settings. An unreadable file, a malformed config, or an inheritance cycle yields
   a `parse-error` finding whose locator points to the selected config file relative to the target root.
+- **Config limits.** `extends` has no effect in an inline object. To inherit settings, put them in a
+  file and set `config` to its path. JSON files are read as YAML, so `//` comments are not supported:
+  inside the object, one before a key makes that setting disappear without a message. Use a YAML file
+  with `#` comments instead.
 
 ## Configuration
 
