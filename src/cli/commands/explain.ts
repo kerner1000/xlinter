@@ -36,6 +36,12 @@ async function readDocs(
   }
 }
 
+function formatPatterns(patterns: readonly string[] | undefined, empty: string): string {
+  return patterns && patterns.length > 0
+    ? `[${patterns.map((p) => JSON.stringify(p)).join(", ")}]`
+    : empty;
+}
+
 export async function runExplain(positionals: string[], opts: ExplainCliOptions): Promise<number> {
   const id = positionals[0];
   if (!id) {
@@ -108,6 +114,9 @@ async function explainMarkdown(id: string, configFile: string | undefined): Prom
       `type: ${instance.type}`,
       `defined in: ${instance.definedIn}`,
       `severity: ${instance.severity ?? type?.rule.meta.defaultSeverity ?? "(type default)"}`,
+      `targets.include: ${formatPatterns(instance.include, "(all)")}`,
+      `targets.exclude: ${formatPatterns(instance.exclude, "(none)")}`,
+      `onEmpty: ${instance.onEmpty}`,
       `options: ${JSON.stringify(instance.params, null, 2)}`,
       "",
     ].join("\n") + docs;
