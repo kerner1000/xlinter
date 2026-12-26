@@ -1,0 +1,22 @@
+# Only the service missing from the registry is reported.
+options:
+  left:
+    file: services.yaml
+    parse: yaml
+    select: '$.services[*]'
+    value: '$.name'
+    key: '$.name'
+  right:
+    file: registry.yaml
+    parse: yaml
+    value: '$.allowed'
+  relation: memberOf
+expected:
+  outcome: error
+  findings:
+    - file: services.yaml
+      kind: mismatch
+      line: 3
+      nodeId: example-batch
+      docPath: "$.services[1].name"
+      messageIncludes: 'relation: memberOf'

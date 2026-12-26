@@ -1,0 +1,3 @@
+services:
+  - name: example-app
+  - name: example-batch

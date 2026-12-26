@@ -1,0 +1,10 @@
+# A number is checked in its string form.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.hosts[*]", contains: ".example.com" }
+    - { path: "$.port", contains: "443" }
+expected:
+  outcome: pass
+  findings: []

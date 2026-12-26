@@ -1,0 +1,19 @@
+# Entries compare by value and type: the string "443" is not the number 443.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.ports[*]", enum: [80, 443] }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 3
+      docPath: "$.ports[1]"
+      messageIncludes: 'is not one of the allowed values'
+    - file: data.yaml
+      kind: mismatch
+      line: 4
+      docPath: "$.ports[2]"
+      messageIncludes: 'is not one of the allowed values'

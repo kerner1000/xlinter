@@ -1,0 +1,11 @@
+# With boundary: none a token inside a word counts; word-left and word skip it.
+options:
+  tokens: ["code"]
+  boundary: none
+expected:
+  outcome: error
+  findings:
+    - file: notes.txt
+      kind: forbidden
+      line: 1
+      messageIncludes: forbidden token "code"

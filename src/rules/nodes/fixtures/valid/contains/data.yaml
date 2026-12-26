@@ -1,0 +1,4 @@
+hosts:
+  - app.example.com
+  - api.example.com
+port: 8443

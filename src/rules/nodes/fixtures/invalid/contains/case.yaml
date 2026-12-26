@@ -1,0 +1,14 @@
+# Only the value lacking the substring is reported.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.hosts[*]", contains: ".example.com" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 3
+      docPath: "$.hosts[1]"
+      messageIncludes: 'does not contain the required substring'

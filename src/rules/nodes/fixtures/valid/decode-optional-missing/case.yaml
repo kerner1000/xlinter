@@ -1,0 +1,11 @@
+# With decode.required: false, a file without the carrier is not covered.
+# The same file fails in invalid/decode-target-missing, where it is required.
+options:
+  parse: yaml
+  decode: { path: "$.spec.valuesContent", as: yaml, required: false }
+  select: '$'
+  assert:
+    - { path: '$.service.type', eq: ClusterIP, required: true }
+expected:
+  outcome: pass
+  findings: []

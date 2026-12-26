@@ -1,0 +1,13 @@
+# Without requireMatch this file passes: no node is selected, so no assertion runs.
+options:
+  parse: yaml
+  select: "$.service"
+  requireMatch: true
+  assert:
+    - { path: "$.port", required: true }
+expected:
+  outcome: error
+  findings:
+    - file: config.yaml
+      kind: absence
+      messageIncludes: 'selector $.service matched no node'
