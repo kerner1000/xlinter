@@ -71,6 +71,7 @@ const options = z
   });
 
 type Options = z.infer<typeof options>;
+type ColumnBinding = DocNode | "reported";
 
 export const nodeTableRule = defineRule<Options>({
   type: "node-table",
@@ -166,7 +167,7 @@ export const nodeTableRule = defineRule<Options>({
 
       for (const { key, node } of keyed) {
         // Column binding.
-        const bound = new Map<string, DocNode>();
+        const bound = new Map<string, ColumnBinding>();
         for (const [name, col] of Object.entries(o.columns)) {
           const matches = node.select(col.path);
           if (matches.length === 0) {
@@ -178,6 +179,7 @@ export const nodeTableRule = defineRule<Options>({
                 expected: `exactly one node at ${col.path}`,
                 found: "no match",
               });
+              bound.set(name, "reported");
             }
             continue;
           }
@@ -189,6 +191,7 @@ export const nodeTableRule = defineRule<Options>({
               expected: `exactly one node at ${col.path}`,
               found: `${matches.length} nodes`,
             });
+            bound.set(name, "reported");
             continue;
           }
           const only = matches[0];
@@ -239,15 +242,15 @@ function runCell(
   rowNode: DocNode,
   field: string,
   checks: ValueChecks,
-  bound: Map<string, DocNode>,
+  bound: Map<string, ColumnBinding>,
   o: Options,
 ): void {
   let values: readonly DocNode[];
   let label: string;
   if (Object.hasOwn(o.columns, field)) {
-    const node = bound.get(field);
-    if (node === undefined) return; // binding already reported
-    values = [node];
+    const binding = bound.get(field);
+    if (binding === "reported") return; // binding already reported
+    values = binding === undefined ? [] : [binding];
     label = `column "${field}"`;
   } else if (field.startsWith("$")) {
     values = rowNode.select(field);

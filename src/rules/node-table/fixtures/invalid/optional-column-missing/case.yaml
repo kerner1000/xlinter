@@ -1,0 +1,26 @@
+options:
+  parse: yaml
+  select: "$.services[*]"
+  key: "$.name"
+  columns:
+    tls: { path: "$.tls", required: false }
+  rows:
+    api:
+      tls: { eq: "strict" }
+    legacy:
+      tls: { absent: true }
+    worker:
+      port: { eq: 8080 }
+    internal:
+      tls: { absent: true }
+expected:
+  outcome: error
+  findings:
+    - file: services.yaml
+      kind: absence
+      nodeId: api
+      messageIncludes: 'column "tls" matched nothing'
+    - file: services.yaml
+      kind: forbidden
+      nodeId: legacy
+      messageIncludes: 'forbidden value column "tls" is present'

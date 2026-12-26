@@ -1,0 +1,16 @@
+options:
+  parse: yaml
+  select: "$.services[*]"
+  key: "$.name"
+  columns:
+    tls: { path: "$.tls", required: false }
+  rows:
+    api:
+      tls: { eq: "strict" }
+    worker:
+      port: { eq: 8080 }
+    internal:
+      tls: { absent: true }
+expected:
+  outcome: pass
+  findings: []
