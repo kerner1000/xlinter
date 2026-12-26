@@ -6,6 +6,7 @@ import path from "node:path";
 import ignoreFactory, { type Ignore } from "ignore";
 import type { ResolvedConfig } from "../config/types.js";
 import { XlinterConfigError } from "../config/types.js";
+import { describeReadError } from "../rule/parse-error.js";
 import type { Target, TargetRoot } from "../rule/types.js";
 import { compareStrings } from "./compare-strings.js";
 import { normalizeRootPath } from "./root-path.js";
@@ -39,12 +40,16 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
 
   for (const rootSpec of config.roots) {
     const absPath = path.resolve(baseDir, rootSpec.path);
-    if (!existsSync(absPath)) {
+    const rootStat = await stat(absPath).catch((error: unknown) => {
+      if (isMissing(error)) return undefined;
+      throw accessFailure(error, absPath, config.file);
+    });
+    if (!rootStat) {
       throw XlinterConfigError.single(`root does not exist: ${rootSpec.path} (${absPath})`, {
         file: config.file,
       });
     }
-    if (!(await stat(absPath)).isDirectory()) {
+    if (!rootStat.isDirectory()) {
       throw XlinterConfigError.single(`root is not a directory: ${rootSpec.path} (${absPath})`, {
         file: config.file,
       });
@@ -78,7 +83,9 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
         { file: config.discoveryDefinedIn ?? config.file },
       );
     }
-    const relPaths = mode === "tracked" ? await gitLsFiles(absPath, config) : await walk(absPath);
+    const relPaths = mode === "tracked"
+      ? await gitLsFiles(absPath, config)
+      : await walk(absPath, ig, config.discoveryDefinedIn ?? config.file);
 
     // Git can list one path per index stage during a merge conflict.
     const names = mode === "tracked" ? new Set(relPaths) : relPaths;
@@ -88,8 +95,9 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
       let st;
       try {
         st = await lstat(abs);
-      } catch {
-        continue; // e.g. tracked but deleted from the working tree
+      } catch (error) {
+        if (isMissing(error)) continue; // tracked but deleted from the working tree
+        throw accessFailure(error, abs, config.file);
       }
       if (st.isDirectory()) continue;
       const nodeType = st.isSymbolicLink() ? ("symlink" as const) : ("file" as const);
@@ -115,6 +123,18 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
   return { roots, targets, rootPaths };
 }
 
+function isMissing(error: unknown): boolean {
+  return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
+}
+
+function accessFailure(error: unknown, abs: string, file: string): unknown {
+  if (!(error instanceof Error)) return error;
+  const err: NodeJS.ErrnoException = error;
+  // An unresolvable root (e.g. a symlink loop) is also a configuration problem.
+  if (err.code !== "EACCES" && err.code !== "EPERM" && err.syscall !== "stat") return error;
+  return XlinterConfigError.single(`cannot access ${abs} during discovery: ${describeReadError(err)}`, { file });
+}
+
 const GIT_REPO_ENV_VARS = new Set([
   "GIT_DIR",
   "GIT_WORK_TREE",
@@ -137,14 +157,23 @@ function gitEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return extra ? { ...env, ...extra } : env;
 }
 
-/** A git executable that cannot be started is a condition of the environment, not a crash. */
-function gitFailure(error: unknown, rootAbs: string, config: ResolvedConfig): unknown {
-  const err = error as NodeJS.ErrnoException;
-  if (!err.syscall?.startsWith("spawn")) return error;
-  return XlinterConfigError.single(
-    `discovery "${config.discovery}" requires git for ${rootAbs}, but git could not be started: ${err.message}`,
-    { file: config.discoveryDefinedIn ?? config.file },
-  );
+function gitFailure(
+  error: unknown, command: "rev-parse" | "ls-files", rootAbs: string, config: ResolvedConfig,
+): unknown {
+  if (!(error instanceof Error)) return error;
+  const err: ExecFileException = error;
+  const file = config.discoveryDefinedIn ?? config.file;
+  if (err.syscall?.startsWith("spawn")) {
+    return XlinterConfigError.single(
+      `discovery "${config.discovery}" requires git for ${rootAbs}, but git could not be started: ${err.message}`,
+      { file },
+    );
+  }
+  if (err.cmd && (typeof err.code === "number" || err.signal)) {
+    const cause = err.stderr?.trim() || err.signal || `exit ${err.code}`;
+    return XlinterConfigError.single(`git ${command} failed for ${rootAbs}: ${cause}`, { file });
+  }
+  return error;
 }
 
 async function isInsideGitWorkTree(rootAbs: string, config: ResolvedConfig): Promise<boolean> {
@@ -156,12 +185,13 @@ async function isInsideGitWorkTree(rootAbs: string, config: ResolvedConfig): Pro
     );
     return stdout.trim() === "true";
   } catch (error) {
-    const err = error as ExecFileException & { stderr?: string };
-    if (config.discovery === "auto" && err.code === "ENOENT") return false;
-    if (err.code === 128 && /not a git repository \(or any /i.test(String(err.stderr ?? ""))) {
+    if (!(error instanceof Error)) throw error;
+    const err: ExecFileException = error;
+    if (config.discovery === "auto" && err.code === "ENOENT" && err.syscall?.startsWith("spawn")) return false;
+    if (err.code === 128 && /^fatal: not a git repository \(or any /im.test(err.stderr ?? "")) {
       return false;
     }
-    throw gitFailure(error, rootAbs, config);
+    throw gitFailure(error, "rev-parse", rootAbs, config);
   }
 }
 
@@ -174,14 +204,16 @@ async function gitLsFiles(rootAbs: string, config: ResolvedConfig): Promise<stri
     );
     return stdout.split("\0").filter((s) => s.length > 0);
   } catch (error) {
-    throw gitFailure(error, rootAbs, config);
+    throw gitFailure(error, "ls-files", rootAbs, config);
   }
 }
 
-async function walk(rootAbs: string): Promise<string[]> {
+async function walk(rootAbs: string, ignored: Ignore, file: string): Promise<string[]> {
   const out: string[] = [];
   async function recurse(dirAbs: string, dirRel: string, inherited: Ignore): Promise<void> {
-    const entries = await readdir(dirAbs, { withFileTypes: true });
+    const entries = await readdir(dirAbs, { withFileTypes: true }).catch((error: unknown) => {
+      throw accessFailure(error, dirAbs, file);
+    });
     const gitignore = entries.some((entry) => entry.name === ".gitignore")
       ? await withGitignore(inherited, dirAbs, dirRel)
       : inherited;
@@ -189,7 +221,7 @@ async function walk(rootAbs: string): Promise<string[]> {
       const rel = dirRel === "" ? entry.name : `${dirRel}/${entry.name}`;
       if (entry.name === ".git") continue;
       if (entry.isDirectory()) {
-        if (gitignore.ignores(`${rel}/`)) continue;
+        if (ignored.ignores(`${rel}/`) || gitignore.ignores(`${rel}/`)) continue;
         // Prune nested checkouts: any non-root directory carrying its own .git.
         if (existsSync(path.join(dirAbs, entry.name, ".git"))) continue;
         await recurse(path.join(dirAbs, entry.name), rel, gitignore);

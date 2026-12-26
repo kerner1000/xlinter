@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +40,25 @@ function runCli(dir: string, mode: string, args: string[], extraEnv?: NodeJS.Pro
   });
 }
 
+async function configError(
+  dir: string, mode: string, args: string[], extraEnv?: NodeJS.ProcessEnv, source = mode,
+) {
+  const result: unknown = await runCli(dir, mode, args, extraEnv).catch((error: unknown) => error);
+  expect(result).toMatchObject({ code: 2 });
+  const { stdout, stderr } = result as { stdout: string; stderr: string };
+  const file = path.join(await realpath(dir), `${source}.yaml`);
+  if (args.includes("json")) {
+    expect(stderr).toBe("");
+    const output = JSON.parse(stdout);
+    expect(output).toEqual({ schemaVersion: 1, configErrors: [{ file, message: expect.any(String) }] });
+    return output.configErrors[0].message as string;
+  }
+  expect(stdout).toBe("");
+  expect(stderr).toMatch(/^config error: /);
+  expect(stderr).toContain(`(${file})`);
+  return stderr;
+}
+
 beforeAll(async () => {
   repo = await mkdtemp(path.join(tmpdir(), "xlinter-discovery-"));
   const indexed = [
@@ -58,6 +77,8 @@ beforeAll(async () => {
     await writeConfig(path.join(repo, emptyPath), mode);
   }
   await writeConfig(repo, "walk", packagePath);
+  await writeFile(path.join(repo, "base.yaml"), "version: 1\ndiscovery: tracked\n");
+  await writeFile(path.join(repo, "top.yaml"), "version: 1\nextends: [./base.yaml]\n");
 
   outside = await mkdtemp(path.join(tmpdir(), "xlinter-discovery-outside-"));
   await writeFile(path.join(outside, "untracked.md"), "# Fixture\n");
@@ -72,6 +93,7 @@ beforeAll(async () => {
   await writeFile(path.join(brokenSub, "note.md"), "# Fixture\n");
   for (const mode of ["tracked", "auto"] as const) {
     await writeConfig(brokenSub, mode);
+    await writeConfig(broken, mode);
   }
 });
 
@@ -223,20 +245,122 @@ it("ignores GIT_DIR overrides for non-git roots in auto and tracked", async () =
   });
 });
 
-it.each(["tracked", "auto"])("%s discovery surfaces broken gitdir errors instead of falling back", async (mode) => {
-  const result: unknown = await runCli(path.join(broken, "sub"), mode, ["--list-targets"])
-    .catch((error: unknown) => error);
-  expect(result).toMatchObject({
-    code: 3,
-    stderr: expect.stringMatching(
-      /rev-parse --is-inside-work-tree[\s\S]*fatal: (?:not a git repository:|gitfile does not point to a valid repository:)/,
-    ),
-  });
+it.each(["tracked", "auto"])("%s stops on a broken gitdir at the root and above it", async (mode) => {
+  for (const [where, command] of [[".", "ls-files"], ["sub", "rev-parse"]] as const) {
+    const dir = path.join(broken, where);
+    for (const args of [["--list-targets"], ["--format", "json"]]) {
+      const message = await configError(dir, mode, args, { LC_ALL: "C" });
+      expect(message).toContain(await realpath(dir));
+      expect(message).toContain(command);
+      expect(message).toMatch(/fatal: (?:not a git repository:|gitfile does not point to a valid repository:)/);
+    }
+  }
+});
+
+it.each([
+  ["top", "base", ".", "ls-files"],
+  ["auto", "auto", packagePath, "rev-parse"],
+] as const)("reports dubious ownership for %s without falling back", async (mode, source, root, command) => {
+  const args = ["--list-targets", "--format", "json"];
+  await expect(runCli(repo, mode, args, { GIT_TEST_ASSUME_DIFFERENT_OWNER: "0" })).resolves.toBeDefined();
+  const message = await configError(repo, mode, args, {
+    LC_ALL: "C", GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
+  }, source);
+  expect(message).toContain(path.join(await realpath(repo), root));
+  expect(message).toContain(command);
+  expect(message).toContain("dubious ownership");
 });
 
 it("falls back to walk in auto when git is unavailable outside a work tree", async () => {
   await expect(runCli(outside, "auto", ["--list-targets"], { PATH: "" }))
     .resolves.toMatchObject({ stdout: "untracked.md\n" });
+});
+
+it("keeps a root with a symlink loop a config error", async () => {
+  const dir = await targetRepo();
+  await symlink("loop", path.join(dir, "loop"));
+  await writeConfig(dir, "walk", "loop");
+  expect(await configError(dir, "walk", ["--list-targets"])).toContain("loop");
+});
+
+it("skips tracked files missing from the working tree", async () => {
+  const dir = await targetRepo();
+  await mkdir(path.join(dir, "docs"));
+  for (const file of ["kept.md", "gone.md", "docs/note.md"]) {
+    await writeFile(path.join(dir, file), "tracked");
+  }
+  await execFileAsync("git", ["add", "--", "."], { cwd: dir, env });
+  await rename(path.join(dir, "docs"), path.join(dir, "moved"));
+  await rename(path.join(dir, "gone.md"), path.join(dir, "docs"));
+  await writeConfig(dir, "tracked");
+  await expect(runCli(dir, "tracked", ["--list-targets"])).resolves.toMatchObject({ stdout: "kept.md\n" });
+});
+
+// Root can traverse mode 000. Keep the config outside the tree under test.
+it.skipIf(!process.getuid?.()).each([
+  { discovery: "walk", root: "tree/hidden" },
+  { discovery: "walk", root: "tree/hidden/deep" },
+  { discovery: "walk", root: "tree" },
+  { discovery: "walk", root: "tree", ignore: ["hidden/", "!hidden/"] },
+  { discovery: "walk", root: "tree", ignore: ["hidden/*.md"] },
+  { discovery: "tracked", root: "tree" },
+])("stops $discovery on denied access in $root with $ignore", async ({ discovery, root, ignore }) => {
+  const dir = await targetRepo();
+  const hidden = path.join(dir, "tree/hidden");
+  await mkdir(path.join(hidden, "deep"), { recursive: true });
+  await writeFile(path.join(hidden, "note.md"), "hidden");
+  await writeFile(path.join(dir, "tree/ok.md"), "visible");
+  await execFileAsync("git", ["add", "--", "tree"], { cwd: dir, env });
+  await writeFile(path.join(dir, "check.yaml"), JSON.stringify({
+    version: 1, discovery, roots: [{ path: root }], ignore,
+  }));
+  await chmod(hidden, 0);
+  try {
+    for (const args of [[], ["--list-targets", "--format", "json"]]) {
+      const message = await configError(dir, "check", args);
+      expect(message).toContain("tree/hidden");
+      expect(message).toMatch(/EACCES|EPERM/);
+    }
+  } finally {
+    await chmod(hidden, 0o700);
+  }
+});
+
+it.skipIf(!process.getuid?.()).each(["ignore", ".gitignore"])("prunes directories excluded by %s", async (source) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "xlinter-ignore-"));
+  extraDirs.push(dir);
+  const hidden = path.join(dir, "hidden");
+  await mkdir(hidden);
+  await writeFile(path.join(dir, "ok.md"), "visible");
+  const ignore = ["check.yaml", ".gitignore"];
+  if (source === "ignore") ignore.push("hidden/");
+  else await writeFile(path.join(dir, ".gitignore"), "hidden/\n");
+  await writeFile(path.join(dir, "check.yaml"), JSON.stringify({ version: 1, ignore }));
+  await chmod(hidden, 0);
+  try {
+    await expect(runCli(dir, "check", ["--list-targets"])).resolves.toMatchObject({ stdout: "ok.md\n" });
+    await expect(runCli(dir, "check", ["--format", "json"])).resolves.toMatchObject({ stderr: "" });
+  } finally {
+    await chmod(hidden, 0o700);
+  }
+});
+
+it.each([
+  ["walk", "node:fs/promises", "readdir", "async"],
+  ["auto", "node:child_process", "execFile", ""],
+])("keeps an unexpected %s failure internal", async (mode, module, method, prefix) => {
+  const preload = `
+    import api from "${module}";
+    import { syncBuiltinESMExports } from "node:module";
+    api.${method} = ${prefix} () => { throw new TypeError("discovery bug"); };
+    syncBuiltinESMExports();
+  `;
+  await expect(execFileAsync(process.execPath, [
+    "--import", `data:text/javascript,${encodeURIComponent(preload)}`, cliPath,
+    "--config", `${mode}.yaml`, "--list-targets", "--format", "json",
+  ], { cwd: repo, env })).rejects.toMatchObject({
+    code: 3, stdout: "", stderr: expect.stringContaining("internal error: TypeError: discovery bug"),
+  });
 });
 
 // `outside` fails while looking for a work tree. `top` has its own `.git`, so it fails while

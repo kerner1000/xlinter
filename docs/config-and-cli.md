@@ -15,7 +15,7 @@ working directory unless absolute. For editor assistance, the package exports `x
 | `extends` | `[]` | Config files or npm presets to load before this config. |
 | `roots` | `[{ path: ".", kind: "repo" }]` when no config adds a root | Directories to scan. Each entry requires `path` and has an optional `kind` label, available to rules. |
 | `discovery` | `auto` | File discovery mode for all roots. |
-| `ignore` | `[]` | Gitignore-style patterns that drop discovered files from all roots. |
+| `ignore` | `[]` | Gitignore-style patterns that exclude paths in every root. A walk skips excluded directories before reading them. |
 | `rules` | `{}` | Map of rule instance names to settings or `"off"`. |
 | `exemptions` | `[]` | Temporary exemptions for specific absence findings. |
 | `adapters` | `{}` | External linter configuration. See the [markdownlint adapter](adapters/markdownlint.md). |
@@ -38,9 +38,14 @@ Discovery lists directory symlinks inside a root once per destination and never 
 
 Git's discovery boundaries, including `GIT_CEILING_DIRECTORIES`, apply when finding a subdirectory's
 work tree. When listing tracked files, xlinter uses the checkout's index and ignores caller overrides
-such as `GIT_INDEX_FILE`, even when the configured root is the top of the work tree. If `git` cannot
-be started, listing tracked files is a config error (exit `2`). `auto` falls back to `walk` only for
-a root without a `.git` entry.
+such as `GIT_INDEX_FILE`, even when the configured root is the top of the work tree. If the Git
+executable is missing, `auto` falls back to `walk` for a root without a `.git` entry. Listing
+tracked files still requires Git. A broken gitdir or an ownership rejection stops discovery.
+
+For both lint and `--list-targets`, Git command failures and denied access to a root or included
+directory now produce a config error (exit `2`, previously `3`). The error names the affected
+path and the cause. With `--format json`, it appears in `configErrors`. The run returns no partial
+results. A file that a rule cannot read after discovery still produces a finding on that file.
 
 Quote `engine` ranges in YAML. The supported forms are a bare version, expressions with `=`, `>`,
 `>=`, `<`, or `<=`, and caret ranges such as `"^0.4.0"`, with no space between an operator and its
