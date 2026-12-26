@@ -1,0 +1,1 @@
+query: "rate(errors[1h]) / rate(requests[5m])"

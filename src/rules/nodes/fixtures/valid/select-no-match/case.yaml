@@ -1,0 +1,9 @@
+# requireMatch defaults to false: a file where select matches nothing passes.
+options:
+  parse: yaml
+  select: "$.service"
+  assert:
+    - { path: "$.port", required: true }
+expected:
+  outcome: pass
+  findings: []

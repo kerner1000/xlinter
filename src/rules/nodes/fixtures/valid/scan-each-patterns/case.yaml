@@ -1,0 +1,11 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - path: "$.query"
+      scan:
+        extract: '\[[0-9]+[smh]\]'
+        each: { regex: '^\[[0-9]+m\]$', contains: "m", notContains: "h" }
+expected:
+  outcome: pass
+  findings: []

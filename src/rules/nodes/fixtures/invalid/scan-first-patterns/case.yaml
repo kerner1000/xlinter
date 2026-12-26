@@ -1,0 +1,27 @@
+# Only the first extraction is checked; a later one that satisfies the checks does not help.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - path: "$.query"
+      scan:
+        extract: '\[[0-9]+[smh]\]'
+        first: { regex: '^\[[0-9]+m\]$', contains: "m", notContains: "h" }
+expected:
+  outcome: error
+  findings:
+    - file: data.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.query"
+      messageIncludes: 'first extraction of $.query does not match /^\[[0-9]+m\]$/'
+    - file: data.yaml
+      kind: mismatch
+      line: 1
+      docPath: "$.query"
+      messageIncludes: 'first extraction of $.query does not contain the required substring'
+    - file: data.yaml
+      kind: forbidden
+      line: 1
+      docPath: "$.query"
+      messageIncludes: 'first extraction of $.query contains a forbidden substring'

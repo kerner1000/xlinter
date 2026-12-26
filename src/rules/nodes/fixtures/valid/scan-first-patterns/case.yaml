@@ -1,0 +1,12 @@
+# Later extractions may fail the checks the first one satisfies.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - path: "$.query"
+      scan:
+        extract: '\[[0-9]+[smh]\]'
+        first: { regex: '^\[[0-9]+m\]$', contains: "m", notContains: "h" }
+expected:
+  outcome: pass
+  findings: []
