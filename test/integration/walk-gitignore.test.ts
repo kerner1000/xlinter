@@ -177,6 +177,23 @@ const shapes: Shape[] = [
     kept: ["#a [1] {b}!/kept.txt", "#a [1] {b}!/d/secret.txt", "#a 1 {b}!/secret.txt"],
     excluded: ["#a [1] {b}!/secret.txt", "#a [1] {b}!/d/x.log"],
   },
+  {
+    name: "uncompilable patterns alongside valid rules",
+    ignores: {
+      ".": "*.log\n[~-!]\n[é-a]\n[\\d-a]\na\\\\\\\n[~-!]/\nbuild/\n!keep.log\n",
+    },
+    kept: ["a", "keep.txt", "keep.log", "sub/keep.log", "dir/file.txt"],
+    excluded: ["drop.log", "sub/drop.log", "build/out.txt"],
+  },
+  {
+    name: "negated uncompilable patterns after matching exclusions",
+    ignores: {
+      ".": "*.log\n![~-!]\n!keep.log\n*.tmp\n![é-a]\n![\\d-a]\n!a\\\\\\\n![~-!]/\n!keep.tmp\ncache/\n",
+      sub: "![~-!]\n![~-!]/\n[é-a]\na\\\\\\\n!sub-keep.log\n!cache/\ndrop.txt\n",
+    },
+    kept: ["keep.txt", "keep.log", "keep.tmp", "sub/keep.log", "sub/sub-keep.log", "sub/cache/a.txt"],
+    excluded: ["drop.log", "drop.tmp", "cache/a.txt", "sub/drop.log", "sub/drop.tmp", "sub/drop.txt"],
+  },
 ];
 
 describe("walk discovery and .gitignore files", () => {
