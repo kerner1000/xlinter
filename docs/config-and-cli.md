@@ -426,8 +426,12 @@ mark, and `skipped` takes precedence over `na`. Neither mark alone fails a run.
 `ctx.report` throws a `TypeError` that names the field if `locator.file` is not a string, `message`
 is missing, or `severity` or `kind` is not a known value. `ctx.note` does the same for a missing
 message, or for a locator whose `file` is not a string; its locator is optional. Such a call counts
-as a rule crash even if the rule catches the error: it is an `unobservable` error finding, or a
-skipped check with `onUnobservable: "skipped"`. Findings and notes reported before it are kept.
+as a rule crash even if the rule catches the error, unless another exception escapes `check` later;
+then only that exception is reported. The crash is an `unobservable` error finding, or a skipped
+check with `onUnobservable: "skipped"`. Findings and notes reported before the call are kept.
+
+A rule must await its asynchronous work: an error in a callback that `check` does not await can end
+the whole run without a report.
 
 For a finding that spans lines, a rule can supply `locator.endLine` along with `locator.line`.
 The JSON result preserves the supplied range.
