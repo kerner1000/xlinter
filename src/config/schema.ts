@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { adapterNamed, adapterPrefixOf } from "../adapters/names.js";
 import { ENGINE_RANGE_PATTERN, formatEngineRangeError } from "./engine-range.js";
@@ -125,7 +126,11 @@ export function flattenIssue(
   const entered = issue.errors.filter((_, n) => rejections[n] === undefined);
   if (entered.length > 0) {
     const flattened = entered.flatMap((branch) => branch.flatMap((i) => flattenIssue(i, path)));
-    if (flattened.length > 0) return flattened;
+    // Branches that share a key report the same error for it.
+    const distinct = flattened.filter(
+      (error, n) => flattened.findIndex((other) => isDeepStrictEqual(other, error)) === n,
+    );
+    if (distinct.length > 0) return distinct;
   }
   // No branch did, so say what each one accepts.
   const outright = rejections.filter((r) => r !== undefined);
