@@ -118,7 +118,8 @@ Evaluation notes:
   anchor, produces a `parse-error` finding, always at error severity. Other files are still checked.
 - With `parse: frontmatter`, a file without a frontmatter block is also a `parse-error`, even when
   `requireMatch` is `false`. Exclude such files with the instance's `targets`.
-- When `requireMatch` is `false`, a parsed file where `select` matches nothing passes silently.
+- When `requireMatch` is `false`, `select` matching nothing in a parsed file is not a finding. The
+  file's `order` constraints are still checked.
 - `containsElement` respects element boundaries, which `contains` cannot: `contains` stringifies
   the array, so it accepts `…ip=203.0.113.771` for an expected `…ip=203.0.113.77`.
   Object key order does not affect `eq`, `enum`, or `containsElement`; array order and scalar

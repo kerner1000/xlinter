@@ -427,7 +427,8 @@ For a finding that spans lines, a rule can supply `locator.endLine` along with `
 The JSON result preserves the supplied range.
 
 Call `ctx.note(message, locator)` to add an advisory message to the result's `notes`. The locator is
-optional. A note changes neither the outcome nor the exit code.
+optional. A note changes neither the outcome nor the exit code. When lint paths restrict the run, a
+note located outside them is dropped, like a finding.
 
 ### Fixture cases
 
