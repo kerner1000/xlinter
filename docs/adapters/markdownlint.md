@@ -67,7 +67,8 @@ Each upstream error becomes a finding with:
 
 The adapter owns the name `markdownlint` and the `markdownlint/` prefix, in any letter case, so
 its rule IDs cannot collide with a config's own. A config namespace `markdownlint`, a rule instance
-key starting with `markdownlint/`, or a plugin alias `markdownlint` is a config error.
+key starting with `markdownlint/`, or a plugin alias `markdownlint` or starting with `markdownlint/`
+is a config error.
 
 ## Availability
 

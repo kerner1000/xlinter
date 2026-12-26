@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RuleDescriptor } from "./types.js";
-import { adapterNamed } from "../adapters/names.js";
+import { adapterNamed, adapterPrefixOf } from "../adapters/names.js";
 import { resolvePackageSpecifier } from "../config/package-specifier.js";
 import { XlinterConfigError, type ResolvedPlugin } from "../config/types.js";
 import { crossFileRule } from "../rules/cross-file/rule.js";
@@ -27,6 +27,90 @@ export const builtinRules: readonly RuleDescriptor<never>[] = [
 ] as unknown as RuleDescriptor<never>[];
 
 const KEBAB_CASE = /^[a-z0-9][a-z0-9-]*$/;
+const SEVERITIES = new Set<unknown>(["error", "warn", "note"]);
+const ON_UNOBSERVABLE = new Set<unknown>(["skipped", "error"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function hasSafeParse(value: unknown): boolean {
+  return (
+    ((typeof value === "object" && value !== null) || typeof value === "function") &&
+    typeof (value as { safeParse?: unknown }).safeParse === "function"
+  );
+}
+
+/**
+ * Validate a plugin-exported rule descriptor at load time so malformed hand-built rules fail
+ * with a config error (exit 2) rather than crashing later with TypeError (exit 3).
+ */
+function validatePluginRule(
+  entry: unknown,
+  spec: string,
+  configFile: string,
+): RuleDescriptor<unknown> {
+  if (
+    !isRecord(entry) ||
+    entry["type"] === undefined ||
+    entry["type"] === null ||
+    typeof entry["check"] !== "function" ||
+    !isRecord(entry["meta"])
+  ) {
+    throw XlinterConfigError.single(
+      `plugin "${spec}" exported something that is not a rule descriptor — use defineRule()`,
+      { file: configFile },
+    );
+  }
+  const ruleType = entry["type"];
+  if (typeof ruleType !== "string" || !KEBAB_CASE.test(ruleType)) {
+    throw XlinterConfigError.single(
+      `rule type "${String(ruleType)}" in plugin "${spec}" must be kebab-case`,
+      { file: configFile },
+    );
+  }
+
+  const meta = entry["meta"];
+  const problems: string[] = [];
+  if (typeof meta["summary"] !== "string" || meta["summary"].trim().length === 0) {
+    problems.push("meta.summary must be a non-empty string");
+  }
+  if (typeof meta["docsFile"] !== "string") {
+    problems.push("meta.docsFile must be a string");
+  }
+  if (!SEVERITIES.has(meta["defaultSeverity"])) {
+    problems.push('meta.defaultSeverity must be "error", "warn", or "note"');
+  }
+  if (typeof meta["remediation"] !== "string" || meta["remediation"].trim().length === 0) {
+    problems.push("meta.remediation must be a non-empty string");
+  }
+  if (!ON_UNOBSERVABLE.has(meta["onUnobservable"])) {
+    problems.push('meta.onUnobservable must be "skipped" or "error"');
+  }
+  if (!hasSafeParse(meta["optionsSchema"])) {
+    problems.push("meta.optionsSchema must provide a safeParse function");
+  }
+  if (meta["aliases"] !== undefined && !isStringArray(meta["aliases"])) {
+    problems.push("meta.aliases must be an array of strings");
+  }
+  if (meta["requires"] !== undefined && !isStringArray(meta["requires"])) {
+    problems.push("meta.requires must be an array of strings");
+  }
+  if (problems.length > 0) {
+    throw new XlinterConfigError(
+      problems.map((problem) => ({
+        message: `invalid rule descriptor "${ruleType}" in plugin "${spec}": ${problem} — use defineRule()`,
+        file: configFile,
+      })),
+    );
+  }
+
+  return entry as unknown as RuleDescriptor<unknown>;
+}
 
 export interface Registry {
   /** type id (canonical) → descriptor */
@@ -86,7 +170,7 @@ function addRule(
   const aliases: string[] = [];
   const seen = new Set<string>();
   for (const alias of rule.meta.aliases ?? []) {
-    const adapter = adapterNamed(alias);
+    const adapter = adapterNamed(alias) ?? adapterPrefixOf(alias);
     if (adapter !== undefined) {
       throw XlinterConfigError.single(
         `rule alias "${alias}" for "${rule.type}" is reserved for the ${adapter} adapter — choose another alias`,
@@ -181,19 +265,8 @@ export async function loadPlugins(
         { file: configFile },
       );
     }
-    for (const rule of exported as RuleDescriptor<unknown>[]) {
-      if (!rule?.type || typeof rule.check !== "function" || !rule.meta) {
-        throw XlinterConfigError.single(
-          `plugin "${spec}" exported something that is not a rule descriptor — use defineRule()`,
-          { file: configFile },
-        );
-      }
-      if (typeof rule.type !== "string" || !KEBAB_CASE.test(rule.type)) {
-        throw XlinterConfigError.single(
-          `rule type "${String(rule.type)}" in plugin "${spec}" must be kebab-case`,
-          { file: configFile },
-        );
-      }
+    for (const entry of exported) {
+      const rule = validatePluginRule(entry, spec, configFile);
       const type = `${spec}:${rule.type}`;
       addRule(registry, { ...rule, type }, configFile, rule);
     }
