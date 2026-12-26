@@ -84,31 +84,21 @@ export function mergeConfigs(
 
       if (entry === "off") {
         if (existing) existing.enabled = false;
-        else {
-          unmatchedOff.set(id, layer.file);
-          rules.set(id, {
-            id,
-            type: "",
-            enabled: false,
-            onEmpty: "na",
-            params: {},
-            definedIn: layer.file,
-          });
-        }
+        else if (!unmatchedOff.has(id)) unmatchedOff.set(id, layer.file);
         continue;
       }
 
-      if (!existing || existing.type === "") {
-        if (entry.type === undefined && !existing) {
+      if (!existing) {
+        if (entry.type === undefined) {
           throw XlinterConfigError.single(
             `rule instance "${id}" has no "type" and no earlier layer defines it`,
             { file: layer.file, path: `rules.${name}` },
           );
         }
-        if (entry.type !== undefined) unmatchedOff.delete(id);
+        unmatchedOff.delete(id);
         rules.set(id, {
           id,
-          type: entry.type ?? existing?.type ?? "",
+          type: entry.type,
           enabled: true,
           onEmpty: entry.onEmpty ?? "na",
           params: entry.params,
@@ -143,12 +133,6 @@ export function mergeConfigs(
   }
 
   for (const [id, entry] of rules) {
-    if (entry.enabled && entry.type === "") {
-      throw XlinterConfigError.single(
-        `rule instance "${id}" was re-enabled but no layer ever declared its type`,
-        { file: entry.definedIn },
-      );
-    }
     if (!entry.enabled) rules.delete(id);
   }
   if (roots.length === 0) roots.push({ path: ".", kind: "repo" });
