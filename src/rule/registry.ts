@@ -46,6 +46,14 @@ function hasSafeParse(value: unknown): boolean {
   );
 }
 
+function describeInvalidRuleType(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return "<unprintable value>";
+  }
+}
+
 /**
  * Validate a plugin-exported rule descriptor at load time so malformed hand-built rules fail
  * with a config error (exit 2) rather than crashing later with TypeError (exit 3).
@@ -70,7 +78,7 @@ function validatePluginRule(
   const ruleType = entry["type"];
   if (typeof ruleType !== "string" || !KEBAB_CASE.test(ruleType)) {
     throw XlinterConfigError.single(
-      `rule type "${String(ruleType)}" in plugin "${spec}" must be kebab-case`,
+      `rule type "${describeInvalidRuleType(ruleType)}" in plugin "${spec}" must be kebab-case`,
       { file: configFile },
     );
   }
