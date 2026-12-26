@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { discoverConfigFile, loadConfig } from "../config/extends.js";
+import { flattenIssue } from "../config/schema.js";
 import {
   XlinterConfigError,
   type ConfigErrorDetail,
@@ -309,11 +310,13 @@ export async function resolveInstances(
     }
     const optionsParse = resolved.rule.meta.optionsSchema.safeParse(entry.params);
     if (!optionsParse.success) {
-      for (const i of optionsParse.error.issues) {
+      for (const { message, path: issuePath } of optionsParse.error.issues.flatMap((i) =>
+        flattenIssue(i),
+      )) {
         errors.push({
-          message: `invalid options for "${entry.id}" (${resolved.canonical}): ${i.message}`,
+          message: `invalid options for "${entry.id}" (${resolved.canonical}): ${message}`,
           file: entry.definedIn,
-          ...(i.path.length ? { path: `rules.${entry.id}.${i.path.join(".")}` } : {}),
+          ...(issuePath.length ? { path: `rules.${entry.id}.${issuePath.join(".")}` } : {}),
         });
       }
       continue;

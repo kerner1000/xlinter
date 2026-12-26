@@ -97,21 +97,48 @@ function rejection(branch: Issue[]) {
 }
 
 /** One zod issue as the messages to report, each with its full path. */
-function flattenIssue(issue: Issue, prefix: PropertyKey[] = []): { message: string; path: PropertyKey[] }[] {
+export function flattenIssue(
+  issue: Issue,
+  prefix: PropertyKey[] = [],
+): { message: string; path: PropertyKey[] }[] {
   const path = [...prefix, ...issue.path];
   // A record key's own message is nested under zod's generic "Invalid key in record".
-  if (issue.code === "invalid_key") return [{ message: issue.issues.map((k) => k.message).join("; "), path }];
-  if (issue.code !== "invalid_union" || issue.errors.length === 0) return [{ message: issue.message, path }];
+  if (
+    issue.code === "invalid_key" &&
+    issue.message === `Invalid key in ${issue.origin}` &&
+    Array.isArray(issue.issues) &&
+    issue.issues.length > 0
+  ) {
+    return [{ message: issue.issues.map((k) => k.message).join("; "), path }];
+  }
+  if (
+    issue.code !== "invalid_union" ||
+    issue.message !== "Invalid input" ||
+    !Array.isArray(issue.errors) ||
+    issue.errors.length === 0
+  ) {
+    return [{ message: issue.message, path }];
+  }
   // Zod reports a failed union as a bare "Invalid input" and keeps each branch's issues aside.
   // A branch that accepted the kind of value knows which key is wrong.
   const rejections = issue.errors.map(rejection);
   const entered = issue.errors.filter((_, n) => rejections[n] === undefined);
-  if (entered.length > 0) return entered.flatMap((branch) => branch.flatMap((i) => flattenIssue(i, path)));
+  if (entered.length > 0) {
+    const flattened = entered.flatMap((branch) => branch.flatMap((i) => flattenIssue(i, path)));
+    if (flattened.length > 0) return flattened;
+  }
   // No branch did, so say what each one accepts.
   const outright = rejections.filter((r) => r !== undefined);
-  const expected = outright.flatMap((r) =>
-    r.code === "invalid_type" ? [r.expected] : r.values.map((v) => (typeof v === "string" ? JSON.stringify(v) : String(v))),
-  );
+  const expected = [
+    ...new Set(
+      outright.flatMap((r) =>
+        r.code === "invalid_type"
+          ? [r.expected]
+          : r.values.map((v) => (typeof v === "string" ? JSON.stringify(v) : String(v))),
+      ),
+    ),
+  ];
+  if (expected.length === 0) return [{ message: issue.message, path }];
   return [{
     message: outright.every((r) => r.code === "invalid_value")
       ? `Invalid option: expected one of ${expected.join("|")}`
