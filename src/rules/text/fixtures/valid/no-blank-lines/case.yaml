@@ -1,0 +1,7 @@
+# The newline that ends the last line does not start another, empty one.
+options:
+  forbidMatch: ['^$']
+include: ["hosts.txt"]
+expected:
+  outcome: pass
+  findings: []

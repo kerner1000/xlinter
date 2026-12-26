@@ -78,6 +78,8 @@ export const textRule = defineRule<Options>({
       }
       if (ctx.options.requireMatch.length > 0 || ctx.options.forbidMatch.length > 0) {
         const lines = text.split(/\r?\n/);
+        // A final terminator ends the last line; it does not start another one.
+        if (text.endsWith("\n")) lines.pop();
         for (const pattern of ctx.options.requireMatch) {
           const re = new RegExp(pattern);
           if (!lines.some((l) => re.test(l))) {

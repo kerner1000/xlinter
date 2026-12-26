@@ -1,0 +1,10 @@
+options:
+  forbidMatch: ['^$']
+include: ["hosts.txt"]
+expected:
+  outcome: error
+  findings:
+    - file: hosts.txt
+      kind: forbidden
+      line: 2
+      messageIncludes: line matches forbidden pattern

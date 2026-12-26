@@ -1,0 +1,6 @@
+options:
+  requireMatch: ['^$']
+include: ["message.txt"]
+expected:
+  outcome: pass
+  findings: []
