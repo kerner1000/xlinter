@@ -44,6 +44,16 @@ export const filePairingRule = defineRule<z.infer<typeof options>>({
           expected: siblingRel,
           found: "missing",
         });
+      } else if (info.nodeType === "dir") {
+        // A directory holds the sibling's name, so the file cannot simply be created.
+        ctx.report({
+          kind: "absence",
+          message: `${basename} has no sibling ${expectSibling}: ${expectSibling} is a directory`,
+          locator: { file: target.relPath },
+          expected: siblingRel,
+          found: "directory",
+          remediation: "Rename or remove the directory, then create the sibling file in its place.",
+        });
       }
     }
   },
