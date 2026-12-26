@@ -113,6 +113,17 @@ function validatePluginRule(
   return entry as unknown as RuleDescriptor<unknown>;
 }
 
+/**
+ * The descriptor to register under a plugin rule's qualified type. A spread copies only own
+ * enumerable properties, so it loses a `check` or `meta` that a class defines. Such a rule is
+ * called on the exported object, where its helper methods and private fields work.
+ */
+function qualifyRule(rule: RuleDescriptor<unknown>, type: string): RuleDescriptor<unknown> {
+  const copy = { ...rule, type };
+  if (Object.hasOwn(copy, "check") && Object.hasOwn(copy, "meta")) return copy;
+  return { type, meta: rule.meta, check: (ctx) => rule.check(ctx) };
+}
+
 export interface Registry {
   /** type id (canonical) → descriptor */
   types: Map<string, RuleDescriptor<unknown>>;
@@ -269,7 +280,7 @@ export async function loadPlugins(
     for (const entry of exported) {
       const rule = validatePluginRule(entry, spec, configFile);
       const type = `${spec}:${rule.type}`;
-      addRule(registry, { ...rule, type }, configFile, rule);
+      addRule(registry, qualifyRule(rule, type), configFile, rule);
     }
   }
 }
