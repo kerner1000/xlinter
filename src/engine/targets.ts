@@ -254,6 +254,7 @@ async function withGitignore(inherited: Ignore, dirAbs: string, dirRel: string):
   const depth = dirRel === "" ? 0 : dirRel.split("/").length;
   const patterns = text.replace(/^\uFEFF/, "").split(/\r?\n/);
   const valid = patterns
+    .map(stripTrailingSpaces)
     .flatMap((line) => rebasePattern(line, depth))
     .filter(canCompilePattern);
   return ignoreFactory({ ignorecase: false })
@@ -279,6 +280,21 @@ function canCompilePattern(pattern: string): boolean {
 }
 
 /**
+ * Git ignores unescaped trailing spaces. Strip them before `ignore` decides whether
+ * the last slash is a directory marker or a separator that anchors the pattern.
+ */
+function stripTrailingSpaces(line: string): string {
+  let end = line.length;
+  while (line[end - 1] === " ") end--;
+  if (end === line.length) return line;
+
+  // Only an odd run of backslashes escapes the first space.
+  let start = end;
+  while (line[start - 1] === "\\") start--;
+  return line.slice(0, end + (end - start) % 2);
+}
+
+/**
  * Rewrite a `.gitignore` line from a directory `depth` levels below the root as a root-relative
  * pattern. The directory is written as `*` per level, which needs no escaping of its name and is
  * exact enough because the result only ever matches paths below that directory.
@@ -290,7 +306,7 @@ function rebasePattern(line: string, depth: number): string[] {
   const body = line.slice(negation.length).replace(/(^|\/)\*\*\/(?=\s*$)/, "$1**/*/");
   if (depth === 0) {
     // `ignore` treats a bare `/**` as top-level only. An unanchored `*` matches at every depth.
-    return [negation + body.replace(/^\/\*\* *$/, "*")];
+    return [negation + body.replace(/^\/\*\*$/, "*")];
   }
   // Rebased, a pattern without a name would match the directory itself.
   if (/^\/?\s*$/.test(body)) return [];
