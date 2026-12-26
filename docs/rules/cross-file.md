@@ -38,9 +38,11 @@ Each side takes these fields:
 With `contains`, the left value must contain the right value, both read as text. `eq` and `memberOf`
 also compare types, so the string `"1"` does not equal the number `1`.
 
-Multiplicity contract: for `eq`/`contains` the right side must yield exactly one scalar (zero →
-`absence`, several → "right value ambiguous"); for `memberOf` the flattened scalars form the
-member set. Every left node's `value` must resolve to exactly one scalar.
+Multiplicity contract: for every relation (`eq`, `contains`, `memberOf`), the right side must
+yield at least one scalar (zero → `absence` prerequisite finding on `right.file`). For
+`eq`/`contains`, it must yield at most one scalar (several → `"right value ambiguous"`). For
+`memberOf`, all flattened scalars form the member set. Every left node's `value` must resolve
+to exactly one scalar.
 
 YAML merge keys (`<<`) are applied on both sides, so `select`, `value` and `key` see merged fields.
 See [nodes](nodes.md#options).

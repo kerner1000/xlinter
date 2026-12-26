@@ -231,7 +231,7 @@ checked. The run reports it at the root (`.`), or notes it if it is exempted:
 | `--format human\|json` | Choose human-readable output (default) or a JSON envelope with `schemaVersion`, including for config and usage errors. |
 | `--fail-on error\|warn` | Fail on errors by default. Use `warn` to fail on both warnings and errors. |
 | `--rules <id,id>` | Run only the listed config instances, by comma-separated full IDs. Configured adapters still run. Only exemptions for the listed instances are audited. |
-| `--list-targets` | Print all discovered target paths, one per line by default, and exit without running rules. Paths are root-relative when `.` is the only root and joined with their normalized root otherwise. Path arguments are checked for existence. The listing uses the full discovered set, regardless of those arguments or `--rules`. |
+| `--list-targets` | Print all discovered target paths, one per line by default, and exit without running rules. Paths are root-relative when `.` is the only root and joined with their normalized root otherwise. Path arguments are checked for existence. The listing uses the full discovered set; path arguments do not filter it, and `--rules` is ignored without validating its IDs. |
 | `--help`, `-h` | Print usage and exit. |
 
 `--list-targets` sorts by its printed path. When `.` is the only root, findings sort by
@@ -240,8 +240,9 @@ using `.` when `root` is absent. Joined paths use `/` separators and preserve Wi
 share roots. Ties break by numeric line (missing lines count as zero), rule ID, then `root`. Paths,
 rule IDs, and roots use UTF-16 code-unit order regardless of the process locale.
 
-`--rules` rejects an ID that names no enabled instance, including a disabled one, as a usage
-error (exit `2`). It reports every such ID together, before any plugin loads.
+In a lint run, `--rules` rejects an ID that names no enabled instance, including a disabled one,
+as a usage error (exit `2`). It reports every such ID together, before any plugin loads. With
+`--list-targets`, `--rules` is ignored without validating its IDs.
 
 | Command | Effect |
 | --- | --- |
@@ -375,8 +376,9 @@ its rules once per specifier.
 `meta.aliases` lists former names of a rule type. A config that uses an alias still runs, with a
 note that names the qualified type to use instead. Aliases are not qualified: rule types and
 aliases share one namespace, and loading two that claim the same name is a config error. A rule
-loaded under two specifiers claims its aliases once, for the qualified type registered first. The
-alias `markdownlint`, in any letter case, is reserved for the markdownlint adapter.
+loaded under two specifiers claims its aliases once, for the qualified type registered first. An
+alias equal to `markdownlint` or starting with `markdownlint/`, in any letter case, is reserved
+for the markdownlint adapter.
 
 ```yaml
 version: 1
