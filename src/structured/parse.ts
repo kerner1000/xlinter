@@ -75,6 +75,9 @@ export function parseStructured(
         merge,
         prettyErrors: false,
       });
+      if (merge && doc.errors.length > 0 && !embedded && startsWithOneMark(content)) {
+        return parseStructured(file, content.slice(1), format);
+      }
       throwOnErrors(doc, file, lineCounter, 0, embedded !== undefined);
       if (format === "json") {
         // Enforce actual JSON syntax: the YAML parser is laxer; re-check with JSON.parse.
@@ -109,6 +112,9 @@ export function parseStructured(
         merge: true,
         prettyErrors: false,
       });
+      if (docs.some((d) => d.errors.length > 0) && !embedded && startsWithOneMark(content)) {
+        return parseStructured(file, content.slice(1), format);
+      }
       for (const d of docs) throwOnErrors(d, file, lineCounter, 0, embedded !== undefined);
       return makeDoc(
         file,
@@ -163,6 +169,18 @@ export function parseStructured(
       );
     }
   }
+}
+
+/**
+ * Whether a YAML file with a syntax error is parsed again without its byte order
+ * mark. yaml skips the mark but counts its column, so a block sequence after it
+ * looks misaligned and an error on line 1 is one column off. A file that parses
+ * with the mark keeps its result: yaml ignores the indentation of a first line
+ * after the mark, so `  a: 1` above `b: 2` parses only with it. A second mark is
+ * data, and yaml would skip it once the first is gone.
+ */
+function startsWithOneMark(content: string): boolean {
+  return content.startsWith("\uFEFF") && content[1] !== "\uFEFF";
 }
 
 /**

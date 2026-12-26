@@ -26,6 +26,9 @@ misfire on syntax it does not try to understand.
 | `requireMatch` | `array` | `[]`    | Patterns of which at least one line must match.  |
 | `forbidMatch`  | `array` | `[]`    | Patterns no line may match.                      |
 
+A UTF-8 byte order mark at the start of a file is part of line 1, so `^TODO` does not match a first
+line `TODO` that follows the mark. Write `^\uFEFF?TODO` to match it with or without the mark.
+
 At least one of the four must be non-empty. A missing `require` literal or unmatched
 `requireMatch` pattern is an `absence` finding (exemptable by design — right for documents in
 transition); a present `forbid` literal or matching `forbidMatch` pattern is a `forbidden` finding
