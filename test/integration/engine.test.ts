@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import * as catalog from "../../src/adapters/markdownlint/rule-catalog.js";
-import { lintProject, XlinterConfigError, type RunResult } from "../../src/index.js";
+import { runInstanceForTesting } from "../../src/engine/engine.js";
+import { realServices } from "../../src/engine/services.js";
+import { defineRule, lintProject, XlinterConfigError, type RunResult } from "../../src/index.js";
 
 const reposDir = fileURLToPath(new URL("./repos/", import.meta.url));
 const configOf = (repo: string): string => path.join(reposDir, repo, ".xlinter.yaml");
@@ -1327,5 +1330,118 @@ describe("lintProject narrowed runs", () => {
       },
     ]);
     expect(result.summary).toMatchObject({ errors: 0, notes: 1, instances: 2, pass: 2 });
+  });
+
+  it("preserves out-of-path exemption suppression and filters file notes on a 0-target invocation", async () => {
+    const dir = await configDir({
+      "pack.mjs": probePack(`
+        if (ctx.root.absPath.endsWith("/one") || ctx.root.absPath.endsWith("\\\\one")) {
+          ctx.report({ kind: "absence", message: "missing doc", locator: { file: "docs/missing.md" } });
+          ctx.note("out-of-path note", { file: "docs/missing.md" });
+          ctx.note("root note");
+        } else {
+          ctx.note("in-path note", { file: "docs/missing.md" });
+        }
+      `),
+      ".xlinter.yaml": walkConfig({
+        plugins: ["./pack.mjs"],
+        roots: [{ path: "one" }, { path: "two" }],
+        rules: {
+          probe: { type: "./pack.mjs:probe", targets: { include: ["*.yaml"] } },
+        },
+        exemptions: [{ rule: "local/probe", file: "docs/missing.md", reason: "legacy" }],
+      }),
+      "one/keep.txt": ["keep"],
+      "two/docs/missing.md": ["# present"],
+    });
+
+    const result = await lintProject({ cwd: dir, paths: ["two/docs/missing.md"] });
+    expect(result.failed).toBe(false);
+    expect(result.findings).toEqual([]);
+    expect(result.summary.exemptionErrors).toBe(0);
+    expect(result.instances.map((i) => [i.root, i.targetsMatched])).toEqual([
+      ["one", 0],
+      ["two", 0],
+    ]);
+    expect(result.notes).toEqual([
+      { message: "root note", ruleId: "local/probe", root: "one" },
+      {
+        message: "in-path note",
+        ruleId: "local/probe",
+        root: "two",
+        locator: { file: "docs/missing.md" },
+      },
+    ]);
+  });
+});
+
+describe("readTarget error classification", () => {
+  const readerRule = defineRule({
+    type: "read-probe",
+    meta: {
+      summary: "Read first target",
+      docs: "https://example.com/read-probe",
+      defaultSeverity: "error",
+      remediation: "Fix target.",
+      optionsSchema: z.unknown(),
+    },
+    async check(ctx) {
+      const target = ctx.targets[0];
+      if (target) await ctx.readText(target);
+    },
+  });
+  const root = { absPath: "/repo", kind: "repo" } as const;
+  const targets = [{ absPath: "/repo/a.yaml", relPath: "a.yaml", root, nodeType: "file" as const }];
+  const entry = {
+    id: "local/read-probe",
+    type: "read-probe",
+    enabled: true,
+    onEmpty: "na" as const,
+    params: {},
+    definedIn: "/repo/.xlinter.yaml",
+  };
+
+  it("surfaces a plain Error without .code from Services.fs.readText as an unobservable crash", async () => {
+    const base = realServices();
+    const inv = await runInstanceForTesting(readerRule, entry, {}, root, targets, {
+      ...base,
+      fs: {
+        ...base.fs,
+        readText: () => Promise.reject(new Error("synthetic storage bug")),
+      },
+    });
+
+    expect(inv.findings).toEqual([
+      expect.objectContaining({
+        ruleId: "local/read-probe",
+        kind: "unobservable",
+        severity: "error",
+        message: "rule implementation crashed: synthetic storage bug",
+        locator: { file: "." },
+      }),
+    ]);
+    expect(inv.internalError?.message).toContain("synthetic storage bug");
+  });
+
+  it("downgrades an ErrnoException with .code from Services.fs.readText to a parse-error", async () => {
+    const base = realServices();
+    const inv = await runInstanceForTesting(readerRule, entry, {}, root, targets, {
+      ...base,
+      fs: {
+        ...base.fs,
+        readText: () =>
+          Promise.reject(Object.assign(new Error("permission denied"), { code: "EACCES" })),
+      },
+    });
+
+    expect(inv.findings).toEqual([
+      expect.objectContaining({
+        ruleId: "local/read-probe",
+        kind: "parse-error",
+        severity: "error",
+        locator: { file: "a.yaml" },
+      }),
+    ]);
+    expect(inv.internalError).toBeUndefined();
   });
 });

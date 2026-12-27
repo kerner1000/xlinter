@@ -215,6 +215,28 @@ describe("aggregate — onEmpty guard", () => {
     expect(result.summary.na).toBe(1);
     expect(result.failed).toBe(false);
   });
+
+  it.each(["error", "warn"] as const)(
+    "does not emit an onEmpty %s guard finding when skippedReason is set",
+    (onEmpty) => {
+      const inv = mkInv("ns/r", [], {
+        targetsMatched: 0,
+        onEmpty,
+        skippedReason: "capability unavailable: git-base",
+      });
+      const result = aggregate([inv], [], "warn");
+
+      expect(result.findings).toEqual([]);
+      expect(result.instances[0]).toMatchObject({
+        outcome: "skipped",
+        findingCount: 0,
+        targetsMatched: 0,
+        reason: "capability unavailable: git-base",
+      });
+      expect(result.summary).toMatchObject({ errors: 0, warns: 0, skipped: 1 });
+      expect(result.failed).toBe(false);
+    },
+  );
 });
 
 describe("aggregate — finding order", () => {

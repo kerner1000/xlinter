@@ -208,6 +208,15 @@ describe("a rule that passes malformed input to report or note", () => {
     expect(result.findings).toEqual(crashFinding(noFile));
   });
 
+  it("is a crash when a rule catches a malformed ctx.note call alone", async () => {
+    const result = await lintProject({ cwd: await project("try { ctx.note(); } catch {}") });
+    expect(result.findings).toEqual(crashFinding("ctx.note: message is missing"));
+    expect(result.notes).toHaveLength(1);
+    expect(result.notes[0]?.message).toContain(
+      "internal error in local/probe: TypeError: ctx.note: message is missing\n",
+    );
+  });
+
   it("reports the first of two calls that the rule catches", async () => {
     const check = "try { ctx.report({}); } catch {} try { ctx.note(); } catch {}";
     const result = await lintProject({ cwd: await project(check) });
