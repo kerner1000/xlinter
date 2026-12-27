@@ -40,8 +40,11 @@ Scanning details:
   body content.
 - The Markdown parser identifies backtick and tilde fenced code blocks. An unclosed fence ends with
   its containing block or the document. Fence markers inside HTML blocks are literal text.
-- The first non-fenced line starting with `#` plus a space is taken as the H1; its text is trimmed
-  before matching.
+- The first non-fenced line starting with `#` plus a space is taken as the H1. Its text drops an
+  optional closing sequence and is then trimmed before matching. As in CommonMark, a closing
+  sequence is a run of `#` that follows a space or tab, or forms the whole text, with only spaces
+  or tabs after it. `# Title #` and `# Title ##` give `Title`, and `# #` gives an empty text.
+  `# C#` keeps `C#`, and `# foo \#` keeps `foo \#`, because the text is not unescaped.
 - If a lower-level heading (`##` through `######`) appears outside a fenced code block before any
   H1, the scan stops and the file is reported as having no first-level heading.
 

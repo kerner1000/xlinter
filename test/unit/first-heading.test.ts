@@ -171,6 +171,36 @@ describe("first-heading stems containing replacement patterns", () => {
   });
 });
 
+describe("first-heading closing sequences", () => {
+  it.each([
+    { heading: "# Title #", text: "Title" },
+    { heading: "# Title ##  ", text: "Title" },
+    { heading: "#   Title\t#\t", text: "Title" },
+    { heading: "# Title ### ", text: "Title" },
+    { heading: "# #", text: "" },
+    { heading: "# ## ", text: "" },
+    { heading: "# foo#", text: "foo#" },
+    { heading: "# C#", text: "C#" },
+    { heading: "# foo \\#", text: "foo \\#" },
+    { heading: "# foo #\\##", text: "foo #\\##" },
+    { heading: "# foo ### b", text: "foo ### b" },
+    { heading: "# foo # bar #", text: "foo # bar" },
+  ])("reads $heading as $text", async ({ heading, text }) => {
+    const inv = await runFirstHeading("guide.md", `${heading}\n`, "^(?!)");
+    expect(inv.findings).toHaveLength(1);
+    expect(inv.findings[0]).toMatchObject({
+      kind: "mismatch",
+      message: `first heading "${text}" does not match the required pattern`,
+      found: text,
+    });
+  });
+
+  it("accepts a closed heading equal to the stem", async () => {
+    const inv = await runFirstHeading("guide.md", "# guide #\r\n");
+    expect(inv.findings).toEqual([]);
+  });
+});
+
 describe("first-heading frontmatter boundary and BOM edge cases", () => {
   it("treats an unclosed leading thematic break as body content", async () => {
     const content = ["---", "", "# guide", ""].join("\n");

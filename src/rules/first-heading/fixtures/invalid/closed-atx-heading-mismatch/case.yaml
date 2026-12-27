@@ -1,0 +1,11 @@
+# A closed heading that does not match is reported with its text, without the closing sequence.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: guide.md
+      kind: mismatch
+      line: 1
+      messageIncludes: 'first heading "Wrong Title" does not match'

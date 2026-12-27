@@ -1,0 +1,7 @@
+# The closing sequence of a closed ATX heading is not part of the H1 text.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: pass
+  findings: []
