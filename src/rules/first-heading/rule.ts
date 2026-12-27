@@ -19,6 +19,16 @@ function substituteStem(pattern: string, escapedStem: string): string {
   return pattern.replaceAll("${stem}", () => escapedStem);
 }
 
+/**
+ * Text of an ATX heading line after its `# ` opener: the optional closing
+ * sequence (CommonMark 4.2: `#`s preceded by a space or tab, or forming the
+ * whole content, followed only by spaces or tabs) is removed, then the rest is
+ * trimmed. An escaped `\#` is not preceded by a space or tab, so it stays.
+ */
+function headingText(content: string): string {
+  return content.replace(/(?:^|[ \t])#+[ \t]*$/, "").trim();
+}
+
 function fencedCodeLines(body: string): ReadonlySet<number> {
   const lines = new Set<number>();
   lintMarkdown({
@@ -87,7 +97,7 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
         if (fencedLines.has(i - bodyStart + 1)) continue;
         const line = lines[i] ?? "";
         if (line.startsWith("# ")) {
-          h1 = { text: line.slice(2).trim(), line: i + 1 };
+          h1 = { text: headingText(line.slice(2)), line: i + 1 };
           break;
         }
         if (/^#{2,6} /.test(line)) break; // a lower heading before any H1
