@@ -192,6 +192,17 @@ describe("parseSelector — errors carry column info", () => {
     expect(errFor("$[?@.a == bare]").message).toContain("invalid filter literal");
   });
 
+  it.each(["$[?1.a == 1]", "$[?$.a == 1]", "$[?a.b == 1]", "$[?$.a]"])(
+    "rejects filter path not starting with '@': %s",
+    (selector) => {
+      const e = errFor(selector);
+      expect(e.message).toContain(
+        "filter comparisons must compare '@.field' against a number or quoted string literal",
+      );
+      expect(e.column).toBe(2);
+    },
+  );
+
   it("reserves slice selectors '[a:b]'", () => {
     const e = errFor("$[1:2]");
     expect(e.message).toContain("slice selectors '[a:b]' are reserved");
