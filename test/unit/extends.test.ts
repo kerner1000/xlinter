@@ -132,6 +132,51 @@ describe("loadConfig — extends resolution over real files", () => {
   });
 
   it.each([
+    "https://example.com/preset.yaml",
+    "HTTPS://example.com/preset.yaml",
+  ])("rejects URL extends %s as unsupported", async (url) => {
+    const dir = await realpath(await tempDir());
+    const file = path.join(dir, "child.yaml");
+    await writeFile(file, ["version: 1", `extends: [${JSON.stringify(url)}]`].join("\n"));
+
+    const error = await loadConfig(file, ENGINE_VERSION).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(XlinterConfigError);
+    expect((error as XlinterConfigError).details).toEqual([
+      {
+        file,
+        message: `URL extends is not supported in this xlinter version: "${url}"`,
+      },
+    ]);
+  });
+
+  it("loads an extends entry specified as an absolute path", async () => {
+    const dir = await realpath(await tempDir());
+    const parentFile = path.join(dir, "parent.yaml");
+    const childFile = path.join(dir, "child.yaml");
+    await writeFile(
+      parentFile,
+      [
+        "version: 1",
+        "namespace: absbase",
+        "rules:",
+        "  docs:",
+        "    type: file-name",
+        "    severity: warn",
+      ].join("\n"),
+    );
+    await writeFile(
+      childFile,
+      ["version: 1", "namespace: child", `extends: [${JSON.stringify(parentFile)}]`].join("\n"),
+    );
+
+    const resolved = await loadConfig(childFile, ENGINE_VERSION);
+    expect(resolved.rules.get("absbase/docs")).toMatchObject({
+      type: "file-name",
+      severity: "warn",
+    });
+  });
+
+  it.each([
     { range: ">= 0.1.0", token: ">=" },
     { range: "~0.4.0", token: "~0.4.0" },
     { range: "0.4.x", token: "0.4.x" },
@@ -345,6 +390,27 @@ describe("satisfies", () => {
   it("handles < bounds", () => {
     expect(satisfies("0.1.9", "<0.2.0")).toBe(true);
     expect(satisfies("0.2.0", "<0.2.0")).toBe(false);
+  });
+
+  it("handles > bounds", () => {
+    expect(satisfies("0.5.1", ">0.5.0")).toBe(true);
+    expect(satisfies("0.5.0", ">0.5.0")).toBe(false);
+    expect(satisfies("0.4.9", ">0.5.0")).toBe(false);
+  });
+
+  it("handles <= bounds", () => {
+    expect(satisfies("0.4.9", "<=0.5.0")).toBe(true);
+    expect(satisfies("0.5.0", "<=0.5.0")).toBe(true);
+    expect(satisfies("0.5.1", "<=0.5.0")).toBe(false);
+  });
+
+  it("parses prerelease suffixes in versions and range bounds", () => {
+    expect(satisfies("0.5.0-rc.1", ">=0.5.0")).toBe(true);
+    expect(satisfies("0.5.0-alpha-1.2", "^0.5.0")).toBe(true);
+    expect(satisfies("0.5.0", ">=0.5.0-rc.1")).toBe(true);
+    expect(satisfies("0.4.9-rc.1", ">=0.5.0")).toBe(false);
+    expect(satisfies("0.5.0-rc.1", ">0.5.0")).toBe(false);
+    expect(satisfies("0.5.0-", ">=0.5.0")).toBe(false);
   });
 
   it("pairs ^0.x on the minor version", () => {

@@ -111,4 +111,81 @@ describe("lintPathMatcher", () => {
     expect(match?.("/repo/docs/ALPHA.md")).toBe(true);
     expect(match?.("/repo/docs/alpha.md")).toBe(false);
   });
+
+  it("matches targets under a symlinked root when given a parent of its physical target", async () => {
+    const linkedRoot: TargetRoot = { absPath: "/workspace/link-root", kind: "repo" };
+    const ops = fakeFs(
+      {
+        "/workspace": { kind: "dir", ino: 1 },
+        "/workspace/link-root": {
+          kind: "symlink",
+          real: "/external/parent/real-root",
+          targetIsDir: true,
+          ino: 2,
+        },
+        "/workspace/other-root": { kind: "dir", ino: 3 },
+        "/external": { kind: "dir", ino: 4 },
+        "/external/parent": { kind: "dir", ino: 5 },
+        "/external/parent/real-root": { kind: "dir", ino: 6 },
+        "/external/sibling": { kind: "dir", ino: 7 },
+      },
+      false,
+    );
+
+    const byParent = await lintPathMatcher(["/external/parent"], "/workspace", [linkedRoot], ops);
+    expect(byParent?.("/workspace/link-root/docs/alpha.md")).toBe(true);
+    expect(byParent?.("/workspace/other-root/docs/alpha.md")).toBe(false);
+
+    const bySibling = await lintPathMatcher(["/external/sibling"], "/workspace", [linkedRoot], ops);
+    expect(bySibling?.("/workspace/link-root/docs/alpha.md")).toBe(false);
+  });
+
+  it("disambiguates NFKC-colliding symlink entries by dev and ino", async () => {
+    const statOf = (kind: FakeEntry["kind"], dev: number, ino: number): PathStat => ({
+      isDirectory: () => kind === "dir",
+      isSymbolicLink: () => kind === "symlink",
+      dev,
+      ino,
+    });
+    const makeOps = (queryDev: number, queryIno: number): PathFsOps => {
+      const stats = new Map<string, PathStat>([
+        ["/repo", statOf("dir", 1, 1)],
+        ["/repo/docs", statOf("dir", 1, 2)],
+        ["/repo/docs/FI.md", statOf("symlink", queryDev, queryIno)],
+        ["/repo/docs/fi.md", statOf("symlink", 2, 20)],
+        ["/repo/docs/Fi.md", statOf("symlink", 1, 10)],
+        ["/repo/docs/\ufb01.md", statOf("symlink", 1, 20)],
+      ]);
+      return {
+        async lstat(p) {
+          const st = stats.get(p);
+          if (!st) throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+          return st;
+        },
+        async stat(p) {
+          const st = stats.get(p);
+          if (!st) throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+          return { isDirectory: () => st.isDirectory() };
+        },
+        async realpath(p) {
+          return p;
+        },
+        async readdir(p) {
+          if (p === "/repo/docs") return ["fI.md", "fi.md", "Fi.md", "\ufb01.md"];
+          return [];
+        },
+      };
+    };
+
+    const match = await lintPathMatcher(["docs/FI.md"], "/repo", [root], makeOps(1, 20));
+    expect(match?.("/repo/docs/\ufb01.md")).toBe(true);
+    expect(match?.("/repo/docs/fi.md")).toBe(false);
+    expect(match?.("/repo/docs/Fi.md")).toBe(false);
+
+    const noMatch = await lintPathMatcher(["docs/FI.md"], "/repo", [root], makeOps(9, 99));
+    expect(noMatch?.("/repo/docs/\ufb01.md")).toBe(false);
+    expect(noMatch?.("/repo/docs/fi.md")).toBe(false);
+    expect(noMatch?.("/repo/docs/Fi.md")).toBe(false);
+    expect(noMatch?.("/repo/docs/FI.md")).toBe(true);
+  });
 });
