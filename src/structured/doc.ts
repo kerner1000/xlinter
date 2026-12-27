@@ -346,7 +346,9 @@ function evaluate(root: DocNode, segments: readonly Segment[]): DocNode[] {
     const next: DocNode[] = [];
     for (const node of current) {
       if (seg.kind === "wildcard") {
-        next.push(...children(node));
+        for (const child of children(node)) {
+          next.push(child);
+        }
       } else if (seg.kind === "filter") {
         for (const child of children(node)) {
           if (seg.conjuncts.every((c) => conjunctHolds(child, c))) {

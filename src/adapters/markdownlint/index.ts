@@ -109,7 +109,9 @@ export async function runMarkdownlint(
   }
 
   for (const { file, errors, failures, note } of linted) {
-    findings.push(...failures);
+    for (const failure of failures) {
+      findings.push(failure);
+    }
     if (note) notes.push(note);
     for (const err of errors) {
       const canonical = err.ruleNames[0] ?? "unknown";
