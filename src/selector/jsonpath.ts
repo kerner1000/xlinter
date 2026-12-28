@@ -50,12 +50,14 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$-]*/;
 const LEADING_ZERO = /^-?0\d/;
 
 export function parseSelector(input: string): Segment[] {
-  const src = input.trim();
-  if (!src.startsWith("$")) {
-    throw new SelectorError("selector must start with '$'", input, 1);
+  // Skip leading whitespace without shifting the columns in the original selector.
+  const src = input.trimEnd();
+  const start = src.length - src.trimStart().length;
+  if (src[start] !== "$") {
+    throw new SelectorError("selector must start with '$'", input, start + 1);
   }
   const segments: Segment[] = [];
-  let i = 1;
+  let i = start + 1;
   while (i < src.length) {
     const col = i + 1;
     const ch = src[i];
