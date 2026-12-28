@@ -5,6 +5,7 @@ import { aggregate } from "../../src/engine/aggregate.js";
 import { runInstanceForTesting } from "../../src/engine/engine.js";
 import { realServices } from "../../src/engine/services.js";
 import type { Finding, Locator, RunResult } from "../../src/index.js";
+import { fileNameRule } from "../../src/rules/file-name/rule.js";
 import { nodesRule } from "../../src/rules/nodes/rule.js";
 
 /** A plugin in plain JavaScript can put any value into a field that is typed as a string. */
@@ -42,6 +43,47 @@ const nullProto = Object.assign(Object.create(null) as object, { a: 1 });
 const cyclic: Record<string, unknown> = { a: 1 };
 cyclic["self"] = cyclic;
 const no = () => { throw new Error("no"); };
+
+describe("human file names", () => {
+  it.each([
+    ["bad\nname.md", "bad\\nname.md"],
+    ["bad\tname.md", "bad\\tname.md"],
+    ["Bad Name.md", "Bad Name.md"],
+  ])("prints %j on one line and preserves the original finding", async (file, display) => {
+    const root = { absPath: "/virtual/docs", kind: "repo" };
+    const invocation = await runInstanceForTesting(
+      fileNameRule,
+      {
+        id: "local/names", type: "file-name", enabled: true, onEmpty: "na",
+        params: {}, definedIn: "/virtual/.xlinter.yaml",
+      },
+      fileNameRule.meta.optionsSchema.parse({ pattern: "^[a-z]+\\.md$" }),
+      root,
+      [{ root, relPath: file, absPath: "/virtual/docs/" + file, nodeType: "file" }],
+      realServices(),
+    );
+    const result = aggregate([{ ...invocation, root: "docs" }], [], "error", { emitRoot: true });
+    const output = formatHuman(result).split("\n");
+    expect(output[0]).toBe(
+      `docs/${display}: [error] local/names — file name "${display}" does not match the required pattern`,
+    );
+    expect(output[1]).toBe(`    expected: ^[a-z]+\\.md$  found: ${display}`);
+    expect(result.findings).toMatchObject([{
+      locator: { file }, found: file, message: `file name "${file}" does not match the required pattern`,
+    }]);
+  });
+
+  it("keeps multiline plugin messages while escaping the joined location", () => {
+    const output = lines({
+      finding: { root: "docs\t2026", message: "first line\nsecond line" },
+      locator: { file: "a\nb.md", line: 2 },
+    });
+    expect(output.slice(0, 2)).toEqual([
+      "docs\\t2026/a\\nb.md:2: [error] local/r — first line",
+      "second line",
+    ]);
+  });
+});
 
 describe("human document locations", () => {
   it("distinguishes the same unlocatable key across two YAML documents", async () => {
