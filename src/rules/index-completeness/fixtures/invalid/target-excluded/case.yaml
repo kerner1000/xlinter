@@ -1,0 +1,12 @@
+include: ["docs/README.md"]
+options:
+  index: docs/README.md
+  scope:
+    include: ["docs/**"]
+expected:
+  outcome: error
+  findings:
+    - file: docs/README.md
+      kind: mismatch
+      line: 1
+      messageIncludes: docs/sub/a.md, which is not among the instance's targets

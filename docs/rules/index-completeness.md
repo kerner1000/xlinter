@@ -8,7 +8,7 @@ defaultSeverity: error
 ## Summary
 
 Checks that an index file and the files it catalogs stay a bidirectional map: every in-scope file is
-linked from the index, and every in-scope link in the index points at a file that exists. Either
+linked from the index, and every in-scope link in the index points at a file among the instance's targets. Either
 direction can be enforced alone via the `direction` option.
 
 ## Why
@@ -75,10 +75,10 @@ FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 Deleting a file while its index row stays behind produces the mirror `mismatch` finding on the
-index line: `docs/rules/README.md links to docs/rules/old-rule.md, which does not exist`.
+index line: `docs/rules/README.md links to docs/rules/old-rule.md, which is not among the instance's targets`.
 
 ## Remediation
 
 Add the missing index row, or remove/fix the dead index link, in the same change as the file
-addition, rename, or removal. If a file legitimately does not belong in the index, add it to
-`scope.exclude` rather than leaving the invariant broken.
+addition, rename, or removal. If a linked file exists but is not among the instance's targets,
+check the instance's `targets`, `ignore`, and `scope` settings.

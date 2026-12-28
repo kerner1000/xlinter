@@ -10,4 +10,4 @@ expected:
     - file: INDEX.md
       kind: mismatch
       line: 4
-      messageIncludes: links to ghost.md, which does not exist
+      messageIncludes: links to ghost.md, which is not among the instance's targets

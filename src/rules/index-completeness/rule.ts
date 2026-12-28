@@ -100,10 +100,10 @@ export const indexCompletenessRule = defineRule<z.infer<typeof options>>({
         if (!scopedSet.has(resolved)) {
           ctx.report({
             kind: "mismatch",
-            message: `${index} links to ${resolved}, which does not exist`,
+            message: `${index} links to ${resolved}, which is not among the instance's targets`,
             locator: { file: index, ...(linkLines.has(resolved) ? { line: linkLines.get(resolved)! } : {}) },
-            expected: `${resolved} to exist`,
-            found: "dead link",
+            expected: `${resolved} to be among the instance's targets`,
+            found: "not in targets",
           });
         }
       }

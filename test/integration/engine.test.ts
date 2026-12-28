@@ -409,7 +409,7 @@ describe("lintProject narrowed runs", () => {
       result.instances.map((i) => [i.ruleId, i.reason ? `${i.outcome} (${i.reason})` : i.outcome]),
     );
   const unindexed = "local/index docs/gamma.md: docs/gamma.md is not linked from docs/index.md";
-  const deadLink = "local/index docs/index.md: docs/index.md links to docs/gone.md, which does not exist";
+  const deadLink = "local/index docs/index.md: docs/index.md links to docs/gone.md, which is not among the instance's targets";
   const channel =
     "local/channel app.yaml: left value does not equal the declared right value (relation: eq)";
   const notInPaths = "na (no targets in the lint paths)";

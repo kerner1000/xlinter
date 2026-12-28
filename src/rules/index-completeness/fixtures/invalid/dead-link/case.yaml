@@ -8,4 +8,4 @@ expected:
     - file: INDEX.md
       kind: mismatch
       line: 4
-      messageIncludes: does not exist
+      messageIncludes: is not among the instance's targets
