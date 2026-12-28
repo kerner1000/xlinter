@@ -257,12 +257,13 @@ function runScan(
     ((scan.each !== undefined || scan.first !== undefined) && !scan.allowEmpty ? 1 : 0);
 
   if (extractions.length < minCount) {
+    const count = extractions.length;
     report({
       kind: "absence",
-      message: `${prefix}scan /${scan.extract}/ on ${label} matched ${extractions.length} time(s), expected at least ${minCount}`,
+      message: `${prefix}scan /${scan.extract}/ on ${label} yielded ${count} extraction${count === 1 ? "" : "s"}, expected at least ${minCount}`,
       locator: at(anchor),
-      expected: `>= ${minCount} match(es)`,
-      found: `${extractions.length}`,
+      expected: `>= ${minCount} extraction${minCount === 1 ? "" : "s"}`,
+      found: `${count}`,
     });
   }
 
