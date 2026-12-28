@@ -152,12 +152,15 @@ export const nodeTableRule = defineRule<Options>({
         const key = String(keyValue);
         const first = firstOwner.get(key);
         if (first !== undefined) {
+          const { docPath, docIndex, embeddedIn } = first.locator;
+          const carrier = embeddedIn === undefined ? "" : ` in ${embeddedIn}`;
+          const document = docIndex === undefined ? "" : ` (document ${docIndex + 1})`;
           ctx.report({
             kind: "other",
-            message: `duplicate key ${JSON.stringify(key)} — first defined at ${first.locator.docPath ?? "?"}`,
+            message: `duplicate key ${JSON.stringify(key)} — first defined at ${docPath ?? "?"}${carrier}${document}`,
             locator: { ...node.locator, file, nodeId: key },
             expected: "unique keys across the file",
-            found: `second occurrence of ${JSON.stringify(key)}`,
+            found: `duplicate occurrence of ${JSON.stringify(key)}`,
           });
         } else {
           firstOwner.set(key, node);
