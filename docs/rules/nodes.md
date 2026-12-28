@@ -230,6 +230,10 @@ FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 
 ## Remediation
 
+When `requireMatch` reports an empty selection, add a matching node or correct `select`.
+When an order selector matches nothing, add the missing node or correct `before` or `after`
+so both selectors match at least one node.
+
 Set the named field on the named node to a value satisfying the assertion — the finding's
 `expected`/`found` pair states the exact gap, and its locator carries the document path (and line,
 when the parser can supply one) of the offending node. For `forbidden` findings, remove the field.

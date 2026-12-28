@@ -58,6 +58,7 @@ export const nodesRule = defineRule<Options>({
           locator: { file: target.relPath },
           expected: `at least one node at ${ctx.options.select}`,
           found: "no match",
+          remediation: "Add a node that matches the selector, or correct select to match an existing node.",
         });
         continue;
       }
@@ -70,15 +71,15 @@ export const nodesRule = defineRule<Options>({
         const befores = doc.select(o.before);
         const afters = doc.select(o.after);
         if (befores.length === 0 || afters.length === 0) {
+          const operand = befores.length === 0 ? "before" : "after";
+          const selector = o[operand];
           ctx.report({
             kind: "absence",
-            message:
-              befores.length === 0
-                ? `order constraint: ${o.before} matched no node`
-                : `order constraint: ${o.after} matched no node`,
+            message: `order constraint: ${selector} matched no node`,
             locator: { file: target.relPath },
             expected: "both order selectors match at least one node",
-            found: befores.length === 0 ? `${o.before}: no match` : `${o.after}: no match`,
+            found: `${selector}: no match`,
+            remediation: `Add a node that matches the selector, or correct the order entry's ${operand} selector.`,
           });
           continue;
         }
