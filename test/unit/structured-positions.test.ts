@@ -595,8 +595,8 @@ rules:
         run.findings.find((f) => f.message === "order violation: $.first must precede $.second"),
       ).toMatchObject({
         locator: { line: 6, docPath: "$.second" },
-        found: "$.first at or after $.second (line 6)",
-        remediation: "Move $.first above $.second (line 6), or change the order constraint.",
+        found: "$.first in $.carriers[1] at or after $.second (line 6)",
+        remediation: "Reorder the carriers at $.carriers[1] and $.carriers[0], or change the order constraint.",
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
