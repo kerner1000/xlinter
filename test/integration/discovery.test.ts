@@ -286,9 +286,9 @@ it("keeps a root with a symlink loop a config error", async () => {
 it("keeps an invalid root path a JSON config error even when stat cannot start", async () => {
   const dir = await targetRepo();
   await writeConfig(dir, "walk", "bad\0root");
-  for (const args of [[], ["--list-targets", "--format", "json"]]) {
-    expect(await configError(dir, "walk", args)).toContain("root does not exist: bad\0root");
-  }
+  expect(await configError(dir, "walk", [])).toContain("root does not exist: bad\\u0000root");
+  const json = await configError(dir, "walk", ["--list-targets", "--format", "json"]);
+  expect(json).toContain("root does not exist: bad\0root");
 });
 
 it("reports a loop in a tracked file's parent instead of returning a partial listing", async () => {

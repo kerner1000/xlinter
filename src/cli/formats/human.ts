@@ -88,7 +88,7 @@ function printable(value: unknown): string {
   return escapeControls(text);
 }
 
-function escapeControls(value: string): string {
+export function escapeControls(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, (character) => {
     const escaped = JSON.stringify(character).slice(1, -1);
     return escaped === character ? `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}` : escaped;
