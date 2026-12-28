@@ -182,6 +182,7 @@ export const nodeTableRule = defineRule<Options>({
                 locator: { ...node.locator, file, nodeId: key },
                 expected: `exactly one node at ${col.path}`,
                 found: "no match",
+                remediation: "Add the missing node to this row or correct the column path to select exactly one node.",
               });
               bound.set(name, "reported");
             }
@@ -194,6 +195,7 @@ export const nodeTableRule = defineRule<Options>({
               locator: { ...node.locator, file, nodeId: key },
               expected: `exactly one node at ${col.path}`,
               found: `${matches.length} nodes`,
+              remediation: "Remove extra matches from this row or narrow the column path to select exactly one node.",
             });
             bound.set(name, "reported");
             continue;
