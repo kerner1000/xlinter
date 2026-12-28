@@ -1,6 +1,11 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { formatHuman } from "../../src/cli/formats/human.js";
+import { aggregate } from "../../src/engine/aggregate.js";
+import { runInstanceForTesting } from "../../src/engine/engine.js";
+import { realServices } from "../../src/engine/services.js";
 import type { Finding, Locator, RunResult } from "../../src/index.js";
+import { nodesRule } from "../../src/rules/nodes/rule.js";
 
 /** A plugin in plain JavaScript can put any value into a field that is typed as a string. */
 type Untyped<T> = { [K in keyof T]?: unknown };
@@ -12,7 +17,7 @@ interface Input {
   reason?: unknown;
 }
 
-function lines({ finding, locator, note, reason }: Input): string[] {
+function example({ finding, locator, note, reason }: Input): RunResult {
   const result = {
     schemaVersion: 1,
     findings: [{
@@ -26,13 +31,68 @@ function lines({ finding, locator, note, reason }: Input): string[] {
     summary: { errors: 1, warns: 0, notes: 0, instances: 1, pass: 0, na: 0, skipped: 0 },
     failed: true,
   };
-  return formatHuman(result as unknown as RunResult).split("\n");
+  return result as unknown as RunResult;
+}
+
+function lines(input: Input): string[] {
+  return formatHuman(example(input)).split("\n");
 }
 
 const nullProto = Object.assign(Object.create(null) as object, { a: 1 });
 const cyclic: Record<string, unknown> = { a: 1 };
 cyclic["self"] = cyclic;
 const no = () => { throw new Error("no"); };
+
+describe("human document locations", () => {
+  it("distinguishes the same unlocatable key across two YAML documents", async () => {
+    const fixture = new URL(
+      "../../src/rules/nodes/fixtures/invalid/order-collection-key-collision/data.yaml",
+      import.meta.url,
+    );
+    const data = await readFile(fixture, "utf8");
+    const root = { absPath: "/virtual", kind: "repo" };
+    const services = realServices();
+    const invocation = await runInstanceForTesting(
+      nodesRule,
+      {
+        id: "local/example", type: "nodes", enabled: true, onEmpty: "na",
+        params: {}, definedIn: "/virtual/.xlinter.yaml",
+      },
+      nodesRule.meta.optionsSchema.parse({
+        parse: "yaml-multi", select: "$", assert: [{ path: "$['[ a ]']", eq: "old" }],
+      }),
+      root,
+      [{ root, relPath: "multi.yaml", absPath: "/virtual/multi.yaml", nodeType: "file" }],
+      { ...services, fs: { ...services.fs, readText: async () => [data, data].join("\n---\n") } },
+    );
+    const result = aggregate([invocation], [], "error");
+    expect(result.findings.map((f) => f.locator)).toEqual([
+      { file: "multi.yaml", docPath: "$['[ a ]']", docIndex: 0 },
+      { file: "multi.yaml", docPath: "$['[ a ]']", docIndex: 1 },
+    ]);
+    expect(formatHuman(result).split("\n").filter((line) => line.startsWith("multi.yaml"))).toEqual([
+      "multi.yaml (document 1): [error] local/example — $['[ a ]'] has the wrong value at $['[ a ]']",
+      "multi.yaml (document 2): [error] local/example — $['[ a ]'] has the wrong value at $['[ a ]']",
+    ]);
+  });
+
+  it("keeps the existing location when a line is available or the index is absent", () => {
+    expect(lines({ locator: { line: 3, docIndex: 1 } })).toEqual(lines({ locator: { line: 3 } }));
+    expect(lines({ locator: { docPath: "$" } })[0]).toBe("a.md: [error] local/r — m at $");
+  });
+
+  it("ignores malformed document indices without coercing them", () => {
+    for (const docIndex of [-1, 0.5, "1", Symbol("bad"), 1n, { toString: no }]) {
+      expect(lines({ locator: { docIndex } })).toEqual(lines({}));
+    }
+  });
+
+  it("keeps the file when a plugin's document index getter throws", () => {
+    const result = example({});
+    Object.defineProperty(result.findings[0]!.locator, "docIndex", { get: no });
+    expect(formatHuman(result)).toBe(formatHuman(example({})));
+  });
+});
 
 const values: [name: string, value: unknown, text: string][] = [
   ["a number", 5, "5"],
