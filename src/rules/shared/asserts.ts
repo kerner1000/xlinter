@@ -287,13 +287,21 @@ function runScan(
         kind: "mismatch",
         message:
           `${prefix}scan set mismatch on ${label} — ` +
-          `missing: [${missing.join(", ")}]; unexpected: [${unexpected.join(", ")}]`,
+          `missing: [${formatScanMembers(missing)}]; unexpected: [${formatScanMembers(unexpected)}]`,
         locator: at(anchor),
-        expected: `{${expected.join(", ")}}`,
-        found: `{${actual.join(", ")}}`,
+        expected: `{${formatScanMembers(expected)}}`,
+        found: `{${formatScanMembers(actual)}}`,
       });
     }
   }
+}
+
+/** Keep simple labels bare, but make member boundaries and empty captures visible. */
+function formatScanMembers(members: readonly string[]): string {
+  return members.map((member) => {
+    const needsQuotes = member === "" || member.trim() !== member || /[,"\\\u0000-\u001f]/.test(member);
+    return needsQuotes ? JSON.stringify(member) : member;
+  }).join(", ");
 }
 
 function runScalarChecks(
