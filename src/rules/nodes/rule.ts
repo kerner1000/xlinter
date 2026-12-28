@@ -135,6 +135,11 @@ function orderRemediation(b: DocNode, a: DocNode, cmp: number): string {
   if (isStrictPrefix(a.order, b.order)) {
     return `Change the order constraint: ${where(b)} is inside ${where(a)} and cannot precede it.`;
   }
+  const beforeCarrier = b.locator.embeddedIn;
+  const afterCarrier = a.locator.embeddedIn;
+  if (beforeCarrier !== undefined && afterCarrier !== undefined && beforeCarrier !== afterCarrier) {
+    return `Reorder the carriers at ${beforeCarrier} and ${afterCarrier}, or change the order constraint.`;
+  }
   return `Move ${where(b)} above ${where(a)}, or change the order constraint.`;
 }
 
@@ -147,12 +152,11 @@ function isStrictPrefix(
 }
 
 /**
- * A node's docPath plus its line, which tells documents of one file apart. The
- * line is left out when it does not show where document order places the node.
+ * The line distinguishes documents in a file. For content decoded through an
+ * alias, the carrier identifies the occurrence and the line points to the anchor.
  */
 function where(n: DocNode): string {
-  const docPath = n.locator.docPath ?? "$";
-  return n.locator.line === undefined || !lineFollowsOrder(n)
-    ? docPath
-    : `${docPath} (line ${n.locator.line})`;
+  const { docPath = "$", line, embeddedIn } = n.locator;
+  if (!lineFollowsOrder(n) && embeddedIn !== undefined) return `${docPath} in ${embeddedIn}`;
+  return line === undefined ? docPath : `${docPath} (line ${line})`;
 }

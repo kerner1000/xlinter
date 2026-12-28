@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
-import { lintProject } from "../../src/engine/engine.js";
+import { lintProject, runInstanceForTesting } from "../../src/engine/engine.js";
+import { realServices } from "../../src/engine/services.js";
 import { nodesRule } from "../../src/rules/nodes/rule.js";
 import { compareDocOrder } from "../../src/structured/doc.js";
 import { parseStructured } from "../../src/structured/parse.js";
@@ -13,6 +14,47 @@ import { runFixtureCase } from "../../src/testing/harness.js";
 const fixtures = new URL("../../src/rules/nodes/fixtures/invalid/", import.meta.url);
 
 describe("nodes order diagnostics", () => {
+  it("distinguishes alias carriers even when both operands have the same inner path", async () => {
+    const root = { absPath: "/virtual", kind: "repo" };
+    const target = { root, relPath: "data.yaml", absPath: "/virtual/data.yaml", nodeType: "file" as const };
+    const services = realServices();
+    const content = "base: &block |\n  port: 80\n  name: web\nitems: [*block, *block]\n";
+    const options = nodesRule.meta.optionsSchema.parse({
+      parse: "yaml",
+      decode: { path: "$.items[*]", as: "yaml" },
+      select: "$",
+      assert: [{ path: "$.port", required: true }],
+      order: [{ before: "$.port", after: "$.name" }, { before: "$.port", after: "$.port" }],
+    });
+    const { findings } = await runInstanceForTesting(
+      nodesRule,
+      {
+        id: "local/order", type: "nodes", enabled: true, onEmpty: "na", params: {},
+        definedIn: "/virtual/.xlinter.yaml",
+      },
+      options, root, [target],
+      { ...services, fs: { ...services.fs, readText: async () => content } },
+    );
+
+    const advice = "Reorder the carriers at $.items[1] and $.items[0], or change the order constraint.";
+    expect(findings).toMatchObject([
+      {
+        kind: "mismatch",
+        message: "order violation: $.port must precede $.name",
+        expected: "$.port before $.name",
+        locator: { line: 3, docPath: "$.name", embeddedIn: "$.items[0]" },
+        found: "$.port in $.items[1] at or after $.name in $.items[0]",
+        remediation: advice,
+      },
+      { remediation: "Change the order constraint: $.port in $.items[0] cannot precede itself." },
+      {
+        found: "$.port in $.items[1] at or after $.port in $.items[0]",
+        remediation: advice,
+      },
+      { remediation: "Change the order constraint: $.port in $.items[1] cannot precede itself." },
+    ]);
+  });
+
   it("points to the winning scalar key when reporting either operand", async () => {
     const { result } = await runFixtureCase(
       nodesRule,
