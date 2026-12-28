@@ -12,6 +12,7 @@
 import { parseArgs } from "node:util";
 import { XlinterConfigError } from "../config/types.js";
 import { describeThrownDetail } from "../rule/describe-thrown.js";
+import { escapeControls } from "./formats/human.js";
 import { formatConfigErrorsJson } from "./formats/json.js";
 import { runLint } from "./commands/lint.js";
 import { runExplain } from "./commands/explain.js";
@@ -186,7 +187,8 @@ main().then(
       } else {
         for (const d of err.details) {
           const where = [d.file, d.path].filter(Boolean).join(" ");
-          process.stderr.write(`config error: ${d.message}${where ? ` (${where})` : ""}\n`);
+          const diagnostic = `config error: ${d.message}${where ? ` (${where})` : ""}`;
+          process.stderr.write(escapeControls(diagnostic) + "\n");
         }
       }
       return exitAfterOutput(2);
