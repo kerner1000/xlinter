@@ -287,10 +287,10 @@ function splitTopLevel(src: string, delim: string): string[] {
 
 /** Find the closing bracket. Every quoted name and literal passes through here. */
 function findClose(src: string, open: number, original: string): number {
-  let quote: string | undefined;
+  let quoteStart: number | undefined;
   for (let j = open + 1; j < src.length; j++) {
     const c = src[j];
-    if (quote !== undefined) {
+    if (quoteStart !== undefined) {
       if (c === "\\") {
         throw new SelectorError(
           "backslashes inside quotes are reserved for a future xlinter version — " +
@@ -300,14 +300,18 @@ function findClose(src: string, open: number, original: string): number {
           j + 1,
         );
       }
-      if (c === quote) quote = undefined;
+      if (c === src[quoteStart]) quoteStart = undefined;
       continue;
     }
     if (c === "'" || c === '"') {
-      quote = c;
+      quoteStart = j;
       continue;
     }
     if (c === "]") return j;
+  }
+  if (quoteStart !== undefined) {
+    const style = src[quoteStart] === "'" ? "single" : "double";
+    throw new SelectorError(`unclosed ${style} quote`, original, quoteStart + 1);
   }
   throw new SelectorError("unclosed '['", original, open + 1);
 }
