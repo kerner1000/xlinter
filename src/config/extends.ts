@@ -83,6 +83,17 @@ function validateLayer(data: unknown, file: string, engineVersion: string): RawC
   }
 }
 
+/** The active stack has distinct realpaths. Only the closing endpoint repeats a file. */
+function describeCycle(stack: string[], repeated: string): string {
+  const chain = [...stack, repeated];
+  const basenames = new Set(stack.map((file) => path.basename(file)));
+  if (basenames.size === stack.length) {
+    return chain.map((file) => path.basename(file)).join(" -> ");
+  }
+  const entryDir = path.dirname(stack[0] ?? repeated);
+  return chain.map((file) => path.relative(entryDir, file)).join(" -> ");
+}
+
 async function loadLayer(
   file: string,
   engineVersion: string,
@@ -98,7 +109,7 @@ async function loadLayer(
   }
   if (stack.includes(real)) {
     throw XlinterConfigError.single(
-      `extends cycle: ${[...stack, real].map((p) => path.basename(p)).join(" -> ")}`,
+      `extends cycle: ${describeCycle(stack, real)}`,
       { file: real },
     );
   }
