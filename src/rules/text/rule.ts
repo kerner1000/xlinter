@@ -107,6 +107,7 @@ export const textRule = defineRule<Options>({
             ctx.report({
               kind: "absence",
               message: `no line matches required pattern /${pattern}/`,
+              remediation: "Add or change a line so it matches the required pattern.",
               locator: { file },
               expected: `a line matching /${pattern}/`,
               found: "no match",
@@ -120,6 +121,7 @@ export const textRule = defineRule<Options>({
             ctx.report({
               kind: "forbidden",
               message: `line matches forbidden pattern /${pattern}/`,
+              remediation: "Remove or change the matching line so it no longer matches the forbidden pattern.",
               locator: { file, line: idx + 1 },
               expected: `no line matching /${pattern}/`,
               found: lines[idx] ?? "",

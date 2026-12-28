@@ -108,13 +108,15 @@ apply-cluster-example-app-prod: example-app-prod-guard
 $ xlinter
 Makefile: [error] local/cluster-bootstrap-applies-traefik-config — no line matches required pattern /^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod/
     expected: a line matching /^apply-cluster-example-app-prod:.*apply-traefik-config-example-app-prod/  found: no match
-    fix: Add the missing required text, or remove the forbidden text; the finding names the exact literal.
+    fix: Add or change a line so it matches the required pattern.
 
 FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 ```
 
 ## Remediation
 
-Add the missing required text, or remove the forbidden text — the finding names the exact
-literal. If a heading legitimately moved, update the instance's `require` list in the same
-change that moves it.
+For `require` and `forbid`, add or remove the literal named in the finding. If a heading
+legitimately moved, update the instance's `require` list in the same change that moves it.
+
+For `requireMatch`, add or change a line to match the pattern. For `forbidMatch`, remove or
+change each matching line. The finding points to the first match.
