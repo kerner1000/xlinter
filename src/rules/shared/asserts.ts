@@ -301,8 +301,11 @@ function runScan(
 /** Keep simple labels bare, but make member boundaries and empty captures visible. */
 function formatScanMembers(members: readonly string[]): string {
   return members.map((member) => {
-    const needsQuotes = member === "" || member.trim() !== member || /[,"\\\u0000-\u001f]/.test(member);
-    return needsQuotes ? JSON.stringify(member) : member;
+    const needsQuotes =
+      member === "" || member.trim() !== member || /[,"\\\u0000-\u001f\u007f\u200b]/.test(member);
+    if (!needsQuotes) return member;
+    // Quote first so literal backslashes stay distinct from these added escapes.
+    return JSON.stringify(member).replaceAll("\u007f", "\\u007f").replaceAll("\u200b", "\\u200b");
   }).join(", ");
 }
 

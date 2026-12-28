@@ -50,4 +50,24 @@ describe("scan.setEq diagnostics", () => {
   it.each(['"quoted"', "a\\b", "a\tb", " padded "])("quotes %j as one member", (value) => {
     expect(scan(value, [])).toMatchObject([{ found: "{" + JSON.stringify(value) + "}" }]);
   });
+
+  it.each([
+    ["U+200B", "ok\u200b", "ok\\u200b"],
+    ["U+007F", "ok\u007f", "ok\\u007f"],
+  ])("distinguishes %s from its literal escape in both sets", (_, invisible, literal) => {
+    const escaped = '"' + literal + '"';
+    const quoted = JSON.stringify(literal);
+    expect(scan(literal, [invisible])).toMatchObject([{
+      message: `scan set mismatch on $.value — missing: [${escaped}]; unexpected: [${quoted}]`,
+      expected: `{${escaped}}`,
+      found: `{${quoted}}`,
+    }]);
+    expect(scan(invisible, [literal])).toMatchObject([{
+      message: `scan set mismatch on $.value — missing: [${quoted}]; unexpected: [${escaped}]`,
+      expected: `{${quoted}}`,
+      found: `{${escaped}}`,
+    }]);
+    expect(scan(invisible, [invisible])).toEqual([]);
+    expect(scan(literal, [literal])).toEqual([]);
+  });
 });
