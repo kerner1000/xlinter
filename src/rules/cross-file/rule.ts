@@ -113,17 +113,18 @@ export const crossFileRule = defineRule<Options>({
     const rightSelected = rightDoc.select(right.select);
     const rightScalars = flattenScalars(rightSelected.flatMap((n) => n.select(right.value)));
     const rightAnchor: Locator = rightSelected[0]?.locator ?? { file: right.file };
+    const required = relation === "memberOf" ? "at least one scalar" : "exactly one scalar";
+    const remediation =
+      `Correct the declaration in the right file or adjust right.select and right.value to yield ${required}.`;
 
     if (rightScalars.length === 0) {
       reportPrerequisite(ctx, [left.file], {
         kind: "absence",
         message: `right value matched nothing (${right.select} then ${right.value} in ${right.file})`,
         locator: { ...rightAnchor, file: right.file },
-        expected:
-          relation === "memberOf"
-            ? `at least one scalar at ${right.value}`
-            : `exactly one scalar at ${right.value}`,
+        expected: `${required} at ${right.value}`,
         found: "no match",
+        remediation,
       });
       return;
     }
@@ -136,8 +137,9 @@ export const crossFileRule = defineRule<Options>({
           `right value ambiguous (${rightScalars.length}): ` +
           `${right.select} then ${right.value} in ${right.file} must yield exactly one scalar`,
         locator: { ...firstRight.locator, file: right.file },
-        expected: `exactly one scalar at ${right.value}`,
+        expected: `${required} at ${right.value}`,
         found: `${rightScalars.length} scalars`,
+        remediation,
       });
       return;
     }
