@@ -1,12 +1,26 @@
 import type { RunResult } from "../../engine/aggregate.js";
 import { joinRootPath } from "../../engine/root-path.js";
+import type { Locator } from "../../rule/types.js";
 import { render } from "../../rules/shared/asserts.js";
+
+function location(file: string, locator: Locator): string {
+  if (locator.line !== undefined) return `${file}:${printable(locator.line)}`;
+  // A JavaScript plugin can supply an unreadable index. Keep the file in that case.
+  let index: number | undefined;
+  try {
+    index = locator.docIndex;
+  } catch {
+    return file;
+  }
+  if (index === undefined || !Number.isSafeInteger(index) || index < 0) return file;
+  return `${file} (document ${index + 1})`;
+}
 
 export function formatHuman(result: RunResult): string {
   const out: string[] = [];
   for (const f of result.findings) {
     const file = f.root !== undefined ? joinRootPath(f.root, f.locator.file) : f.locator.file;
-    const loc = f.locator.line !== undefined ? `${file}:${printable(f.locator.line)}` : file;
+    const loc = location(file, f.locator);
     const docPath = f.locator.docPath ? ` at ${printable(f.locator.docPath)}` : "";
     out.push(`${loc}: [${f.severity}] ${f.ruleId} — ${printable(f.message)}${docPath}`);
     if (f.locator.embeddedIn) {
