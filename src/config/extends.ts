@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { loadMarkdownlintRules } from "../adapters/markdownlint/rule-catalog.js";
+import { describeReadError } from "../rule/parse-error.js";
 import { validateRawConfig } from "./schema.js";
 import { parseEngineRange, satisfies, satisfiesClauses } from "./engine-range.js";
 import { mergeConfigs } from "./merge.js";
@@ -104,8 +105,12 @@ async function loadLayer(
   let real: string;
   try {
     real = await realpath(file);
-  } catch {
-    throw XlinterConfigError.single(`config file not found: ${file}`);
+  } catch (error) {
+    const err = error as NodeJS.ErrnoException;
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") {
+      throw XlinterConfigError.single(`config file not found: ${file}`);
+    }
+    throw XlinterConfigError.single(`cannot resolve config file ${file}: ${describeReadError(err)}`);
   }
   if (stack.includes(real)) {
     throw XlinterConfigError.single(
