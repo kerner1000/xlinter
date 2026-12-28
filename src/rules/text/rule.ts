@@ -36,25 +36,11 @@ const options = z
 
 type Options = z.infer<typeof options>;
 
-/**
- * First occurrence of the literal, with the file's own text. A `\n` also matches
- * CRLF, unless the literal spells out a `\r` and so asks for exact line endings.
- */
-function findLiteral(text: string, literal: string): { index: number; found: string } | undefined {
-  if (!literal.includes("\n") || literal.includes("\r")) {
-    const index = text.indexOf(literal);
-    return index === -1 ? undefined : { index, found: literal };
-  }
-  const lfText = text.replaceAll("\r\n", "\n");
-  const start = lfText.indexOf(literal);
-  if (start === -1) return undefined;
-  const fileOffset = (lfOffset: number): number => {
-    let offset = 0;
-    for (let i = 0; i < lfOffset; i++) offset += text.startsWith("\r\n", offset) ? 2 : 1;
-    return offset;
-  };
-  const index = fileOffset(start);
-  return { index, found: text.slice(index, fileOffset(start + literal.length)) };
+/** Advance by a length in the LF view, counting each CRLF as one code unit. */
+function fileOffset(text: string, length: number, start = 0): number {
+  let offset = start;
+  for (let i = 0; i < length; i++) offset += text.startsWith("\r\n", offset) ? 2 : 1;
+  return offset;
 }
 
 export const textRule = defineRule<Options>({
@@ -72,8 +58,15 @@ export const textRule = defineRule<Options>({
       const file = target.relPath;
       const text = await readTextOrReport(ctx, target);
       if (text === undefined) continue;
+      // Share the LF view across literals. A literal with an explicit CR asks for exact endings.
+      let lfText: string | undefined;
+      const searchText = (literal: string): string => {
+        if (!literal.includes("\n") || literal.includes("\r")) return text;
+        lfText ??= text.replaceAll("\r\n", "\n");
+        return lfText;
+      };
       for (const literal of ctx.options.require) {
-        if (findLiteral(text, literal) === undefined) {
+        if (!searchText(literal).includes(literal)) {
           ctx.report({
             kind: "absence",
             message: `required text ${JSON.stringify(literal)} not found`,
@@ -84,18 +77,22 @@ export const textRule = defineRule<Options>({
         }
       }
       for (const literal of ctx.options.forbid) {
-        const match = findLiteral(text, literal);
-        if (match !== undefined) {
-          let line = 1;
-          for (let i = 0; i < match.index; i++) if (text[i] === "\n") line += 1;
-          ctx.report({
-            kind: "forbidden",
-            message: `forbidden text ${JSON.stringify(literal)} found`,
-            locator: { file, line },
-            expected: `no occurrence of ${JSON.stringify(literal)}`,
-            found: match.found,
-          });
-        }
+        const source = searchText(literal);
+        const start = source.indexOf(literal);
+        if (start === -1) continue;
+        const index = source === text ? start : fileOffset(text, start);
+        const found = source === text
+          ? literal
+          : text.slice(index, fileOffset(text, literal.length, index));
+        let line = 1;
+        for (let i = 0; i < index; i++) if (text[i] === "\n") line += 1;
+        ctx.report({
+          kind: "forbidden",
+          message: `forbidden text ${JSON.stringify(literal)} found`,
+          locator: { file, line },
+          expected: `no occurrence of ${JSON.stringify(literal)}`,
+          found,
+        });
       }
       if (ctx.options.requireMatch.length > 0 || ctx.options.forbidMatch.length > 0) {
         const lines = text.split(/\r?\n/);
