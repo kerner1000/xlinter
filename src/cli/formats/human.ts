@@ -20,9 +20,12 @@ export function formatHuman(result: RunResult): string {
   const out: string[] = [];
   for (const f of result.findings) {
     const file = f.root !== undefined ? joinRootPath(f.root, f.locator.file) : f.locator.file;
-    const loc = location(file, f.locator);
+    const loc = location(escapeControls(file), f.locator);
+    // The file-name rule repeats the basename in its message. Other rules can use multiline text.
+    const message = printable(f.message);
+    const header = f.ruleType === "file-name" ? escapeControls(message) : message;
     const docPath = f.locator.docPath ? ` at ${printable(f.locator.docPath)}` : "";
-    out.push(`${loc}: [${f.severity}] ${f.ruleId} — ${printable(f.message)}${docPath}`);
+    out.push(`${loc}: [${f.severity}] ${f.ruleId} — ${header}${docPath}`);
     if (f.locator.embeddedIn) {
       out.push(`    in embedded content at ${printable(f.locator.embeddedIn)}`);
     }
