@@ -169,11 +169,12 @@ Notes:
 
 - The lens is applied **before** `select`, so `select` addresses nodes inside the embedded
   document. In [node-table](node-table.md) this is what lets rows be selected from it.
-- `decode.required` defaults to `true`: deleting the carrier is an `absence` finding, not a file
-  on which every assertion vacuously passes.
-- A carrier that is not a string is a `mismatch`; embedded content that does not parse is a
-  `parse-error` on the containing file, always at error severity even for a warning-level rule.
-  Neither aborts the run.
+- `decode.required` defaults to `true`. If `decode.path` matches nothing, the rule reports an
+  `absence`. Add a string containing YAML to the outer document or correct the path.
+- A carrier that is not a string is a `mismatch`. Put the YAML in a string, such as a literal
+  block scalar, or point `decode.path` to the intended string.
+- Embedded content that does not parse is a `parse-error` on the containing file, always at error
+  severity even for a warning-level rule. None of these findings aborts the run.
 - Findings inside an embedded document carry `embeddedIn` (the outer path of the carrier) while
   `docPath` stays relative to the embedded document. There it works as a selector, unless a key on
   the path contains a backslash or both quote characters.
