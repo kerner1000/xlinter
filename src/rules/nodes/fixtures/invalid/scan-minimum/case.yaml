@@ -13,9 +13,9 @@ expected:
       kind: absence
       line: 1
       docPath: "$.query"
-      messageIncludes: 'matched 0 time(s), expected at least 1'
+      messageIncludes: 'yielded 0 extractions, expected at least 1'
     - file: data.yaml
       kind: absence
       line: 2
       docPath: "$.args"
-      messageIncludes: 'matched 0 time(s), expected at least 1'
+      messageIncludes: 'yielded 0 extractions, expected at least 1'

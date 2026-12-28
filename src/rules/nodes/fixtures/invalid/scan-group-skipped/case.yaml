@@ -11,4 +11,4 @@ expected:
       kind: absence
       line: 1
       docPath: "$.args"
-      messageIncludes: 'matched 1 time(s), expected at least 2'
+      messageIncludes: 'yielded 1 extraction, expected at least 2'

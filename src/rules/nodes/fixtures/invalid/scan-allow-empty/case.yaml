@@ -12,7 +12,7 @@ expected:
       kind: absence
       line: 1
       docPath: "$.empty"
-      messageIncludes: 'matched 0 time(s), expected at least 1'
+      messageIncludes: 'yielded 0 extractions, expected at least 1'
     - file: data.yaml
       kind: mismatch
       line: 2
