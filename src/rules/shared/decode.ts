@@ -81,6 +81,7 @@ export function applyDecode(
         locator: { file },
         expected: `a string node at ${decode.path}`,
         found: "no match",
+        remediation: "In the outer document, add a string containing YAML or correct decode.path.",
       });
     }
     return undefined;
@@ -98,6 +99,7 @@ export function applyDecode(
           locator,
           expected: "a string scalar to parse",
           found: result.found,
+          remediation: "At the selected node, use a string containing YAML or point decode.path to the intended string.",
         });
       } else {
         report({
