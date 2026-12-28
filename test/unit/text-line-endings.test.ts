@@ -74,6 +74,19 @@ describe("multi-line text literals and CRLF", () => {
   const forbiddenAt = (line: number, found: string) => [{ kind: "forbidden", line, found }];
   const missing = [{ kind: "absence", line: undefined, found: "missing" }];
 
+  it("checks several literals against the same file and reports each original span", async () => {
+    const content = "prefix\r\none\r\ntwo\nthree\r\none\ntwo\nend\r\n";
+    expect(await runText(content, {
+      require: ["prefix\r\none", "one\ntwo", "two\nthree\none", "end"],
+      forbid: ["one\ntwo", "two\nthree\none", "one\r\ntwo\r\n", "three\none\ntwo\n", "end\r\n"],
+    })).toEqual([
+      ...forbiddenAt(2, "one\r\ntwo"),
+      ...forbiddenAt(3, "two\nthree\r\none"),
+      ...forbiddenAt(4, "three\r\none\ntwo\n"),
+      ...forbiddenAt(7, "end\r\n"),
+    ]);
+  });
+
   it.each([
     ["LF", "line one\nline two\n", 1, "line one\nline two"],
     ["CRLF", "line one\r\nline two\r\n", 1, "line one\r\nline two"],
