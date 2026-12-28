@@ -30,11 +30,24 @@ Requires Node >= 22.
 Paths narrow the report to findings in those files or directories. Rules still read their whole
 configured scope, so an index or a cross-file relation sees the files it needs. A rule instance
 whose targets all lie outside the paths reports `n/a`, and a path that does not exist is a usage
-error (exit `2`). xlinter does not expand globs. When passing a file list from git, leave
-deletions out:
+error (exit `2`). xlinter does not expand globs.
+
+To lint changed files except deletions, save this as a Bash script and run it from the repository
+root. Git separates paths with NUL bytes, so spaces, glob characters and newlines stay in the
+same argument. The extra NUL marks a successful diff. If Git fails, the script returns its error
+without running xlinter. If the list is empty, xlinter runs on the full configured scope.
 
 ```bash
-npx xlinter -- $(git diff --name-only --diff-filter=d origin/main...)
+set -o pipefail
+paths=()
+{ git diff -z --name-only --diff-filter=d origin/main... && printf '\0'; } |
+  while IFS= read -r -d '' path; do
+    if [[ -z $path ]]; then
+      npx xlinter -- "${paths[@]}"
+      exit "$?"
+    fi
+    paths+=("$path")
+  done
 ```
 
 A narrowed run does not replace a full one. A finding a change causes in a file it did not touch,
