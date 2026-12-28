@@ -164,10 +164,13 @@ export const crossFileRule = defineRule<Options>({
         locator: { file: left.file },
         expected: `at least one node at ${left.select}`,
         found: "no match",
+        remediation: "Add a matching node to the left file or correct left.select to select at least one node.",
       });
       return;
     }
 
+    const leftValueRemediation =
+      "Correct the selected node in the left file or adjust left.value to yield exactly one scalar per node.";
     for (const node of leftSelected) {
       const nodeId = resolveNodeId(node, left.key);
       const locate = (loc: Locator): Locator => ({
@@ -184,6 +187,7 @@ export const crossFileRule = defineRule<Options>({
           locator: locate(node.locator),
           expected: `exactly one scalar at ${left.value}`,
           found: "no match",
+          remediation: leftValueRemediation,
         });
         continue;
       }
@@ -195,6 +199,7 @@ export const crossFileRule = defineRule<Options>({
           locator: locate(node.locator),
           expected: `exactly one scalar at ${left.value}`,
           found: `${valueScalars.length} scalars`,
+          remediation: leftValueRemediation,
         });
         continue;
       }
