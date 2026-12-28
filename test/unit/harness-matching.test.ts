@@ -181,7 +181,38 @@ describe("fixture finding bipartite matching", () => {
     ]);
     expect(mismatch.problems).toEqual([
       `expected finding not produced: ${JSON.stringify({ file: "a.md", nodeId: "n1", embeddedIn: "$.other" })}`,
-      "unexpected finding: a.md [mismatch] beta detail",
+      'unexpected finding: a.md [mismatch] beta detail (nodeId: "n2", docPath: "$.items[1]")',
+    ]);
+  });
+
+  it("distinguishes unexpected findings on the same line in different carriers", async () => {
+    const actual: ReportInput[] = [
+      {
+        kind: "mismatch",
+        locator: { file: "a.md", line: 1, docPath: "$.port", embeddedIn: "$.items[0]" },
+        message: "wrong port",
+      },
+      {
+        kind: "mismatch",
+        locator: { file: "a.md", line: 1, docPath: "$.port", embeddedIn: "$.items[1]" },
+        message: "wrong port",
+      },
+    ];
+    const { problems } = await run(actual, []);
+    expect(problems).toEqual([
+      'unexpected finding: a.md:1 [mismatch] wrong port (docPath: "$.port", embeddedIn: "$.items[0]")',
+      'unexpected finding: a.md:1 [mismatch] wrong port (docPath: "$.port", embeddedIn: "$.items[1]")',
+    ]);
+  });
+
+  it("shows an empty node ID and quotes the actual locator values", async () => {
+    const { problems } = await run([{
+      kind: "absence",
+      locator: { file: "a.md", nodeId: "", docPath: '$["port"]', embeddedIn: "$.config" },
+      message: "missing port",
+    }], []);
+    expect(problems).toEqual([
+      'unexpected finding: a.md [absence] missing port (nodeId: "", docPath: "$[\\"port\\"]", embeddedIn: "$.config")',
     ]);
   });
 });

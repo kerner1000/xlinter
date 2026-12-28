@@ -117,9 +117,7 @@ export async function runFixtureCase(
     problems.push(`expected finding not produced: ${JSON.stringify(exp)}`);
   }
   for (const f of unmatchedActual) {
-    problems.push(
-      `unexpected finding: ${f.locator.file}${f.locator.line ? `:${f.locator.line}` : ""} [${f.kind}] ${f.message}`,
-    );
+    problems.push(unexpectedFinding(f));
   }
   return { name, dir: caseDir, problems, result };
 }
@@ -178,6 +176,17 @@ function emptyResult(): RunResult {
 
 type ExpectedFinding = z.infer<typeof caseSchema>["expected"]["findings"][number];
 type ActualFinding = RunResult["findings"][number];
+
+function unexpectedFinding(f: ActualFinding): string {
+  const { file, line, nodeId, docPath, embeddedIn } = f.locator;
+  const details: string[] = [];
+  if (typeof nodeId === "string") details.push(`nodeId: ${JSON.stringify(nodeId)}`);
+  if (typeof docPath === "string") details.push(`docPath: ${JSON.stringify(docPath)}`);
+  if (typeof embeddedIn === "string") details.push(`embeddedIn: ${JSON.stringify(embeddedIn)}`);
+  const location = line ? `${file}:${line}` : file;
+  const suffix = details.length ? ` (${details.join(", ")})` : "";
+  return `unexpected finding: ${location} [${f.kind}] ${f.message}${suffix}`;
+}
 
 function matchesExpectedFinding(f: ActualFinding, exp: ExpectedFinding): boolean {
   return (
