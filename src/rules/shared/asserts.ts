@@ -108,6 +108,7 @@ export function runAssertion(
       report({
         kind: "forbidden",
         message: `forbidden value ${a.path} is present`,
+        remediation: "Remove the matching node or correct the selector so it matches no nodes.",
         locator: at(v.locator),
         expected: "absent",
         found: render(v.value),
