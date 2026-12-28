@@ -104,6 +104,7 @@ export const nodeTableRule = defineRule<Options>({
             locator: { file },
             expected: `at least one row at ${o.select}`,
             found: "no rows",
+            remediation: "Add a row that matches select or correct the select expression.",
           });
         }
         continue;
@@ -218,6 +219,7 @@ export const nodeTableRule = defineRule<Options>({
             locator: { ...node.locator, file, nodeId: key },
             expected: `one of: ${Object.keys(o.rows).join(", ")}`,
             found: key,
+            remediation: "Remove the unexpected row or add its key to rows if it belongs in the table.",
           });
         }
       }
@@ -231,6 +233,7 @@ export const nodeTableRule = defineRule<Options>({
             locator: { file, nodeId: expectedKey },
             expected: `a row with ${o.key} = ${JSON.stringify(expectedKey)}`,
             found: "missing",
+            remediation: "Add a row with the expected key or update the corresponding entry in rows.",
           });
         }
       }

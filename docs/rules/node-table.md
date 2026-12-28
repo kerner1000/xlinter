@@ -130,6 +130,9 @@ duplicate key → names the first owner's document path; a required column match
 
 ## Remediation
 
-Fix the named field on the named row. Expectations are bound per key — never copy a value from
-another row to silence a finding; if the row set legitimately changed, update `rows` (and the
-closed world) in the same change.
+If `select` matches no rows, add a matching row or correct the selector. For a missing expected
+row, add a row with the expected key or update its entry in `rows`. With `closedWorld: true`,
+remove an unexpected row or add its key to `rows` if it belongs in the table.
+
+For a field mismatch, fix the named field on the named row. Expectations are bound per key —
+never copy a value from another row to silence a finding.
