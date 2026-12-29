@@ -5,6 +5,7 @@ import { SEVERITIES } from "./report-input.js";
 import type { RuleDescriptor } from "./types.js";
 import { adapterNamed, adapterPrefixOf } from "../adapters/names.js";
 import { resolvePackageSpecifier } from "../config/package-specifier.js";
+import { RULE_TYPE_PATTERN } from "../config/schema.js";
 import { XlinterConfigError, type ResolvedPlugin } from "../config/types.js";
 import { crossFileRule } from "../rules/cross-file/rule.js";
 import { fileNameRule } from "../rules/file-name/rule.js";
@@ -158,6 +159,7 @@ function addRule(
   rule: RuleDescriptor<unknown>,
   configFile?: string,
   source: RuleDescriptor<unknown> = rule,
+  plugin?: string,
 ): void {
   const where = configFile !== undefined ? { file: configFile } : {};
   const at = (name: string, prefix: string): string => {
@@ -186,6 +188,12 @@ function addRule(
     if (adapter !== undefined) {
       throw XlinterConfigError.single(
         `rule alias "${alias}" for "${rule.type}" is reserved for the ${adapter} adapter — choose another alias`,
+        where,
+      );
+    }
+    if (!RULE_TYPE_PATTERN.test(alias)) {
+      throw XlinterConfigError.single(
+        `rule alias "${alias}" for rule "${source.type}"${plugin !== undefined ? ` in plugin "${plugin}"` : ""} must be kebab-case or <specifier>:<kebab-case>`,
         where,
       );
     }
@@ -280,7 +288,7 @@ export async function loadPlugins(
     for (const entry of exported) {
       const rule = validatePluginRule(entry, spec, configFile);
       const type = `${spec}:${rule.type}`;
-      addRule(registry, qualifyRule(rule, type), configFile, rule);
+      addRule(registry, qualifyRule(rule, type), configFile, rule, spec);
     }
   }
 }
