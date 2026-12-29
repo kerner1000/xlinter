@@ -134,5 +134,14 @@ If `select` matches no rows, add a matching row or correct the selector. For a m
 row, add a row with the expected key or update its entry in `rows`. With `closedWorld: true`,
 remove an unexpected row or add its key to `rows` if it belongs in the table.
 
+For a missing column binding, add the node to the row or correct the column path. If some rows
+may omit the node, set `required: false` on the column. For an ambiguous binding, remove extra
+matches or narrow the column path to one node. An optional column still rejects multiple matches.
+The rule binds columns before checking cells, so an optional cell cannot waive a binding error.
+
+For a cell with `absent: true`, remove the matching value or correct the cell's selector so it
+matches nothing in that row. For a named column, correct the column path instead. To allow
+zero matches on that row, set `required: false` on the column as well.
+
 For a field mismatch, fix the named field on the named row. Expectations are bound per key —
 never copy a value from another row to silence a finding.
