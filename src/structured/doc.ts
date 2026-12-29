@@ -128,6 +128,8 @@ export type OrderOf = (path: readonly (string | number)[]) => readonly number[] 
 export interface Embedding {
   /** Outer docPath of the carrier scalar. */
   embeddedIn: string;
+  /** Document containing the carrier in a multi-document file. */
+  carrierDocIndex?: number | undefined;
   /** The carrier's `DocNode.order`; undefined when the carrier has none. */
   orderPrefix: readonly number[] | undefined;
   /** Lines come from somewhere other than the place `orderPrefix` names. */
@@ -151,7 +153,15 @@ interface DocContext {
    * only on decoded documents; stamped onto every finding they produce.
    */
   embeddedIn?: string | undefined;
+  carrierDocIndex?: number | undefined;
   linesApartFromOrder?: boolean | undefined;
+}
+
+// Keep the carrier's document separate from the decoded node's public locator.
+const carrierDocIndices = new WeakMap<DocNode, number>();
+
+export function carrierDocIndex(node: DocNode): number | undefined {
+  return carrierDocIndices.get(node);
 }
 
 /**
@@ -198,6 +208,7 @@ export function makeDoc(
       sourceOf: d.sourceOf,
       docIndex: d.docIndex,
       embeddedIn: embedding?.embeddedIn,
+      carrierDocIndex: embedding?.carrierDocIndex,
       linesApartFromOrder: embedding?.linesApartFromOrder,
     }),
   );
@@ -262,6 +273,7 @@ function makeNode(
       try {
         const inner = parseStructured(ctx.file, value, format, {
           embeddedIn: locator.docPath ?? "$",
+          carrierDocIndex: locator.docIndex,
           orderPrefix: node.order,
           ...(source?.throughAlias || ctx.linesApartFromOrder
             ? { linesApartFromOrder: true }
@@ -292,6 +304,7 @@ function makeNode(
     },
   };
   if (ctx.linesApartFromOrder) linesApartFromOrder.add(node);
+  if (ctx.carrierDocIndex !== undefined) carrierDocIndices.set(node, ctx.carrierDocIndex);
   return node;
 }
 
