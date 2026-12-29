@@ -144,8 +144,10 @@ export const crossFileRule = defineRule<Options>({
       return;
     }
 
-    // `includes` compares with SameValueZero: `===`, except that NaN equals NaN.
+    // Keep duplicates and declaration order for diagnostics. Set.has and Array.includes
+    // both use SameValueZero: `===`, except that NaN equals NaN.
     const rightValues = rightScalars.map((n) => n.value);
+    const members = relation === "memberOf" ? new Set(rightValues) : undefined;
 
     const provenance = ` (from ${right.file} ${firstRight.locator.docPath ?? "$"})`;
     const expectedRendered =
@@ -207,15 +209,15 @@ export const crossFileRule = defineRule<Options>({
       const leftValue = leftNode.value;
       let holds: boolean;
       let message: string;
-      if (relation === "eq") {
-        holds = rightValues.includes(leftValue);
-        message = "left value does not equal the declared right value (relation: eq)";
+      if (members) {
+        holds = members.has(leftValue);
+        message = "left value is not a member of the declared right set (relation: memberOf)";
       } else if (relation === "contains") {
         holds = String(leftValue).includes(String(firstRight.value));
         message = "left value does not contain the declared right value (relation: contains)";
       } else {
         holds = rightValues.includes(leftValue);
-        message = "left value is not a member of the declared right set (relation: memberOf)";
+        message = "left value does not equal the declared right value (relation: eq)";
       }
       if (!holds) {
         ctx.report({

@@ -223,6 +223,27 @@ describe("cross-file rule on cyclic sequences, DAG aliases, and non-finite numbe
     ]);
   });
 
+  it("checks mixed members while reporting the original declarations in order", async () => {
+    const result = await runRule(
+      crossFileRule as RuleDescriptor<unknown>,
+      {
+        "left.yaml": 'v: [2, "2", false, 0, null, .nan]\n',
+        "right.yaml": "v: [false, 2, 2, null, -0.0, .nan]\n",
+      },
+      {
+        left: { file: "left.yaml", parse: "yaml", select: "$.v[*]", value: "$" },
+        right: { file: "right.yaml", parse: "yaml", value: "$.v" },
+        relation: "memberOf",
+      },
+    );
+    expect(result.findings).toMatchObject([{
+      kind: "mismatch",
+      locator: { file: "left.yaml", docPath: "$.v[1]" },
+      expected: "[false,2,2,null,0,NaN] (from right.yaml $.v[0])",
+      found: '"2"',
+    }]);
+  });
+
   it.each([
     { left: ".nan", right: ".nan", equal: true },
     { left: "-0.0", right: "0.0", equal: true },
