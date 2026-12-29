@@ -104,6 +104,14 @@ FAIL: 1 error(s), 0 warning(s) across 1 rule instance(s)
 
 ## Remediation
 
+If the right value is missing or ambiguous, correct the declaration in the right file or adjust
+`right.select` and `right.value`. Across all selected nodes, `eq` and `contains` need exactly one
+scalar. For `memberOf`, supply at least one scalar.
+
+If `left.select` matches nothing, add a matching node to the left file or correct the selector.
+If a selected node yields no scalar or several, correct that node or adjust `left.value` to return
+exactly one scalar per node.
+
 Update the left file's value to agree with the declaration — or correct the declaration in the
 right file if the estate genuinely moved. The finding's `expected` names the declaring file and
 document path, so the fix site is always explicit.
