@@ -237,7 +237,13 @@ so both selectors match at least one node.
 
 Set the named field on the named node to a value satisfying the assertion — the finding's
 `expected`/`found` pair states the exact gap, and its locator carries the document path (and line,
-when the parser can supply one) of the offending node. For `forbidden` findings, remove the field.
+when the parser can supply one) of the offending node.
+
+For `absent: true`, remove the field. For `notContains` or `notMatch`, change the value to remove
+the forbidden substring or avoid the pattern. If a `scan` extraction fails `notContains`, edit
+the source text to remove the forbidden substring from that extraction. Keep a required field
+in place: deleting it produces an `absence` finding.
+
 For an order violation, move the `before` node above the `after` node, or correct the constraint.
 For an `other` finding from an order constraint, write the merged or keyed content at its own place
 in the file, or change the constraint so it does not select unorderable nodes.
