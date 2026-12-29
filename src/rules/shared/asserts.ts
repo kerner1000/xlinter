@@ -280,11 +280,14 @@ function runScan(
     }
   }
   if (scan.setEq !== undefined) {
-    const actual = [...new Set(extractions.map((e) => e.text))].sort();
-    const expected = [...new Set(scan.setEq)].sort();
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-      const missing = expected.filter((x) => !actual.includes(x));
-      const unexpected = actual.filter((x) => !expected.includes(x));
+    const actualSet = new Set(extractions.map((e) => e.text));
+    const expectedSet = new Set(scan.setEq);
+    const actual = [...actualSet];
+    if (actual.length !== expectedSet.size || actual.some((x) => !expectedSet.has(x))) {
+      actual.sort();
+      const expected = [...expectedSet].sort();
+      const missing = expected.filter((x) => !actualSet.has(x));
+      const unexpected = actual.filter((x) => !expectedSet.has(x));
       report({
         kind: "mismatch",
         message:
