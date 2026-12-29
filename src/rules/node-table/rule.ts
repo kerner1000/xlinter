@@ -253,7 +253,8 @@ function runCell(
 ): void {
   let values: readonly DocNode[];
   let label: string;
-  if (Object.hasOwn(o.columns, field)) {
+  const isColumn = Object.hasOwn(o.columns, field);
+  if (isColumn) {
     const binding = bound.get(field);
     if (binding === "reported") return; // binding already reported
     values = binding === undefined ? [] : [binding];
@@ -278,6 +279,9 @@ function runCell(
     return;
   }
   if (checks.absent === true) {
+    const remediation = isColumn
+      ? "Remove the matching value or correct the column path. Set required: false on the column to allow no matches."
+      : "Remove the matching value from this row or correct the selector so it matches no nodes.";
     for (const v of values) {
       report({
         kind: "forbidden",
@@ -285,6 +289,7 @@ function runCell(
         locator: { ...v.locator, file, nodeId: key },
         expected: "absent",
         found: render(v.value),
+        remediation,
       });
     }
     return;

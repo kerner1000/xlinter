@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { nodeTableRule } from "../../src/rules/node-table/rule.js";
-import { runFixtureCase } from "../../src/testing/harness.js";
+import { runFixtureCase, runRuleOnDir } from "../../src/testing/harness.js";
 
 const fixtures = new URL("../../src/rules/node-table/fixtures/", import.meta.url);
 
@@ -41,6 +41,48 @@ it.each([
 
 it("allows an empty selection when onNoRows is pass", async () => {
   expect(await findingsFor("valid/no-rows-pass")).toEqual([]);
+});
+
+it("guides removal of present forbidden cells and accepts a missing cell", async () => {
+  const dir = fileURLToPath(new URL("invalid/threshold-swap", fixtures));
+  const options = nodeTableRule.meta.optionsSchema.parse({
+    parse: "yaml",
+    select: "$.groups[*].rules[*]",
+    key: "$.uid",
+    columns: { threshold: { path: "$.data[1].model.expression" } },
+    rows: {
+      "error-rate": {
+        noDataState: { absent: true },
+        "$.data[0].refId": { absent: true },
+        threshold: { absent: true },
+        missing: { absent: true },
+      },
+    },
+  });
+  const { findings } = await runRuleOnDir(nodeTableRule, dir, options);
+  const cell = { kind: "forbidden", expected: "absent" };
+  const row = { file: "alerts.yaml", nodeId: "error-rate" };
+  const selectorAdvice = "Remove the matching value from this row or correct the selector so it matches no nodes.";
+  expect(findings).toMatchObject([
+    {
+      ...cell,
+      locator: { ...row, docPath: "$.groups[0].rules[0].noDataState", line: 5, column: 22 },
+      found: '"OK"',
+      remediation: selectorAdvice,
+    },
+    {
+      ...cell,
+      locator: { ...row, docPath: "$.groups[0].rules[0].data[0].refId", line: 7, column: 20 },
+      found: '"A"',
+      remediation: selectorAdvice,
+    },
+    {
+      ...cell,
+      locator: { ...row, docPath: "$.groups[0].rules[0].data[1].model.expression", line: 12, column: 27 },
+      found: '"$B >= 10"',
+      remediation: "Remove the matching value or correct the column path. Set required: false on the column to allow no matches.",
+    },
+  ]);
 });
 
 it("keeps the field advice for both swapped cells", async () => {
