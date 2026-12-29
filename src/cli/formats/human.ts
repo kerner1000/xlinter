@@ -30,8 +30,9 @@ export function formatHuman(result: RunResult): string {
       out.push(`    in embedded content at ${printable(f.locator.embeddedIn)}`);
     }
     if (f.expected !== undefined || f.found !== undefined) {
-      const found = escapeControls(printable(f.found ?? "-"));
-      out.push(`    expected: ${printable(f.expected ?? "-")}  found: ${found}`);
+      const expected = displayValue(f.expected);
+      const found = escapeControls(displayValue(f.found));
+      out.push(`    expected: ${expected}  found: ${found}`);
     }
     out.push(`    fix: ${printable(f.remediation)}`);
     if (f.repairHint) out.push(`    run: ${printable(f.repairHint)}`);
@@ -60,6 +61,11 @@ export function formatHuman(result: RunResult): string {
       : `PASS: ${s.instances} rule instance(s) — ${s.pass} pass, ${s.na} n/a, ${s.skipped} skipped, ${s.warns} warning(s)${noteFindings}`,
   );
   return out.join("\n");
+}
+
+/** Show invisible differences in comparisons without escaping multiline messages. */
+function displayValue(value: unknown): string {
+  return printable(value ?? "-").replaceAll("\u200b", "\\u200b").replaceAll("\u007f", "\\u007f");
 }
 
 /** What String() returns for a plain object, or for an array of them. It says nothing of the content. */
