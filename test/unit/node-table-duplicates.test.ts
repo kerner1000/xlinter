@@ -62,6 +62,24 @@ describe("node-table duplicate rows", () => {
     ]);
   });
 
+  it.each([
+    { prefix: "", owner: 1, duplicateLine: 5 },
+    { prefix: "other: true\n---\n", owner: 2, duplicateLine: 7 },
+  ])("identifies a repeated carrier in outer document $owner", async ({ prefix, owner, duplicateLine }) => {
+    const carrier = `payload: |\n  ${row}\n`;
+    const findings = await checkRows(`${prefix}${carrier}---\n${carrier}`, {
+      parse: "yaml-multi",
+      decode: { path: "$.payload", as: "yaml" },
+    });
+    expect(findings).toMatchObject([
+      { ...duplicate, message: `${firstOwner} in $.payload (document ${owner})` },
+    ]);
+    expect(findings[0]?.locator).toEqual({
+      file: "data.yaml", docPath: "$.rules[0]", embeddedIn: "$.payload",
+      line: duplicateLine, column: 11, nodeId: "errors",
+    });
+  });
+
   it("accepts distinct keys at the same path in different documents", async () => {
     const findings = await checkRows(`${row}\n---\nrules: [{uid: warnings}]`, { parse: "yaml-multi" });
     expect(findings).toEqual([]);

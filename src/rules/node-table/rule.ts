@@ -13,7 +13,7 @@ import {
 } from "../shared/asserts.js";
 import { applyDecode, decodeOption } from "../shared/decode.js";
 import { readDocOrReport } from "../shared/read-doc.js";
-import type { DocNode } from "../../structured/doc.js";
+import { carrierDocIndex, type DocNode } from "../../structured/doc.js";
 
 const BARE_FIELD = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
@@ -153,7 +153,8 @@ export const nodeTableRule = defineRule<Options>({
         const key = String(keyValue);
         const first = firstOwner.get(key);
         if (first !== undefined) {
-          const { docPath, docIndex, embeddedIn } = first.locator;
+          const { docPath, embeddedIn } = first.locator;
+          const docIndex = first.locator.docIndex ?? carrierDocIndex(first);
           const carrier = embeddedIn === undefined ? "" : ` in ${embeddedIn}`;
           const document = docIndex === undefined ? "" : ` (document ${docIndex + 1})`;
           ctx.report({
