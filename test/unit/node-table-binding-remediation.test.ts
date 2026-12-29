@@ -46,10 +46,12 @@ it("gives binding advice for optional cells and an ambiguous optional column", a
   ]);
 });
 
-it("keeps cell advice when an optional column is missing or forbidden", async () => {
-  const remediation = nodeTableRule.meta.remediation;
+it("distinguishes missing and forbidden cells in optional columns", async () => {
   expect(await findingsFor("invalid/optional-column-missing")).toMatchObject([
-    { kind: "absence", found: "missing", remediation },
-    { kind: "forbidden", remediation },
+    { kind: "absence", found: "missing", remediation: nodeTableRule.meta.remediation },
+    {
+      kind: "forbidden",
+      remediation: "Remove the matching value or correct the column path. Set required: false on the column to allow no matches.",
+    },
   ]);
 });
