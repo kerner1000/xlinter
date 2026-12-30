@@ -6,15 +6,15 @@ import { runFixtureCase, runRuleOnDir } from "../../src/testing/harness.js";
 
 const fixtures = new URL("../../src/rules/nodes/fixtures/", import.meta.url);
 const path = "$.spec.valuesContent";
-const tableOptions = nodeTableRule.meta.optionsSchema.parse({
+const tableOptions = {
   parse: "yaml", decode: { path, as: "yaml" }, select: "$.services[*]", key: "$.name",
-});
+};
 
 async function check(rule: typeof nodesRule | typeof nodeTableRule, name: string) {
   const dir = fileURLToPath(new URL(`invalid/${name}`, fixtures));
   const result = rule === nodesRule
     ? (await runFixtureCase(nodesRule, dir)).result
-    : await runRuleOnDir(nodeTableRule, dir, tableOptions);
+    : await runRuleOnDir(nodeTableRule, dir, tableOptions, undefined, ["case.yaml"]);
   return result.findings;
 }
 

@@ -9,12 +9,12 @@ const fixture = fileURLToPath(new URL(
 ));
 
 async function check(relation: string, value: string, select = "$.entries[*]") {
-  const options = crossFileRule.meta.optionsSchema.parse({
+  const options = {
     left: { file: "left.yaml", parse: "yaml", select: "$.item", value: "$.ref" },
     right: { file: "right.yaml", parse: "yaml", select, value },
     relation,
-  });
-  return (await runRuleOnDir(crossFileRule, fixture, options)).findings;
+  };
+  return (await runRuleOnDir(crossFileRule, fixture, options, undefined, ["case.yaml"])).findings;
 }
 
 describe("cross-file declaration remediation", () => {

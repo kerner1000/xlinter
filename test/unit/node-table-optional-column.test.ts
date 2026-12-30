@@ -57,7 +57,7 @@ describe("node-table optional columns", () => {
     port: 443
 `,
       async (dir) => {
-        const parsed = nodeTableRule.meta.optionsSchema.parse({
+        const options = {
           parse: "yaml",
           select: "$.services[*]",
           key: "$.name",
@@ -83,9 +83,9 @@ describe("node-table optional columns", () => {
               count: { containsCount: { substring: "a", eq: 1 } },
             },
           },
-        });
+        };
 
-        const result = await runRuleOnDir(nodeTableRule as RuleDescriptor<unknown>, dir, parsed);
+        const result = await runRuleOnDir(nodeTableRule, dir, options);
         expect(result.findings).toHaveLength(8);
         for (const f of result.findings) {
           expect(f.kind).toBe("absence");
@@ -108,7 +108,7 @@ describe("node-table optional columns", () => {
     port: 443
 `,
       async (dir) => {
-        const parsed = nodeTableRule.meta.optionsSchema.parse({
+        const options = {
           parse: "yaml",
           select: "$.services[*]",
           key: "$.name",
@@ -120,9 +120,9 @@ describe("node-table optional columns", () => {
             ambig: { tls: { eq: "strict" } },
             "req-missing": { owner: { eq: "platform" } },
           },
-        });
+        };
 
-        const result = await runRuleOnDir(nodeTableRule as RuleDescriptor<unknown>, dir, parsed);
+        const result = await runRuleOnDir(nodeTableRule, dir, options);
         expect(result.findings).toMatchObject([
           {
             kind: "other",

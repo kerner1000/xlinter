@@ -45,7 +45,7 @@ it("allows an empty selection when onNoRows is pass", async () => {
 
 it("guides removal of present forbidden cells and accepts a missing cell", async () => {
   const dir = fileURLToPath(new URL("invalid/threshold-swap", fixtures));
-  const options = nodeTableRule.meta.optionsSchema.parse({
+  const options = {
     parse: "yaml",
     select: "$.groups[*].rules[*]",
     key: "$.uid",
@@ -58,8 +58,8 @@ it("guides removal of present forbidden cells and accepts a missing cell", async
         missing: { absent: true },
       },
     },
-  });
-  const { findings } = await runRuleOnDir(nodeTableRule, dir, options);
+  };
+  const { findings } = await runRuleOnDir(nodeTableRule, dir, options, undefined, ["case.yaml"]);
   const cell = { kind: "forbidden", expected: "absent" };
   const row = { file: "alerts.yaml", nodeId: "error-rate" };
   const selectorAdvice = "Remove the matching value from this row or correct the selector so it matches no nodes.";

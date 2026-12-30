@@ -26,7 +26,7 @@ describe("absent assertion remediation", () => {
 
   it("reports false and null on the matching row only, skipping rows without either field", async () => {
     const dir = fileURLToPath(new URL("node-table/fixtures/invalid/optional-cell", fixtures));
-    const options = nodeTableRule.meta.optionsSchema.parse({
+    const options = {
       parse: "yaml",
       select: "$.rows[*]",
       key: "$.id",
@@ -34,8 +34,8 @@ describe("absent assertion remediation", () => {
         { path: "$.settings.timeout", absent: true },
         { path: "$.limits[0]", absent: true },
       ],
-    });
-    const result = await runRuleOnDir(nodeTableRule, dir, options);
+    };
+    const result = await runRuleOnDir(nodeTableRule, dir, options, undefined, ["case.yaml"]);
     expect(result.findings).toMatchObject([
       {
         kind: "forbidden", expected: "absent", found: "false", remediation,

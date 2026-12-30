@@ -21,7 +21,7 @@ async function runRule(
     for (const [name, content] of Object.entries(files)) {
       writeFileSync(join(dir, name), content, "utf8");
     }
-    return await runRuleOnDir(rule, dir, rule.meta.optionsSchema.parse(rawOptions));
+    return await runRuleOnDir(rule, dir, rawOptions);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

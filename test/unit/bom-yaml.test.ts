@@ -128,7 +128,7 @@ describe("rules on a file that starts with a byte order mark", () => {
     try {
       writeFileSync(join(dir, file), content);
       const descriptor = rule as RuleDescriptor<unknown>;
-      const result = await runRuleOnDir(descriptor, dir, descriptor.meta.optionsSchema.parse(options));
+      const result = await runRuleOnDir(descriptor, dir, options);
       return result.findings.map((f) => [f.kind, f.locator.line, f.locator.column]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
