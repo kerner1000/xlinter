@@ -182,7 +182,10 @@
                 {
                   "type": "object",
                   "propertyNames": {
-                    "type": "string"
+                    "type": "string",
+                    "not": {
+                      "const": "extends"
+                    }
                   },
                   "additionalProperties": {}
                 }

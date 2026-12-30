@@ -229,7 +229,9 @@ function crashFinding(file: string, message: string, ruleNames: readonly string[
 
 function readMarkdownlintConfig(readConfig: ReadConfig, file: string): Promise<Configuration> {
   const seen = new Set<string>();
-  return readConfig(file, [parseMarkdownlintConfig], {
+  // The parser receives only text. Upstream parses one file before requesting its parent.
+  let currentFile = file;
+  return readConfig(file, [(text) => parseMarkdownlintConfig(text, currentFile)], {
     access(configFile, callback) {
       // Node passes null on success; markdownlint's callback types omit it.
       fs.access(configFile, callback as (error: NodeJS.ErrnoException | null) => void);
@@ -244,13 +246,25 @@ function readMarkdownlintConfig(readConfig: ReadConfig, file: string): Promise<C
         return;
       }
       seen.add(resolved);
+      currentFile = resolved;
       fs.readFile(configFile, "utf8", callback as (error: NodeJS.ErrnoException | null, text: string) => void);
     },
   });
 }
 
-function parseMarkdownlintConfig(text: string): Configuration {
-  const parsed: unknown = parseYaml(text);
+function parseMarkdownlintConfig(text: string, file: string): Configuration {
+  let parsed: unknown;
+  if (file.endsWith(".json")) {
+    // Only JSON whitespace counts as an empty file.
+    if (/^[ \t\r\n]*$/.test(text)) return {};
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      throw new Error(`Invalid JSON. Use a YAML file for # comments. ${(error as Error).message}`);
+    }
+  } else {
+    parsed = parseYaml(text);
+  }
   if (parsed === null) return {};
   if (typeof parsed !== "object" || Object.getPrototypeOf(parsed) !== Object.prototype) {
     throw new Error("markdownlint config must be an object");
