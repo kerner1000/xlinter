@@ -1,0 +1,23 @@
+# Every array is rejected, even a flat or empty one. A match cannot span a synthetic comma.
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", contains: "a,b", regex: '^a,b$' }
+    - { path: "$.args", scan: { extract: '.+', setEq: [a, b] } }
+    - { path: "$.empty", notContains: secret }
+    - { path: "$.groups[*]", notMatch: secret }
+    - { path: "$.mixed[*]", notContains: secret }
+    - { path: "$.members", containsCount: { substring: a, eq: 1 } }
+expected:
+  outcome: error
+  findings:
+    - { file: data.yaml, kind: mismatch, docPath: "$.args", messageIncludes: "cannot be checked as text" }
+    - { file: data.yaml, kind: mismatch, docPath: "$.args", messageIncludes: "cannot be checked as text" }
+    - { file: data.yaml, kind: mismatch, docPath: "$.empty", messageIncludes: "cannot be checked as text" }
+    - { file: data.yaml, kind: mismatch, docPath: "$.groups[0]" }
+    - { file: data.yaml, kind: mismatch, docPath: "$.groups[1]" }
+    - { file: data.yaml, kind: forbidden, docPath: "$.mixed[0]" }
+    - { file: data.yaml, kind: mismatch, docPath: "$.mixed[1]" }
+    - { file: data.yaml, kind: mismatch, docPath: "$.mixed[2]" }
+    - { file: data.yaml, kind: mismatch, docPath: "$.members" }

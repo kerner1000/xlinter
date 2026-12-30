@@ -1,14 +1,13 @@
+# Text checks read scalars. An array is checked per element, by membership or structurally.
 options:
   parse: yaml
   select: "$"
   assert:
-    - { path: "$.args", regex: '^a,,true,2$', containsCount: { substring: ",", eq: 3 } }
-    - { path: "$.empty", regex: '^$' }
-    - { path: "$.nothing", regex: '^null$' }
-    - { path: "$.flag", contains: "false" }
-    - { path: "$.number", regex: '^1$' }
-    - { path: "$.special", regex: '^NaN,Infinity,-Infinity$' }
-    - { path: "$.strings", contains: "a,b" }
+    - { path: "$.scalars[*]", regex: '^(a|null|false|1)$', notContains: "," }
+    - { path: "$.args[0]", required: true }
+    - { path: "$.args[*]", scan: { extract: '.+', setEq: [b, a] } }
+    - { path: "$.args", eq: [a, b], containsElement: b }
+    - { path: "$.empty[*]", regex: never, scan: { extract: '.+', setEq: [] } }
     - { path: "$.env.TOKEN", notContains: secret }
     - { path: "$.env", eq: { TOKEN: public }, enum: [{ TOKEN: public }] }
     - { path: "$.records", containsElement: { toString: x } }

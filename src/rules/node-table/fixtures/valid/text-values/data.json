@@ -1,0 +1,3 @@
+[
+  { "id": "app", "replicas": 3, "args": ["token-b", "token-a"], "env": { "TOKEN": "public" } }
+]

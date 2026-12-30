@@ -57,7 +57,7 @@ export const valueChecks = z.strictObject({
     .optional(),
   /**
    * The value must be an array with an element deep-equal to this. Unlike
-   * `contains`, which stringifies the array and so accepts a prefix of an
+   * `contains`, which reads one string and so accepts a prefix of an
    * element, this respects element boundaries — the difference between
    * accepting and rejecting `…ip=203.0.113.771` for `…ip=203.0.113.77`.
    */
@@ -121,20 +121,15 @@ export function runAssertion(
 
 type LocatedText = { text: string; locator: Locator };
 
-function isTextScalar(value: unknown): boolean {
-  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-
+/** Text checks read scalars only. Joining an array would lose its element boundaries. */
 function assertionText(value: unknown): string | undefined {
-  if (isTextScalar(value)) return String(value);
-  // Only inspect direct elements. Nested arrays (including self-references) fail here.
-  if (Array.isArray(value) && value.every(isTextScalar)) return value.join(",");
-  return undefined;
+  const scalar = value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+  return scalar ? String(value) : undefined;
 }
 
 /** Describe the shape without disclosing the contents of a newly rejected subtree. */
 function unsupportedShape(value: unknown): string {
-  if (Array.isArray(value)) return "array containing a non-scalar";
+  if (Array.isArray(value)) return "array";
   if (value instanceof Date) return "timestamp";
   if (ArrayBuffer.isView(value)) return "binary data";
   if (value instanceof Map) return "ordered map";
@@ -211,9 +206,11 @@ export function runValueChecks(
         kind: "mismatch",
         message: `${prefix}${label} cannot be checked as text`,
         locator: at(v.locator),
-        expected: "a string, number, boolean, null or flat array of these values",
+        expected: "a string, number, boolean or null",
         found: unsupportedShape(value),
-        remediation: "Select a scalar field such as $.env.TOKEN or use a structural check such as eq.",
+        remediation: Array.isArray(value)
+          ? "Select the elements with a wildcard such as $.items[*], or use containsElement for membership or eq for structural equality."
+          : "Select a scalar field such as $.env.TOKEN or use a structural check such as eq.",
       });
       continue;
     }

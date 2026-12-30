@@ -1,0 +1,5 @@
+args: [a, b]
+empty: []
+groups: [[a], [b, c]]
+mixed: [secret, { TOKEN: secret }, [secret]]
+members: !!set { a, b }
