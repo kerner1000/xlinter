@@ -150,6 +150,7 @@ async function runCase(
     exemptions: [],
     adapters: {},
     plugins: [],
+    rootBase: rootDir,
     file: path.join(rootDir, ".xlinter.yaml"),
   };
   const { roots, targets } = await resolveTargets(config);

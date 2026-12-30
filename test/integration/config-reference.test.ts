@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -41,6 +41,97 @@ describe("config file search", () => {
     expect(discoverConfigFile(path.join(dir, "with-config/docs")))
       .toBe(path.join(dir, "with-config/.xlinter.yml"));
     expect(discoverConfigFile(path.join(dir, "without-config/docs"))).toBeUndefined();
+  });
+});
+
+describe("entry config paths", () => {
+  it("uses the first link for inherited roots and exemptions and merges a linked parent once", async () => {
+    const dir = await project({
+      "app/docs/page.md": "",
+      "shared/docs/page.md": "",
+      "shared/preset.yaml": `
+version: 1
+discovery: walk
+roots: [{ path: docs }]
+rules:
+  pair: { type: file-pairing, left: page.md, right: index.md }
+exemptions:
+  - { rule: local/pair, file: page.md, root: docs, reason: Pending index }
+`,
+    });
+    const absolute = path.join(dir, "shared/docs");
+    await writeFile(path.join(dir, "shared/base.yaml"), JSON.stringify({
+      version: 1, extends: ["./preset.yaml", "./alias.yaml"], roots: [{ path: absolute }],
+    }));
+    await symlink("preset.yaml", path.join(dir, "shared/alias.yaml"));
+    await symlink("shared/base.yaml", path.join(dir, "middle.yaml"));
+    await symlink("../middle.yaml", path.join(dir, "app/.xlinter.yaml"));
+
+    const options = { cwd: dir, configFile: "app/.xlinter.yaml" };
+    const result = await lintProject(options);
+    expect(result.notes).toMatchObject([{ root: "docs", message: expect.stringContaining("Pending index") }]);
+    expect(result.findings).toMatchObject([
+      { kind: "absence", root: absolute.split(path.sep).join("/"), locator: { file: "page.md" } },
+    ]);
+    const selected = await lintProject({ ...options, paths: ["app/docs/page.md"] });
+    expect(selected.findings).toEqual([]);
+    expect(selected.notes).toMatchObject([{ root: "docs" }]);
+  });
+
+  it("can keep the old scope with an explicit root beside the target", async () => {
+    const dir = await project({
+      "app/app.md": "",
+      "shared/shared.md": "",
+      "shared/base.yaml": `
+version: 1
+discovery: walk
+roots: [{ path: ../shared }]
+rules:
+  names: { type: file-name, pattern: '^other$', targets: { include: ['*.md'] } }
+`,
+    });
+    await symlink("../shared/base.yaml", path.join(dir, "app/.xlinter.yaml"));
+    const result = await lintProject({ cwd: path.join(dir, "app") });
+    expect(result.findings).toMatchObject([{ root: "../shared", locator: { file: "shared.md" } }]);
+  });
+
+  it("audits an unknown exemption root when its file beside the link is selected", async () => {
+    const dir = await project({
+      "app/other/page.md": "",
+      "shared/base.yaml": `
+version: 1
+discovery: walk
+rules:
+  pair: { type: file-pairing, left: page.md, right: index.md }
+exemptions:
+  - { rule: local/pair, file: page.md, root: other, reason: Pending index }
+`,
+    });
+    await symlink("../shared/base.yaml", path.join(dir, "app/.xlinter.yaml"));
+    const result = await lintProject({ cwd: path.join(dir, "app"), paths: ["other/page.md"] });
+    expect(result.summary.exemptionErrors).toBe(1);
+    expect(result.findings).toContainEqual(expect.objectContaining({
+      ruleType: "exemptions", message: expect.stringContaining('names root "other"'),
+    }));
+  });
+
+  it("keeps the physical parent of an ordinary file reached through a directory link", async () => {
+    const dir = await project({
+      "real/app/base.yaml": "version: 1\ndiscovery: walk\nroots: [{ path: ../docs }]\n",
+      "real/docs/page.md": "",
+    });
+    await symlink("real/app", path.join(dir, "alias"), "dir");
+    await expect(lintProject({ cwd: dir, configFile: "alias/base.yaml" })).resolves.toMatchObject({
+      failed: false,
+    });
+  });
+
+  it("reports an extends cycle through the entry link by physical file", async () => {
+    const dir = await project({ "shared/base.yaml": "version: 1\nextends: [../.xlinter.yaml]\n" });
+    await symlink("shared/base.yaml", path.join(dir, ".xlinter.yaml"));
+    await expect(load(dir)).rejects.toMatchObject({
+      details: [{ file: path.join(dir, "shared/base.yaml"), message: "extends cycle: base.yaml -> base.yaml" }],
+    });
   });
 });
 

@@ -41,12 +41,17 @@ export async function loadConfig(
 ): Promise<ResolvedConfig> {
   const layers: RawConfig[] = [];
   const visited = new Set<string>();
-  await loadLayer(path.resolve(entryFile), engineVersion, [], visited, layers);
+  const entry = path.resolve(entryFile);
+  await loadLayer(entry, engineVersion, [], visited, layers);
+  // Follow directory links, but keep the project beside the first link to the config file.
+  const rootBase = await realpath(path.dirname(entry)).catch((error: NodeJS.ErrnoException) => {
+    throw XlinterConfigError.single(`cannot resolve config directory for ${entry}: ${describeReadError(error)}`);
+  });
   const hasOverrides = layers.some((l) => Object.keys(l.adapters.markdownlint?.rules ?? {}).length > 0);
   const lookup = hasOverrides
     ? await loadMarkdownlintRules().catch((e: unknown) => e instanceof Error ? e : new Error(String(e)))
     : undefined;
-  const resolved = mergeConfigs(layers, lookup instanceof Error ? undefined : lookup);
+  const resolved = mergeConfigs(layers, rootBase, lookup instanceof Error ? undefined : lookup);
   // An unavailable dependency belongs to the adapter's onUnavailable policy at lint time.
   if (lookup instanceof Error && resolved.adapters.markdownlint) {
     resolved.adapters.markdownlint.catalogError = lookup;

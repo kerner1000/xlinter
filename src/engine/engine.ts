@@ -109,16 +109,15 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
   const inPaths = await lintPathMatcher(opts.paths, cwd, roots);
 
   // An exemption's root resolves like the configured roots, from the entry config's directory.
-  const configDir = path.dirname(config.file);
   const exemptions = config.exemptions.map((ex): ResolvedExemption => {
     const rootName =
-      ex.root === undefined ? undefined : rootPaths.get(path.resolve(configDir, ex.root));
+      ex.root === undefined ? undefined : rootPaths.get(path.resolve(config.rootBase, ex.root));
     return rootName === undefined ? ex : { ...ex, rootName };
   });
   /** The directories an entry's file is relative to; an unknown root stands for its own path. */
   const exemptionDirs = (ex: ResolvedExemption): string[] =>
     ex.root !== undefined && ex.rootName === undefined
-      ? [path.resolve(configDir, ex.root)]
+      ? [path.resolve(config.rootBase, ex.root)]
       : roots
           .filter((r) => ex.root === undefined || rootPaths.get(r.absPath) === ex.rootName)
           .map((r) => r.absPath);

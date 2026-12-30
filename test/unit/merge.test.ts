@@ -6,7 +6,8 @@ import { validateRawConfig } from "../../src/config/schema.js";
 import { XlinterConfigError, type RawConfig } from "../../src/config/types.js";
 
 const lookup = await loadMarkdownlintRules();
-const mergeConfigs = (layers: readonly RawConfig[]) => merge(layers, lookup);
+const mergeConfigs = (layers: readonly RawConfig[], rootBase = "/cfg") =>
+  merge(layers, rootBase, lookup);
 
 function layer(partial: Partial<RawConfig> & { file: string }): RawConfig {
   return {
@@ -198,7 +199,7 @@ describe("mergeConfigs — list and adapter merging", () => {
     const resolved = mergeConfigs([
       layer({ file: path.resolve("preset", "base.yaml"), roots: [presetRoot, otherPresetRoot] }),
       layer({
-        file: path.join(entryDir, ".xlinter.yaml"),
+        file: path.resolve("shared", ".xlinter.yaml"),
         roots: [
           { path: "./a/", kind: "entry" },
           { path: path.join(entryDir, "a"), kind: "entry" },
@@ -206,7 +207,7 @@ describe("mergeConfigs — list and adapter merging", () => {
           { path: "unused/../b", kind: "entry" },
         ],
       }),
-    ]);
+    ], entryDir);
     expect(resolved.roots).toEqual([presetRoot, otherPresetRoot, entryRoot]);
   });
 

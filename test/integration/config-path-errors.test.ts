@@ -44,6 +44,15 @@ it.each(["missing.yaml", "file/child.yaml"])("keeps the missing path diagnostic 
   await checkError(cwd, entry, `config file not found: ${path.join(cwd, entry)}`);
 });
 
+it("reports a broken entry link by the path selected", async () => {
+  const cwd = await project();
+  await symlink("missing.yaml", path.join(cwd, ".xlinter.yaml"));
+  await checkError(cwd, ".xlinter.yaml", `config file not found: ${path.join(cwd, ".xlinter.yaml")}`);
+  await writeFile(path.join(cwd, ".xlinter.yml"), "version: 1\n");
+  const { stdout } = await run(process.execPath, [cli, "validate-config", "--format", "json"], { cwd });
+  expect(JSON.parse(stdout)).toMatchObject({ valid: true, file: path.join(cwd, ".xlinter.yml") });
+});
+
 it("resolves a working config symlink to its target", async () => {
   const cwd = await project();
   const file = path.join(cwd, "config.yaml");

@@ -30,7 +30,6 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
   targets: Target[];
   rootPaths: Map<string, string>;
 }> {
-  const baseDir = path.dirname(config.file);
   const roots: TargetRoot[] = [];
   const targets: Target[] = [];
   const rootPaths = new Map<string, string>();
@@ -39,7 +38,7 @@ export async function resolveTargets(config: ResolvedConfig): Promise<{
   const ig = ignoreFactory().add(config.ignore);
 
   for (const rootSpec of config.roots) {
-    const absPath = path.resolve(baseDir, rootSpec.path);
+    const absPath = path.resolve(config.rootBase, rootSpec.path);
     const rootStat = await stat(absPath).catch((error: unknown) => {
       // Node rejects NUL before the filesystem can return an errno.
       if (isMissing(error) || absPath.includes("\0")) return undefined;
