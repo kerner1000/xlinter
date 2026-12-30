@@ -50,6 +50,19 @@ root, `.git/info/exclude`, and Git's global excludes file.
 These `.gitignore` patterns are always case-sensitive, regardless of the filesystem or Git's
 `core.ignorecase` setting. For example, `README.md` leaves `readme.md` in the target list.
 
+In 0.7, xlinter checks each pattern in `ignore`, `targets.include`, `targets.exclude` and the
+`index-completeness` rule's `scope.include` and `scope.exclude` when loading a config. In 0.6,
+validation could accept a pattern that would fail to compile during discovery or lint.
+Now even a negated pattern in an unused or overridden rule can cause a config error.
+This applies to empty roots and to presets whose rules you disable.
+
+If compilation fails, commands that load the config, including `validate-config`, lint and
+`--list-targets`, exit with code 2. `lintProject` rejects with `XlinterConfigError`.
+Correct or remove the pattern at
+the reported zero-based index in the named file, or upgrade to a corrected preset. For example,
+use `[a-z].md` to match a single letter before `.md`. A walk still skips patterns it cannot
+compile in a repository's own `.gitignore` and applies the remaining patterns.
+
 Within a root, a regular file and each symlink to it are separate targets. A rule matching both
 names checks both. A lint path naming just one selects findings for that name. When paths in
 several roots resolve to the same file, the first root with a non-ignored path owns the file.
