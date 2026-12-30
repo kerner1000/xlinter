@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { MarkdownlintRuleLookup } from "../adapters/markdownlint/rule-catalog.js";
 import type { Severity } from "../rule/types.js";
+import { validatePatterns, validateScope } from "./patterns.js";
 import type {
   RawConfig,
   ResolvedConfig,
@@ -49,6 +50,7 @@ export function mergeConfigs(
   let markdownlint: Omit<ResolvedMarkdownlintAdapterConfig, "rules"> | undefined;
 
   for (const layer of layers) {
+    validatePatterns(layer.ignore, layer.file, "ignore");
     if (layer.discovery !== undefined) {
       discovery = layer.discovery;
       discoveryDefinedIn = layer.file;
@@ -82,7 +84,14 @@ export function mergeConfigs(
       const id = name.includes("/") ? name : `${layer.namespace}/${name}`;
       const existing = rules.get(id);
 
-      if (entry === "off") {
+      // Check each declaration while its file, original name and inherited type
+      // are known, before a later layer can replace or disable it.
+      if (entry !== "off") {
+        validateScope(entry.targets, layer.file, `rules.${name}.targets`);
+        if ((entry.type ?? existing?.type) === "index-completeness") {
+          validateScope(entry.params["scope"], layer.file, `rules.${name}.scope`);
+        }
+      } else {
         if (existing) existing.enabled = false;
         else {
           unmatchedOff.set(id, layer.file);

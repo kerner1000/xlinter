@@ -4,6 +4,7 @@ import { lstat, readdir, realpath, readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import ignoreFactory, { type Ignore } from "ignore";
+import { canCompilePattern } from "../config/patterns.js";
 import type { ResolvedConfig } from "../config/types.js";
 import { XlinterConfigError } from "../config/types.js";
 import { describeReadError } from "../rule/parse-error.js";
@@ -256,27 +257,10 @@ async function withGitignore(inherited: Ignore, dirAbs: string, dirRel: string):
   const valid = patterns
     .map(stripTrailingSpaces)
     .flatMap((line) => rebasePattern(line, depth))
-    .filter(canCompilePattern);
+    .filter((pattern) => canCompilePattern(pattern, { ignorecase: false }));
   return ignoreFactory({ ignorecase: false })
     .add(inherited)
     .add(valid);
-}
-
-/**
- * `ignore` compiles each rule's RegExp lazily on first match and can throw SyntaxError on
- * Git-accepted patterns (e.g. inverted non-ASCII/punctuation ranges or odd trailing backslashes).
- * Probe each rule individually via `.test("a")` — unlike `.ignores("a")`, `.test` sets
- * `checkUnignored = true`, forcing negated (`!`) rules to compile too — and drop uncompilable
- * rules as non-matching so valid sibling patterns still apply.
- */
-function canCompilePattern(pattern: string): boolean {
-  try {
-    ignoreFactory({ ignorecase: false }).add(pattern).test("a");
-    return true;
-  } catch (error) {
-    if (error instanceof SyntaxError) return false;
-    throw error;
-  }
 }
 
 /**
