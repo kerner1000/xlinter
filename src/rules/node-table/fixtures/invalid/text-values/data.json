@@ -1,0 +1,3 @@
+[
+  { "id": "app", "env": { "TOKEN": "secret", "toString": "x" }, "args": [{ "toString": "x" }] }
+]

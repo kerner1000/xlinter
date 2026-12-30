@@ -47,6 +47,8 @@ plus any of these checks:
 | `containsElement` | any       | the value is not an array holding a deep-equal element | `absence`    |
 | `scan`            | `object`  | extraction-based checks fail (see below)               | varies       |
 
+For unsupported inputs, even a negative check reports a `mismatch`. See [Text assertions](#text-assertions).
+
 Evaluation notes:
 
 - Selectors use the owned JSONPath subset: `$` (root), `.name` / `['name']` (named child),
@@ -72,10 +74,10 @@ Evaluation notes:
   where the file is a `parse-error`. It takes no column in findings or in YAML error messages. This
   covers only the first character of the file. A mark elsewhere, including at the start of a string
   read with `decode`, takes a column and can make the YAML invalid.
-- `scan` requires `extract`, a regex applied globally to each value matched by the assertion's
+- `scan` requires `extract`, a regex applied globally to each supported value matched by the assertion's
   `path`. `each` and `first` accept `eq`, `regex`, `enum`, `contains` and `notContains`. They
   compare the extracted text, so `eq` and the entries of `enum` must be strings.
-- For each selected node, `scan` collects extractions across all values matched by the assertion's
+- For each selected node, `scan` collects extractions across supported values matched by the assertion's
   `path`. It keeps each regex match in full by default (`group: 0`). If the chosen capture group
   did not participate in a match, `scan` skips that match. It yields no extraction and does
   not count toward `minCount`. An empty capture counts as one extraction unless you use `split`.
@@ -118,13 +120,6 @@ Evaluation notes:
   config, so different integers can compare equal. This also applies to number literals in selector
   filters. For such an id, write it as a quoted string on both sides: in the target file and in the
   config.
-- `regex`, `contains`, `notContains`, `notMatch`, `containsCount` and `scan` read each value as
-  text, converted with JavaScript `String()`. This is the stringified value. A finding that shows
-  the value shows it as JSON, so the two can differ. A string is read unchanged, and a number,
-  boolean or `null` as JavaScript prints it (`1.0` is `1`). An array is read as its elements joined
-  by commas, without brackets or quotes: `[a, b, [c, d]]` is `a,b,c,d`, and a `null` element is
-  empty text. A mapping such as `{ name: example-app }` is read as `[object Object]`, not as its
-  fields, so point `path` at a scalar inside it.
 - `containsCount` counts non-overlapping occurrences in the stringified value. For example,
   `aa` occurs once in `aaa` and twice in `aaaa`.
 - A file that cannot be read or parsed, such as a dangling symlink or a YAML alias without an
@@ -137,6 +132,36 @@ Evaluation notes:
   the array, so it accepts `…ip=203.0.113.771` for an expected `…ip=203.0.113.77`.
   Object key order does not affect `eq`, `enum`, or `containsElement`; array order and scalar
   types remain significant.
+
+## Text assertions
+
+`regex`, `contains`, `notContains`, `notMatch`, `containsCount` and `scan` read strings unchanged.
+Numbers, booleans and `null` use JavaScript `String()` (`1.0` becomes `1`, `null` becomes `null`).
+A flat array of these scalars is still one comma-separated string. A null element contributes
+empty text, so `[a, null, true, 2]` becomes `a,,true,2`. A finding can show the original value
+as JSON even when the check uses this string.
+
+Each unsupported value produces one `mismatch` per assertion, even with multiple text checks.
+`eq`, `enum` and `containsElement` still compare structured values independently. With mixed input,
+`scan` applies all its checks to the supported values in selection order. If every selected value
+is unsupported, it reports only the input mismatches. A path matching nothing still gives an
+empty collection for `scan` unless a failed presence check stops the assertion.
+
+### Migrating from 0.6
+
+- A mapping used to match as `[object Object]`, so `notContains: secret` could miss a nested
+  value. Select `$.env.TOKEN` instead of `$.env`. Arrays of mappings and nested arrays used to
+  flatten into comma-separated text. Select `$.items[*].name` or `$.groups[*][*]` to check each value.
+  For cyclic containers, select a scalar outside the cycle.
+- For YAML `!!set` and `!!omap`, use a plain list of scalars to check members as text.
+  For `!!timestamp` and `!!binary`, supply untagged quoted text in the intended format. Checks previously
+  used local time or decoded bytes.
+- A `scan` that used to report an exemptible `absence` can now report a `mismatch`.
+  Correct the selector and remove any exemption that no longer suppresses an absence.
+  An unused exemption fails the audit.
+- A `toString` key could cause a rule-wide error. The mismatch now follows the offending file
+  and configured severity. A narrowed run or a warning-level rule can therefore pass.
+  Use `severity: error` and lint the full scope for a repository-wide gate.
 
 ## Embedded documents (`decode`)
 

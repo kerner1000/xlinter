@@ -47,7 +47,10 @@ To check a document field with that name, use the cell selector `$['__proto__']`
 
 Value checks are the shared assertion vocabulary (`eq`, `regex`, `enum`, `contains`,
 `notContains`, `notMatch`, `containsCount`, `containsElement`, `scan`, `absent`) — see
-[nodes](nodes.md).
+[nodes](nodes.md). In both `common` and row cells, [text assertions](nodes.md#text-assertions)
+accept scalars and flat arrays of scalars. A mapping, nested array or unsupported tagged object
+produces a `mismatch` on the row. When migrating from 0.6, point the assertion, cell selector
+or named column's `path` at a scalar such as `$.env.TOKEN`.
 
 Integers beyond 9007199254740991 (2^53 - 1) in magnitude may be rounded, in target files and in the
 config, so different integers can compare equal, also as row keys. For such an id, write it as a

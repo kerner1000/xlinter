@@ -1,0 +1,15 @@
+options:
+  parse: yaml
+  select: "$"
+  assert:
+    - { path: "$.args", regex: '^a,,true,2$', containsCount: { substring: ",", eq: 3 } }
+    - { path: "$.empty", regex: '^$' }
+    - { path: "$.nothing", regex: '^null$' }
+    - { path: "$.flag", contains: "false" }
+    - { path: "$.number", regex: '^1$' }
+    - { path: "$.special", regex: '^NaN,Infinity,-Infinity$' }
+    - { path: "$.strings", contains: "a,b" }
+    - { path: "$.env.TOKEN", notContains: secret }
+    - { path: "$.env", eq: { TOKEN: public }, enum: [{ TOKEN: public }] }
+    - { path: "$.records", containsElement: { toString: x } }
+expected: {}

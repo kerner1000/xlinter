@@ -1,0 +1,18 @@
+options:
+  parse: json
+  select: "$[*]"
+  key: "$.id"
+  columns:
+    payload: { path: "$.args" }
+  common:
+    - { path: "$.env", notContains: secret }
+  rows:
+    app:
+      payload: { scan: { extract: 'token', minCount: 1 } }
+      env: { contains: TOKEN }
+expected:
+  outcome: error
+  findings:
+    - { file: data.json, kind: mismatch, nodeId: app, docPath: "$[0].env", messageIncludes: "$.env" }
+    - { file: data.json, kind: mismatch, nodeId: app, docPath: "$[0].args", messageIncludes: 'column "payload"' }
+    - { file: data.json, kind: mismatch, nodeId: app, docPath: "$[0].env", messageIncludes: "$.env" }
