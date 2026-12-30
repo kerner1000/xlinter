@@ -29,6 +29,68 @@ const ruleEntry = z
     onEmpty: z.enum(["na", "warn", "error"]).optional(),
   });
 
+// Inspect the original mapping so an alias of the rule itself points back to this entry.
+// After Zod copies the entry the same edge would look like a reference to a new object.
+const ruleSetting = z.preprocess((entry, ctx) => {
+  if (entry !== null && typeof entry === "object") {
+    const path = optionCyclePath(entry);
+    if (path) {
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: "cyclic rule option - replace the recursive alias with a finite value",
+      });
+    }
+  }
+  return entry;
+}, configMapping(z.union([ruleEntry, z.literal("off")])));
+
+// YAML !!omap and !!set may contain aliases even where Object.entries sees no keys.
+function* children(value: object): Generator<[string | number, unknown]> {
+  if (Array.isArray(value)) {
+    yield* value.entries();
+  } else if (value instanceof Map) {
+    let index = 0;
+    for (const [key, item] of value) {
+      yield [`key[${index}]`, key];
+      yield [typeof key === "string" ? key : index, item];
+      index++;
+    }
+  } else if (value instanceof Set) {
+    let index = 0;
+    for (const item of value) yield [index++, item];
+  } else if (!ArrayBuffer.isView(value)) {
+    yield* Object.entries(value);
+  }
+}
+
+/** Only an edge back to the current path closes a cycle. Visit shared subtrees once. */
+function optionCyclePath(entry: object): (string | number)[] | undefined {
+  const state = new Map<object, "active" | "done">([[entry, "active"]]);
+  const stack = [{ value: entry, iterator: children(entry) }];
+  const path: (string | number)[] = [];
+  for (;;) {
+    const frame = stack.at(-1);
+    if (!frame) return undefined;
+    const next = frame.iterator.next();
+    if (next.done) {
+      state.set(frame.value, "done");
+      stack.pop();
+      path.pop();
+      continue;
+    }
+    const [key, value] = next.value;
+    if (frame.value === entry && typeof key === "string" && CONTROL_KEYS.has(key)) continue;
+    if (value === null || typeof value !== "object") continue;
+    const seen = state.get(value);
+    if (seen === "active") return [...path, key];
+    if (seen === "done") continue;
+    state.set(value, "active");
+    path.push(key);
+    stack.push({ value, iterator: children(value) });
+  }
+}
+
 // A key containing "/" names a full instance ID, so an adapter's prefix would make an instance
 // whose ID collides with the adapter's findings.
 const ruleKey = z.string().refine((key) => adapterPrefixOf(key) === undefined, {
@@ -71,7 +133,7 @@ export const rawConfigSchema = z.strictObject({
   discovery: z.enum(["auto", "tracked", "walk"]).optional(),
   ignore: z.array(z.string()).default([]),
   // Input defaults survive JSON Schema conversion when a mapping uses preprocessing.
-  rules: configMapping(z.record(ruleKey, configMapping(z.union([ruleEntry, z.literal("off")])))).prefault({}),
+  rules: configMapping(z.record(ruleKey, ruleSetting)).prefault({}),
   exemptions: z
     .array(
       z.strictObject({
