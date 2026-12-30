@@ -368,11 +368,13 @@
       "properties": {
         "left": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "^(?!\\.{1,2}$)[^/\\\\]*$"
         },
         "right": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "^(?!\\.{1,2}$)[^/\\\\]*$"
         },
         "bidirectional": {
           "default": true,
