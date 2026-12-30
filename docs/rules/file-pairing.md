@@ -9,8 +9,9 @@ defaultSeverity: error
 
 Checks that two named sibling files co-exist in the same directory: wherever a matched file with the
 `left` basename exists, a file with the `right` basename must sit next to it. With `bidirectional`
-(the default) the requirement also runs the other way, so the pair can never drift apart. A directory
-with the sibling's name does not satisfy the pairing.
+(the default) the requirement also runs the other way. The directory entry must have the exact
+expected spelling, even on a case-insensitive volume. A regular file or a symlink chain ending at
+a regular file satisfies the check. A directory or a link to one fails.
 
 ## Why
 
@@ -27,9 +28,12 @@ into a finding.
 | `right`         | `string`  | —       | Required. Basename that must co-exist in the same directory. |
 | `bidirectional` | `boolean` | `true`  | Also require `left` wherever a matched `right` exists.       |
 
-The instance's `targets` patterns decide which files are inspected as anchors; the expected sibling
-is then checked on disk directly, so it does not itself need to match the target patterns. For the
-bidirectional direction to trigger, files with the `right` basename must be included in `targets`.
+Use plain basenames like `.gitignore` or `config.test.yaml`. Both options reject `/`, `\`,
+and the names `.` and `..`.
+
+The instance's `targets` patterns select anchors. Include the `right` basename to trigger the
+reverse check. The rule looks up each expected sibling on disk even when that sibling falls
+outside the target set. It caches the directory listing for the current run.
 
 ## Examples
 
@@ -64,3 +68,21 @@ the exact root-relative path to create). When `found` is `directory`, a director
 rename or remove it first. If the pair was intentionally removed, remove both halves
 in the same change; if a whole directory is genuinely exempt, exclude it via the instance's
 `targets.exclude` patterns.
+
+## Migrating from 0.6
+
+- Previously, paths in `left` could silently disable the check and paths in `right` could reach
+  other directories. Lint and `validate-config` now exit 2 at the offending option. Move directory
+  selection into `targets` and use a separate check for cross-directory requirements.
+- A name that passed through filesystem case or Unicode normalization rules can now fail.
+  Rename the entry to the exact spelling in `expected`, using a temporary name for a case-only
+  rename if needed.
+- A symlink used to pass regardless of its destination. Repair dangling links and loops, and
+  repoint links to directories or devices. Ensure the target exists in CI even if it lives
+  outside the checkout. An `inaccessible` finding means the check could not inspect the path.
+  Allow listing the anchor directory and traversing the path through any links.
+- Review exemptions on the anchor. A previously stale exemption can now suppress a new
+  `absence` finding.
+- Use `lintProject` or `runRuleOnDir` to run this built-in. Calling its `check` directly
+  with a custom filesystem that provides only `stat` and `readText` now raises
+  `UnavailableError` when the rule needs a directory listing.
