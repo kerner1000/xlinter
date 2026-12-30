@@ -5,6 +5,32 @@ checkout. Pushing tag `v<version>` runs `.github/workflows/release.yml`, which s
 through trusted publishing, with no long-lived token. Nothing is public until a maintainer approves it
 with 2FA, and the published version carries a provenance attestation naming the commit.
 
+## Compatibility and migrations
+
+Before choosing a version, compare the proposed release commit with the previous release tag.
+Check rule type IDs, config keys and their meaning, finding fields, JSON output (including
+`schemaVersion`), exit codes and the public plugin and testing APIs. Even a bug fix can change
+which files get linted, reject previously valid input or make a failing check pass.
+
+Confirm that a patch preserves compatibility. An incompatible change requires the next minor
+version before 1.0 and a major bump from 1.0 onward.
+
+Keep `v0.6.0` at `c9994df`. Compatible fixes can ship in 0.6.x. The incompatible changes planned in
+[#328](https://github.com/kerner1000/xlinter/issues/328) target 0.7.0.
+
+Write migration notes for each incompatible change in the actual release diff. Identify affected
+configurations or callers, describe the old and new behavior, and give concrete steps to migrate.
+
+For example, if the release includes [#247](https://github.com/kerner1000/xlinter/pull/247),
+check YAML targets that mix numeric or boolean keys with their string spellings across nested
+merges. In [#237](https://github.com/kerner1000/xlinter/issues/237), `mid` inherits `80: old`
+and overrides it with `"80": new`. When `top` merges `mid`, 0.6.0 reads `old` at `$.top['80']`.
+The change preserves the explicit override, so the rule sees `new`. Use the same key
+spelling in the anchor and override (for example, `"80"` in both) and recheck assertions on
+the inherited value.
+
+## Release workflow
+
 The `build` job runs `npm run prepublishOnly`. `scripts/check-publish-source.mjs` refuses anything but a
 checkout with no local changes at the commit tag `v<version>` names, with that commit on `main`, both in
 the repository `repository.url` declares. `npm run verify` then rebuilds `dist/` from empty and runs the
