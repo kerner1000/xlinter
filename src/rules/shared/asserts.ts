@@ -23,7 +23,7 @@ export const scalarChecks = z.strictObject({
 });
 export type ScalarChecks = z.infer<typeof scalarChecks>;
 
-export const scanSchema = z.strictObject({
+const scanOptions = z.strictObject({
   /** Applied globally over the string value of every selected node. */
   extract: regexString,
   /** Capture group of each match to keep (0 = whole match). */
@@ -40,6 +40,20 @@ export const scanSchema = z.strictObject({
   minCount: z.number().int().min(0).optional(),
   allowEmpty: z.boolean().default(false),
 });
+
+function scanMinimum(scan: z.infer<typeof scanOptions>): number {
+  return scan.minCount ??
+    ((scan.each !== undefined || scan.first !== undefined) && !scan.allowEmpty ? 1 : 0);
+}
+
+export const scanSchema = scanOptions.refine(
+  (scan) =>
+    scanMinimum(scan) > 0 ||
+    scan.setEq !== undefined ||
+    (scan.each !== undefined && Object.keys(scan.each).length > 0) ||
+    (scan.first !== undefined && Object.keys(scan.first).length > 0),
+  { message: "Add a check to each or first, specify setEq, or require an extraction with minCount: 1." },
+);
 
 export const valueChecks = z.strictObject({
   required: z.boolean().optional(),
@@ -63,11 +77,20 @@ export const valueChecks = z.strictObject({
    */
   containsElement: z.unknown().optional(),
   scan: scanSchema.optional(),
+}).refine((checks) => !(checks.required === true && checks.absent === true), {
+  message: "required: true conflicts with absent: true. Remove one of the two flags.",
+  path: ["absent"],
 });
 export type ValueChecks = z.infer<typeof valueChecks>;
 
 /** A value check bound to a node-relative selector. */
-export const assertion = valueChecks.extend({ path: selectorString });
+export const assertion = valueChecks.safeExtend({ path: selectorString }).refine(
+  (a) => Object.keys(a).some((key) => key !== "path"),
+  {
+    message: "A path alone checks nothing. Add required: true for presence or specify a value check.",
+    path: ["path"],
+  },
+);
 export type Assertion = z.infer<typeof assertion>;
 
 export function render(value: unknown): string {
@@ -253,9 +276,7 @@ function runScan(
     }
   }
   const anchor = values[0]?.locator ?? fallback;
-  const minCount =
-    scan.minCount ??
-    ((scan.each !== undefined || scan.first !== undefined) && !scan.allowEmpty ? 1 : 0);
+  const minCount = scanMinimum(scan);
 
   if (extractions.length < minCount) {
     const count = extractions.length;

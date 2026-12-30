@@ -60,7 +60,14 @@ Cells in `rows` require a match by default, even for an optional column. For exa
 requires the value to exist and equal `42`. With `{ required: false, eq: 42 }`, a missing value
 passes and a present value must still equal `42`. This applies to bare fields, selectors and
 named columns. An optional cell cannot excuse a missing row or a column binding error.
-`absent: true` forbids a present value.
+An empty cell `{}` requires presence. In `common`, a path alone is a config error. Add
+`required: true` for presence or specify a value check.
+
+In both `common` and cells, `absent: true` forbids a present value. Setting both `required`
+and `absent` to true is a config error. Remove `required: true` to keep the previous cell
+behavior, or remove `absent: true` to require the field. The [scan rules](nodes.md#options)
+also apply in both places. If a scan only specifies `extract`, add `minCount: 1` to require
+an extraction.
 
 `rows` and `closedWorld` apply to each matched file separately. Every file where `select` matches
 rows must contain every key in `rows`. Use one instance per file when files hold different rows.

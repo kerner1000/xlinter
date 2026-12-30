@@ -766,7 +766,7 @@ extends: [./optout.yaml, ./tune.yaml, ./defs.yaml]
           "    type: nodes",
           "    parse: yaml",
           '    select: "$..x"',
-          '    assert: [{ path: "$.a" }]',
+          '    assert: [{ path: "$.a", required: true }]',
         ],
         error: "recursive descent '..' is reserved",
       },
@@ -866,6 +866,108 @@ extends: [./optout.yaml, ./tune.yaml, ./defs.yaml]
           ...(expectedPath === undefined ? {} : { path: expectedPath }),
         })),
       });
+    });
+
+    it.each([
+      { command: "validate-config", args: ["validate-config"] },
+      { command: "lint", args: [] },
+    ])("$command locates ineffective and contradictory structured assertions", async ({ args }) => {
+      const dir = await writeConfig([
+        "  fields:",
+        "    type: nodes",
+        "    targets: { include: [app.json] }",
+        "    parse: json",
+        '    select: "$"',
+        "    assert:",
+        '      - { path: "$.name" }',
+        '      - { path: "$.version", scan: { extract: v } }',
+        '      - { path: "$.version", scan: { extract: v, minCount: 0 } }',
+        '      - { path: "$.version", required: true, absent: true }',
+        '      - { path: "$.version", required: true, scan: { extract: v, each: {}, allowEmpty: true } }',
+        "  table:",
+        "    type: node-table",
+        "    targets: { include: [app.json] }",
+        "    parse: json",
+        '    select: "$"',
+        '    key: "$.id"',
+        "    common:",
+        '      - { path: "$.name" }',
+        '      - { path: "$.version", scan: { extract: v, first: {}, minCount: 0 } }',
+        '      - { path: "$.version", required: true, absent: true }',
+        "    rows:",
+        "      app:",
+        "        name: { required: true, absent: true }",
+        "        version: { scan: { extract: v } }",
+      ]);
+      const file = path.join(await realpath(dir), ".xlinter.yaml");
+      await writeFile(path.join(dir, "app.json"), '{"id":"app","version":"x"}');
+      const error = (option: string, advice: string) => ({
+        file, path: `rules.local/${option}`, message: expect.stringContaining(advice),
+      });
+      const result = await runCli([...args, "--format", "json"], dir);
+      expect(result.code).toBe(2);
+      expect(JSON.parse(result.stdout).configErrors).toEqual([
+        error("fields.assert.0.path", "required: true"),
+        error("fields.assert.1.scan", "minCount: 1"),
+        error("fields.assert.2.scan", "minCount: 1"),
+        error("fields.assert.3.absent", "absent: true"),
+        error("fields.assert.4.scan", "minCount: 1"),
+        error("table.common.0.path", "required: true"),
+        error("table.common.1.scan", "minCount: 1"),
+        error("table.common.2.absent", "absent: true"),
+        error("table.rows.app.name.absent", "absent: true"),
+        error("table.rows.app.version.scan", "minCount: 1"),
+      ]);
+    });
+
+    it("accepts effective structured assertions and still enforces them at lint time", async () => {
+      const dir = await writeConfig([
+        "  fields:",
+        "    type: nodes",
+        "    targets: { include: [app.json] }",
+        "    parse: json",
+        '    select: "$"',
+        "    assert:",
+        '      - { path: "$.id", required: true }',
+        '      - { path: "$.optional", eq: false }',
+        '      - { path: "$.old", absent: true }',
+        '      - { path: "$.version", scan: { extract: v, minCount: 1 } }',
+        '      - { path: "$.version", scan: { extract: x, setEq: [] } }',
+        '      - { path: "$.version", scan: { extract: v, each: {} } }',
+        '      - { path: "$.version", scan: { extract: x, each: { eq: y }, minCount: 0 } }',
+        "  table:",
+        "    type: node-table",
+        "    targets: { include: [app.json] }",
+        "    parse: json",
+        '    select: "$"',
+        '    key: "$.id"',
+        '    common: [{ path: "$.optional", required: false, eq: false }]',
+        "    rows:",
+        "      app:",
+        "        name: {}",
+        "        old: { absent: true }",
+        "        optional: { required: false, eq: false }",
+        "        version: { scan: { extract: x, first: { eq: y }, allowEmpty: true } }",
+      ]);
+      const file = path.join(dir, "app.json");
+      await writeFile(file, '{"id":"app","name":"example","version":"v1"}');
+      expect((await runCli(["validate-config"], dir)).code).toBe(0);
+      const clean = await runCli([], dir);
+      expect(clean.code).toBe(0);
+      expect(clean.stdout).toContain("2 pass");
+
+      await writeFile(file, '{"id":"app","version":"x"}');
+      const lint = await runCli(["--format", "json"], dir);
+      expect(lint.code).toBe(1);
+      const findings = (JSON.parse(lint.stdout) as RunResult).findings;
+      expect(findings).toMatchObject([
+        { kind: "absence", message: expect.stringContaining("scan /v/") },
+        { kind: "mismatch", message: expect.stringContaining("scan set mismatch") },
+        { kind: "absence", message: expect.stringContaining("scan /v/") },
+        { kind: "mismatch", message: expect.stringContaining("extraction of $.version") },
+        { kind: "absence", message: expect.stringContaining("$.name matched nothing") },
+        { kind: "mismatch", message: expect.stringContaining("first extraction of $.version") },
+      ]);
     });
 
     it("accepts stem templates, row selectors, and non-identifier column names", async () => {
