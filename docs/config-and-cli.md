@@ -166,9 +166,9 @@ exemptions:
     reason: Only this root still lacks its companion file.
 ```
 
-Exemptions suppress only `absence` findings reported by a rule. Each suppressed absence becomes a
-note with its root when the run emits root identifiers. An exemption that suppresses nothing is an
-error.
+Exemptions suppress only `absence` findings reported by a rule. Each suppressed absence in the
+report becomes a note with its root when the run emits root identifiers. An audited exemption
+that suppresses nothing is an error when the check completes.
 
 An exemption without `root` matches its rule and file in every configured root. One with `root`
 matches only there and takes precedence in that root over an entry without `root`, which then covers
@@ -187,6 +187,17 @@ A lint run restricted by paths audits only the exemptions whose file is in its p
 whose rule does not exist. An exemption with `root` counts only by its file in that root. A run
 restricted by `--rules` audits only the exemptions for the listed instances. Run the full configured
 scope when auditing exemptions.
+
+If a rule crashes or throws `UnavailableError` in a root the entry covers, xlinter may be
+unable to tell whether the exemption is still needed. It adds an advisory to `notes` for that
+entry. Keep the entry, repair the check and rerun. An absence suppressed before the failure
+or in another covered root still counts, even outside the lint paths. In that case the entry
+needs no advisory. Duplicate entries, unknown roots and missing rules remain errors.
+
+When upgrading from 0.6, check `notes` alongside `summary.exemptionErrors`. An inconclusive
+audit used to add an error. With `meta.onUnobservable: "skipped"`, a skipped check alone
+now exits `0`. Use the default `"error"` policy in a plugin if CI must fail on a crash or
+unavailable capability.
 
 ## CLI
 
@@ -211,8 +222,7 @@ the subcommand. To check several configs or explain several IDs, run the command
 Paths narrow the report, not what rules read. Each rule instance with a target in the paths (or
 whose scope matches no targets at all) reads its whole configured scope, and the run reports its
 findings located in the paths, plus findings at the root (`.`), which concern the instance
-itself. An instance whose targets all lie outside the paths is `n/a` with reason `no targets in
-the lint paths`, and its `targetsMatched` counts only targets in the paths. The markdownlint
+itself. The `targetsMatched` count includes only targets in the paths. The markdownlint
 adapter reads only the Markdown files in the paths. A finding located outside the paths is left
 to a full run, or to one whose paths include its file and a target of the instance, even when a
 change in the paths caused it.
@@ -224,6 +234,13 @@ checked. The run reports it at the root (`.`), or notes it if it is exempted:
 - For `index-completeness`, a missing or unreadable index when a selected page must be listed in it.
 - For `cross-file`, a missing, unreadable or malformed file on the other side, or a right side
   that does not yield the declared value.
+
+An instance whose targets all lie outside the paths normally reports `n/a` with reason
+`no targets in the lint paths`. Auditing an exemption can run that instance in every root.
+If it crashes or throws `UnavailableError`, the report includes the error or skip and keeps
+earlier findings and notes at the root or in the paths. In 0.6, `n/a` hid those failures.
+A narrowed run can now exit `1` even when the exemption suppressed a finding. Earlier errors
+and warnings still take precedence over a skip, and `--fail-on warn` makes warnings fail CI.
 
 | Lint flag | Effect |
 | --- | --- |
