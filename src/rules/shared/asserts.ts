@@ -142,6 +142,29 @@ export function runAssertion(
   runValueChecks(report, file, a.path, values, a, node.locator, nodeId);
 }
 
+type LocatedText = { text: string; locator: Locator };
+
+function isTextScalar(value: unknown): boolean {
+  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+function assertionText(value: unknown): string | undefined {
+  if (isTextScalar(value)) return String(value);
+  // Only inspect direct elements. Nested arrays (including self-references) fail here.
+  if (Array.isArray(value) && value.every(isTextScalar)) return value.join(",");
+  return undefined;
+}
+
+/** Describe the shape without disclosing the contents of a newly rejected subtree. */
+function unsupportedShape(value: unknown): string {
+  if (Array.isArray(value)) return "array containing a non-scalar";
+  if (value instanceof Date) return "timestamp";
+  if (ArrayBuffer.isView(value)) return "binary data";
+  if (value instanceof Map) return "ordered map";
+  if (value instanceof Set) return "set";
+  return "mapping";
+}
+
 /**
  * Run value checks against already-resolved nodes (`label` names what they
  * are — a selector or a column name). `fallback` locates findings when the
@@ -158,6 +181,10 @@ export function runValueChecks(
 ): void {
   const at = withIdentity(file, nodeId);
   const prefix = nodeId !== undefined ? `row ${JSON.stringify(nodeId)}: ` : "";
+  const needsText = checks.regex !== undefined || checks.contains !== undefined ||
+    checks.notContains !== undefined || checks.notMatch !== undefined ||
+    checks.containsCount !== undefined || checks.scan !== undefined;
+  const scanValues: LocatedText[] = [];
 
   for (const v of values) {
     const value = v.value;
@@ -170,7 +197,8 @@ export function runValueChecks(
         found: render(value),
       });
     }
-    if (checks.regex !== undefined && !new RegExp(checks.regex).test(String(value))) {
+    const text = needsText ? assertionText(value) : undefined;
+    if (checks.regex !== undefined && text !== undefined && !new RegExp(checks.regex).test(text)) {
       report({
         kind: "mismatch",
         message: `${prefix}${label} does not match /${checks.regex}/`,
@@ -200,7 +228,20 @@ export function runValueChecks(
         });
       }
     }
-    if (checks.contains !== undefined && !String(value).includes(checks.contains)) {
+    if (!needsText) continue;
+    if (text === undefined) {
+      report({
+        kind: "mismatch",
+        message: `${prefix}${label} cannot be checked as text`,
+        locator: at(v.locator),
+        expected: "a string, number, boolean, null or flat array of these values",
+        found: unsupportedShape(value),
+        remediation: "Select a scalar field such as $.env.TOKEN or use a structural check such as eq.",
+      });
+      continue;
+    }
+    if (checks.scan !== undefined) scanValues.push({ text, locator: v.locator });
+    if (checks.contains !== undefined && !text.includes(checks.contains)) {
       report({
         kind: "mismatch",
         message: `${prefix}${label} does not contain the required substring`,
@@ -209,7 +250,7 @@ export function runValueChecks(
         found: render(value),
       });
     }
-    if (checks.notContains !== undefined && String(value).includes(checks.notContains)) {
+    if (checks.notContains !== undefined && text.includes(checks.notContains)) {
       report({
         kind: "forbidden",
         message: `${prefix}${label} contains a forbidden substring`,
@@ -219,7 +260,7 @@ export function runValueChecks(
       });
     }
     if (checks.notMatch !== undefined) {
-      const m = new RegExp(checks.notMatch).exec(String(value));
+      const m = new RegExp(checks.notMatch).exec(text);
       if (m) {
         report({
           kind: "forbidden",
@@ -231,7 +272,7 @@ export function runValueChecks(
       }
     }
     if (checks.containsCount !== undefined) {
-      const n = countOccurrences(String(value), checks.containsCount.substring);
+      const n = countOccurrences(text, checks.containsCount.substring);
       if (n !== checks.containsCount.eq) {
         report({
           kind: "mismatch",
@@ -244,8 +285,9 @@ export function runValueChecks(
     }
   }
 
-  if (checks.scan !== undefined) {
-    runScan(report, file, label, values, checks.scan, fallback, nodeId);
+  // An empty selection still has a count and a set. A wholly invalid one has neither.
+  if (checks.scan !== undefined && (values.length === 0 || scanValues.length > 0)) {
+    runScan(report, file, label, scanValues, checks.scan, fallback, nodeId);
   }
 }
 
@@ -253,7 +295,7 @@ function runScan(
   report: Reporter,
   file: string,
   label: string,
-  values: readonly DocNode[],
+  values: readonly LocatedText[],
   scan: z.infer<typeof scanSchema>,
   fallback: Locator,
   nodeId?: string,
@@ -261,10 +303,9 @@ function runScan(
   const at = withIdentity(file, nodeId);
   const prefix = nodeId !== undefined ? `row ${JSON.stringify(nodeId)}: ` : "";
   const re = new RegExp(scan.extract, "g");
-  const extractions: { text: string; locator: Locator }[] = [];
+  const extractions: LocatedText[] = [];
   for (const v of values) {
-    const s = String(v.value);
-    for (const m of s.matchAll(re)) {
+    for (const m of v.text.matchAll(re)) {
       const captured = m[scan.group];
       if (captured === undefined) continue;
       const pieces = scan.split !== undefined
@@ -337,7 +378,7 @@ function runScalarChecks(
   report: Reporter,
   file: string,
   label: string,
-  extraction: { text: string; locator: Locator },
+  extraction: LocatedText,
   checks: ScalarChecks,
   prefix: string,
   nodeId?: string,

@@ -1,0 +1,9 @@
+args: [a, null, true, 2]
+empty: []
+nothing: null
+flag: false
+number: 1.0
+special: [.nan, .inf, -.inf]
+strings: "a,b"
+env: { TOKEN: public }
+records: [{ toString: x }]
