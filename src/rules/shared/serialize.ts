@@ -41,11 +41,6 @@ function formatScalar(value: unknown, options: SerializeOptions): string | undef
   return undefined;
 }
 
-// yaml represents << as a symbol even when it survives as data, e.g. an !!omap key.
-function collectionItem(value: unknown): unknown {
-  return typeof value === "symbol" && value.description === "<<" ? "<<" : value;
-}
-
 function writeValue(
   value: unknown,
   key: string,
@@ -54,7 +49,11 @@ function writeValue(
   out: Output,
 ): boolean {
   if (value === null || typeof value !== "object") {
-    const scalar = formatScalar(value, options);
+    // yaml can retain << as a symbol in an !!omap key or nested collection data.
+    // Keep the existing JSON treatment of symbols outside these collections.
+    const mergeSymbol = typeof value === "symbol" && value.description === "<<" &&
+      [...ancestors].some((item) => item instanceof Map || item instanceof Set);
+    const scalar = formatScalar(mergeSymbol ? "<<" : value, options);
     if (scalar === undefined) return false;
     append(out, scalar);
     return true;
@@ -80,10 +79,7 @@ function writeValue(
     }
     if (value instanceof Map || value instanceof Set) {
       // Keep the original collection in ancestors while writing its ordered contents.
-      const items = value instanceof Map
-        ? Array.from(value, ([k, v]) => [collectionItem(k), collectionItem(v)])
-        : Array.from(value, collectionItem);
-      return writeValue(items, key, ancestors, options, out);
+      return writeValue([...value], key, ancestors, options, out);
     }
     if (Array.isArray(value)) {
       append(out, "[");

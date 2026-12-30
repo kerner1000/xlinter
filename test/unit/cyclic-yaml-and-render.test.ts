@@ -80,6 +80,17 @@ describe("YAML ordered maps and sets", () => {
     expect(render([new Map(), new Set()])).toBe("[[],[]]");
   });
 
+  it("preserves nested merge symbols only inside ordered maps and sets", async () => {
+    const yaml = "!!omap [nested: [!!merge <<], direct: !!merge <<, set: !!set {? [!!merge <<]}]";
+    const doc = parseStructured("tags.yaml", yaml, "yaml");
+    expect(render(doc.roots[0]!.value)).toBe('[["nested",["<<"]],["direct","<<"],["set",[["<<"]]]]');
+    const result = await runRule(forbiddenTokensRule as RuleDescriptor<unknown>, { "tags.yaml": yaml }, {
+      parse: "yaml", select: "$", tokens: ["<<", "null"],
+    });
+    expect(result.findings.map((f) => f.message)).toEqual(Array(3).fill('forbidden token "<<" found'));
+    expect(render([Symbol("<<"), new Set([Symbol("other")])])).toBe("[null,[null]]");
+  });
+
   it("shows actual collection contents in nodes and node-table mismatches", async () => {
     const files = { "tags.yaml": "id: row\nomap: !!omap [a: acme]\nset: !!set {acme}\n" };
     const common = { parse: "yaml", select: "$" };
