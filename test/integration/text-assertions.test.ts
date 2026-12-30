@@ -55,9 +55,9 @@ it("respects severity and path filters when a toString key would have crashed th
   expect(run(0, "UTC", ["--fail-on", "warn", "good.yaml"]).findings).toEqual([]);
 });
 
-it("audits an exemption when a scan cannot read text, but still exempts a real absence", async () => {
+it.each(["{ name: app }", "[app]"])("audits an exemption when a scan cannot read %s, but still exempts a real absence", async (value) => {
   const checks = { scan: { extract: "ok", minCount: 1 } };
-  const bad = await setup("value: { name: app }", checks, "error", true);
+  const bad = await setup("value: " + value, checks, "error", true);
   const result = bad(1);
   expect(result.summary).toMatchObject({ errors: 2, exemptionErrors: 1 });
   expect(result.findings.map((f) => f.kind).sort()).toEqual(["mismatch", "other"]);

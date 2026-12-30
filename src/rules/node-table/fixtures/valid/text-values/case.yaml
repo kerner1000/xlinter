@@ -1,0 +1,16 @@
+options:
+  parse: json
+  select: "$[*]"
+  key: "$.id"
+  columns:
+    first: { path: "$.args[0]" }
+  common:
+    - { path: "$.args[*]", scan: { extract: '.+', setEq: [token-a, token-b] } }
+    - { path: "$.args", containsElement: token-a }
+  rows:
+    app:
+      first: { regex: '^token-' }
+      "$.args[*]": { notContains: "," }
+      replicas: { contains: "3" }
+      env: { eq: { TOKEN: public } }
+expected: {}

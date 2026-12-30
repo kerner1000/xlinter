@@ -10,9 +10,11 @@ options:
     app:
       payload: { scan: { extract: 'token', minCount: 1 } }
       env: { contains: TOKEN }
+      tags: { notContains: secret }
 expected:
   outcome: error
   findings:
     - { file: data.json, kind: mismatch, nodeId: app, docPath: "$[0].env", messageIncludes: "$.env" }
     - { file: data.json, kind: mismatch, nodeId: app, docPath: "$[0].args", messageIncludes: 'column "payload"' }
     - { file: data.json, kind: mismatch, nodeId: app, docPath: "$[0].env", messageIncludes: "$.env" }
+    - { file: data.json, kind: mismatch, nodeId: app, docPath: "$[0].tags", messageIncludes: "$.tags" }

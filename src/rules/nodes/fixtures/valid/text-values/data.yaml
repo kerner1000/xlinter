@@ -1,9 +1,5 @@
-args: [a, null, true, 2]
+scalars: [a, null, false, 1.0]
+args: [a, b]
 empty: []
-nothing: null
-flag: false
-number: 1.0
-special: [.nan, .inf, -.inf]
-strings: "a,b"
 env: { TOKEN: public }
 records: [{ toString: x }]

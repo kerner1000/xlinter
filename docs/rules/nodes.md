@@ -135,40 +135,50 @@ Evaluation notes:
   `requireMatch` is `false`. Exclude such files with the instance's `targets`.
 - When `requireMatch` is `false`, `select` matching nothing in a parsed file is not a finding. The
   file's `order` constraints are still checked.
-- `containsElement` respects element boundaries, which `contains` cannot: `contains` stringifies
+- `containsElement` respects element boundaries, which `contains` cannot: it reads a string and never
   the array, so it accepts `…ip=203.0.113.771` for an expected `…ip=203.0.113.77`.
   Object key order does not affect `eq`, `enum`, or `containsElement`; array order and scalar
   types remain significant.
 
 ## Text assertions
 
-`regex`, `contains`, `notContains`, `notMatch`, `containsCount` and `scan` read strings unchanged.
-Numbers, booleans and `null` use JavaScript `String()` (`1.0` becomes `1`, `null` becomes `null`).
-A flat array of these scalars is still one comma-separated string. A null element contributes
-empty text, so `[a, null, true, 2]` becomes `a,,true,2`. A finding can show the original value
-as JSON even when the check uses this string.
+`regex`, `contains`, `notContains`, `notMatch`, `containsCount` and `scan` accept strings, numbers, booleans and
+`null` only. A string is read unchanged. The others use JavaScript `String()` (`1.0` becomes `1`, `null` becomes
+`null`). A finding can show the original value as JSON even when the check uses this string.
 
-Each unsupported value produces one `mismatch` per assertion, even with multiple text checks.
-`eq`, `enum` and `containsElement` still compare structured values independently. With mixed input,
-`scan` applies all its checks to the supported values in selection order. If every selected value
-is unsupported, it reports only the input mismatches. A path matching nothing still gives an
-empty collection for `scan` unless a failed presence check stops the assertion.
+Every array is unsupported, even a flat or empty one, like mappings, cyclic containers and tagged objects. Joining
+would lose element boundaries: `["a,b", "c"]` and `["a", "b,c"]` would both read `a,b,c`. Use `containsElement` for
+membership, `eq` for structural equality, or select `$.items[*]` to check each value. A `scan` collects extractions
+across those values. To search a subtree, use structured [forbidden-tokens](forbidden-tokens.md).
+
+Each unsupported value produces one `mismatch` per assertion, even with multiple text checks. `eq`, `enum` and
+`containsElement` still compare structured values independently. With mixed input, `scan` applies all its checks to
+the supported values in selection order. If every selected value is unsupported, it reports only the input mismatches.
+A path matching nothing still gives an empty collection for `scan` unless a failed presence check stops the assertion.
 
 ### Migrating from 0.6
 
-- A mapping used to match as `[object Object]`, so `notContains: secret` could miss a nested
-  value. Select `$.env.TOKEN` instead of `$.env`. Arrays of mappings and nested arrays used to
-  flatten into comma-separated text. Select `$.items[*].name` or `$.groups[*][*]` to check each value.
-  For cyclic containers, select a scalar outside the cycle.
-- For YAML `!!set` and `!!omap`, use a plain list of scalars to check members as text.
-  For `!!timestamp` and `!!binary`, supply untagged quoted text in the intended format. Checks previously
-  used local time or decoded bytes.
-- A `scan` that used to report an exemptible `absence` can now report a `mismatch`.
-  Correct the selector and remove any exemption that no longer suppresses an absence.
-  An unused exemption fails the audit.
-- A `toString` key could cause a rule-wide error. The mismatch now follows the offending file
-  and configured severity. A narrowed run or a warning-level rule can therefore pass.
-  Use `severity: error` and lint the full scope for a repository-wide gate.
+- An array used to be read as its elements joined by commas, and now fails every text check. Check each element
+  instead. For a required nonempty array, add an index check, because a wildcard also visits mapping values:
+
+  ```yaml
+  assert:
+    - { path: "$.items[0]", required: true }
+    - { path: "$.items[*]", scan: { extract: '.+', setEq: [a, b, c, d] } }
+  ```
+
+  Omit the index check where an empty array is allowed. `setEq` ignores repeats, so a four-item limit also needs
+  `{ path: "$.items[4]", absent: true }`. Keep any existing element and length checks.
+- A mapping used to match as `[object Object]`, so `notContains: secret` could miss a nested value. Select
+  `$.env.TOKEN` instead of `$.env`. For arrays of mappings and nested arrays, select `$.items[*].name` or
+  `$.groups[*][*]`. For cyclic containers, select a scalar outside the cycle.
+- For YAML `!!set` and `!!omap`, use a plain list of scalars and check its elements. For `!!timestamp` and `!!binary`,
+  supply untagged quoted text in the intended format. Checks previously used local time or decoded bytes.
+- A `scan` that used to report an exemptible `absence` can now report a `mismatch`. Correct the selector and remove
+  any exemption that no longer suppresses an absence. An unused exemption fails the audit.
+- A `toString` key could cause a rule-wide error. The mismatch now follows the offending file and configured severity,
+  so a narrowed run or a warning-level rule can pass. Use `severity: error` and the full scope for a repository-wide
+  gate.
 
 ## Embedded documents (`decode`)
 
