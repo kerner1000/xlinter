@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -96,6 +96,55 @@ const USES_ACME_RULES = [
   "  probe:",
   "    type: acme-rules:my-rule",
 ];
+
+describe("linked entry config", () => {
+  it.each(["discovered", "explicit"])("lints beside the %s link and loads dependencies beside the source", async (mode) => {
+    const dir = await createProject({
+      "shared/base.yaml": config(
+        "extends: [./parent.yaml]",
+        "plugins: [./pack.mjs]",
+        "rules:",
+        "  probe: { type: './pack.mjs:my-rule', severity: warn }",
+      ),
+      "shared/pack.mjs": pack("shared plugin"),
+      "shared/parent.yaml": config(
+        "rules:",
+        "  heading:",
+        "    type: first-heading",
+        "    targets: { include: ['*.md'] }",
+        "    pattern: '^A$'",
+      ),
+      "shared/good.md": "# A\n",
+      "app/bad.md": "# B\n",
+      "app/parent.yaml": "version: 1\nignore: ['*.md']\n",
+    });
+    const app = path.join(dir, "app");
+    const entry = path.join(app, ".xlinter.yaml");
+    await symlink("../shared/base.yaml", entry);
+    const cwd = mode === "discovered" ? app : dir;
+    const at = mode === "discovered" ? [] : ["--config", "app/.xlinter.yaml"];
+    const selected = mode === "discovered" ? "bad.md" : "app/bad.md";
+
+    const valid = await runCli(["validate-config", ...at, "--format", "json"], cwd);
+    expect(valid.code, valid.stderr).toBe(0);
+    expect(JSON.parse(valid.stdout)).toMatchObject({
+      valid: true, file: path.join(dir, "shared/base.yaml"), instances: ["local/heading", "local/probe"],
+    });
+    const listed = await runCli(["--list-targets", ...at], cwd);
+    expect(listed).toEqual({ code: 0, stdout: "bad.md\nparent.yaml\n", stderr: "" });
+    for (const paths of [[], [selected]]) {
+      const lint = await runCli([...at, ...paths, "--format", "json"], cwd);
+      expect(lint.code, lint.stderr).toBe(1);
+      expect(JSON.parse(lint.stdout).findings).toMatchObject([
+        { ruleId: "local/probe", severity: "warn", message: "shared plugin" },
+        { ruleId: "local/heading", locator: { file: "bad.md", line: 1 } },
+      ]);
+    }
+    const physical = await runCli(["--config", "../shared/base.yaml"], app);
+    expect(physical.code, physical.stderr).toBe(0);
+    expect(physical.stdout).toContain("1 pass");
+  });
+});
 
 describe("package specifiers in plugins", () => {
   it.each(["xlinter-plugin-", "xlinter plugin "])(

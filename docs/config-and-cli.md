@@ -21,8 +21,18 @@ working directory unless absolute. For editor assistance, the package exports `x
 | `adapters` | `{}` | External linter configuration. See the [markdownlint adapter](adapters/markdownlint.md). |
 | `plugins` | `[]` | ESM rule packs to load. See [Rule packs](#rule-packs). |
 
-Relative root paths resolve from the entry config's directory, including roots inherited from a
-preset. Patterns match root-relative paths with `/` separators. Those in `ignore`,
+Relative root paths and exemption roots resolve from the entry config's directory, including
+those inherited from a preset. If `app/.xlinter.yaml` links to `../shared/base.yaml`, the default
+root is `app`, even through a chain of links. Absolute roots stay absolute. Relative `extends`,
+plugins and markdownlint config files still resolve from the physical file that declares them.
+Diagnostics and `validate-config` identify that physical config file.
+
+In 0.6 a linked entry used the target's directory (`shared` in this example). To keep that
+scope in 0.7, select the physical config directly with `--config` or set the intended roots
+explicitly. Update any relative exemption roots too. Replace inherited paths in the preset
+if needed, since adding a root in the child keeps the inherited roots.
+
+Patterns match root-relative paths with `/` separators. Those in `ignore`,
 `targets.include` and `targets.exclude` match in any letter case, so `README.md` also matches
 `readme.md`.
 

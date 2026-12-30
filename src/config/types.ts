@@ -72,7 +72,9 @@ export interface ResolvedConfig {
   exemptions: RawExemption[];
   adapters: { markdownlint?: ResolvedMarkdownlintAdapterConfig };
   plugins: ResolvedPlugin[];
-  /** The entry config file (for relative-path resolution of roots). */
+  /** Directory containing the entry file or link, for roots and exemption roots. */
+  rootBase: string;
+  /** Physical entry file, for diagnostics. */
   file: string;
 }
 

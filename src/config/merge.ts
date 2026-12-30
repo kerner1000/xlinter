@@ -30,6 +30,7 @@ import { XlinterConfigError } from "./types.js";
  */
 export function mergeConfigs(
   layers: readonly RawConfig[],
+  rootBase: string,
   lookup: MarkdownlintRuleLookup | undefined,
 ): ResolvedConfig {
   const last = layers[layers.length - 1];
@@ -40,7 +41,6 @@ export function mergeConfigs(
   const ignore: string[] = [];
   const plugins: ResolvedConfig["plugins"] = [];
   const roots: { path: string; kind: string }[] = [];
-  const rootBase = path.dirname(last.file);
   const seenRootPaths = new Set<string>();
   const exemptions: ResolvedConfig["exemptions"] = [];
   let discovery: ResolvedConfig["discovery"] = "auto";
@@ -139,6 +139,7 @@ export function mergeConfigs(
 
   return {
     namespace: last.namespace,
+    rootBase,
     roots,
     discovery,
     ...(discoveryDefinedIn !== undefined ? { discoveryDefinedIn } : {}),
