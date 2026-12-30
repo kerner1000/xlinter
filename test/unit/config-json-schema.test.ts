@@ -195,6 +195,17 @@ describe("published config schema", () => {
     }
   });
 
+  it("reserves extends only on the inline markdownlint config object", () => {
+    expect(schema.properties?.adapters).toMatchObject({
+      properties: { markdownlint: { properties: { config: {
+        anyOf: [{ type: "string" }, { type: "object", propertyNames: { not: { const: "extends" } } }],
+      } } } },
+    });
+    for (const config of ["extends", { MD013: { extends: true } }, { extendsExtra: false }]) {
+      expect(rawConfigSchema.safeParse({ version: 1, adapters: { markdownlint: { config } } }).success).toBe(true);
+    }
+  });
+
   it("reserves the markdownlint adapter's name and rule ID prefix", () => {
     const namespace = schema.properties?.["namespace"] as z.core.JSONSchema.BaseSchema | undefined;
     expect(namespace?.not).toEqual({ enum: ["markdownlint"] });

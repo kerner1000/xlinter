@@ -100,11 +100,17 @@ const ruleKey = z.string().refine((key) => adapterPrefixOf(key) === undefined, {
   },
 });
 
+const inlineMarkdownlintKey = z.string()
+  .refine((key) => key !== "extends", {
+    message: "markdownlint only resolves extends in files. Move these settings to a file and use config: .markdownlint.yaml",
+  })
+  .meta({ not: { const: "extends" } });
+
 // Keys a layer inherits when it omits them carry no default here: mergeConfigs
 // applies their defaults once, after merging, so an omitted key keeps the
 // value an extended layer set.
 const markdownlintAdapter = z.strictObject({
-  config: configMapping(z.union([z.string(), z.record(z.string(), z.unknown())])).optional(),
+  config: configMapping(z.union([z.string(), z.record(inlineMarkdownlintKey, z.unknown())])).optional(),
   severity: severity.optional(),
   rules: configMapping(z.record(z.string(), z.union([severity, z.literal("off")]))).prefault({}),
   onUnavailable: z.enum(["error", "skipped"]).optional(),

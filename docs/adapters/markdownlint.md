@@ -21,10 +21,20 @@ target discovery, severity policy, exemption-free aggregation, and uniform outpu
   packages. Child values replace parent values for identically spelled keys. An empty file
   contributes no settings. An unreadable file, a malformed config, or an inheritance cycle yields
   a `parse-error` finding whose locator points to the selected config file relative to the target root.
-- **Config limits.** `extends` has no effect in an inline object. To inherit settings, put them in a
-  file and set `config` to its path. JSON files are read as YAML, so `//` comments are not supported.
-  Depending on its text and position, one can make a nearby setting disappear without a message or
-  cause a `parse-error`. Use a YAML file with `#` comments instead.
+
+## Migrating markdownlint settings from 0.6
+
+Earlier versions ignored `extends` in an inline object. Lint and `validate-config` now exit 2
+and identify the key and declaring xlinter config, even in a preset. Move the inline settings,
+including `extends`, to a file beside that config and set `config: .markdownlint.yaml`.
+
+Earlier versions parsed `.json` files as YAML, which could silently change settings near a
+`//` comment. The adapter now uses `JSON.parse` for each non-empty `.json` file, including
+parents. Remove comments, trailing commas and any leading byte-order mark. Remove duplicate
+keys too. The last value now wins where the YAML parser reported an error. For YAML content
+or comments, rename the file to `.yaml`, use `#` comments and update its `config` or `extends`
+reference. Invalid JSON produces a `parse-error` when the adapter loads the file for linting.
+`validate-config` does not open these files.
 
 ## Configuration
 
