@@ -149,7 +149,8 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
           findings: [],
           unreported: [],
           notes: [],
-          targetsMatched: 0,
+          targetsMatched: matched.length,
+          targetsInPaths: 0,
           onEmpty: instance.entry.onEmpty,
           remediation: instance.rule.meta.remediation,
           naReason: NOT_IN_PATHS,
@@ -210,9 +211,9 @@ type Prerequisites = ReadonlyMap<Finding, readonly string[] | undefined>;
  * Restrict one invocation's report to the lint paths. Findings outside them stay in `unreported`,
  * where they can still satisfy an exemption. A finding or note at the root (`.`) or without a
  * locator concerns the instance rather than a file, so it is reported. An instance with targets
- * but none in the paths is n/a; one with no targets at all still filters file-scoped findings
- * while leaving the onEmpty guard and root-level findings intact. An out-of-path prerequisite
- * that a selected target depends on is reported at the root, or noted if exempted.
+ * but none in the paths is n/a unless it failed while running for an exemption audit.
+ * An out-of-path prerequisite that a selected target depends on is reported at the root,
+ * or noted if exempted.
  */
 function narrowReport(
   inv: InvocationResult,
@@ -226,15 +227,7 @@ function narrowReport(
     locator.file === "." ||
     inPaths(path.join(root.absPath, locator.file));
 
-  if (inv.targetsMatched === 0) {
-    return {
-      ...inv,
-      findings: inv.findings.filter((f) => reported(f.locator)),
-      unreported: inv.findings.filter((f) => !reported(f.locator)),
-      notes: inv.notes.filter((n) => reported(n.locator)),
-    };
-  }
-  if (targetsInPaths.length === 0) {
+  if (targetsInPaths.length === 0 && inv.targetsMatched > 0 && !inv.executionFailed) {
     return {
       ruleId: inv.ruleId,
       ruleType: inv.ruleType,
@@ -242,14 +235,22 @@ function narrowReport(
       findings: [],
       unreported: inv.findings,
       notes: [],
-      targetsMatched: 0,
+      targetsMatched: inv.targetsMatched,
+      targetsInPaths: 0,
       onEmpty: inv.onEmpty,
       remediation: inv.remediation,
       naReason: NOT_IN_PATHS,
     };
   }
-  const findings = inv.findings.filter((f) => reported(f.locator));
-  const unreported = inv.findings.filter((f) => !reported(f.locator));
+  const narrowed = {
+    ...inv,
+    findings: inv.findings.filter((f) => reported(f.locator)),
+    unreported: inv.findings.filter((f) => !reported(f.locator)),
+    notes: inv.notes.filter((n) => reported(n.locator)),
+    targetsInPaths: targetsInPaths.length,
+  };
+  // With no selected targets an out-of-path prerequisite cannot block one.
+  if (targetsInPaths.length === 0) return narrowed;
   const selected = new Set(targetsInPaths.map((t) => t.relPath));
   const blockedBy = new Set<Finding>();
   for (const [finding, dependents] of prerequisites) {
@@ -260,14 +261,7 @@ function narrowReport(
       blockedBy.add(finding);
     }
   }
-  return {
-    ...inv,
-    findings,
-    unreported,
-    blockedBy,
-    notes: inv.notes.filter((n) => reported(n.locator)),
-    targetsMatched: targetsInPaths.length,
-  };
+  return { ...narrowed, blockedBy };
 }
 
 /** A configured rule instance whose type resolved and whose options passed the type's schema. */
@@ -557,6 +551,7 @@ async function runInstance(
   const findings: Finding[] = [];
   const notes: Note[] = [];
   let internalError: Note | undefined;
+  let executionFailed = false;
   let skippedReason: string | undefined;
   let naReason: string | undefined;
   const prerequisites = new Map<Finding, readonly string[] | undefined>();
@@ -630,6 +625,7 @@ async function runInstance(
       // ERROR — the content is the thing under test, never an observability gap.
       reportPrerequisite(ctx, undefined, parseErrorReport(e));
     } else if (e instanceof UnavailableError) {
+      executionFailed = true;
       if (rule.meta.onUnobservable === "skipped") {
         skippedReason = `capability unavailable: ${e.capability}`;
       } else {
@@ -647,6 +643,7 @@ async function runInstance(
     } else {
       // A rule crash must never kill the run: surface it via the rule's
       // observability contract plus an internal-error note.
+      executionFailed = true;
       const crash = describeThrown(e);
       internalError = {
         message: `internal error in ${entry.id}: ${crash.detail}`,
@@ -678,6 +675,7 @@ async function runInstance(
       targetsMatched: matched.length,
       onEmpty: entry.onEmpty,
       remediation: rule.meta.remediation,
+      executionFailed,
       ...(internalError !== undefined ? { internalError } : {}),
       ...(skippedReason !== undefined ? { skippedReason } : {}),
       ...(naReason !== undefined ? { naReason } : {}),

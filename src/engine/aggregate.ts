@@ -15,7 +15,11 @@ export interface InvocationResult {
   notes: Note[];
   /** The crash note in `notes`, distinguished from rule-authored advisories for fixture checks. */
   internalError?: Note;
+  /** A crash or unavailable capability interrupted check, even under the skipped policy. */
+  executionFailed?: boolean;
+  /** The configured scope drives onEmpty even when only some matches count in the report. */
   targetsMatched: number;
+  targetsInPaths?: number;
   skippedReason?: string;
   naReason?: string;
   onEmpty: "na" | "warn" | "error";
@@ -81,7 +85,7 @@ function exemptionKey(ruleId: string, file: string, rootName?: string): string {
  * empty input):
  *
  *   1. collect all findings
- *   2. exemption filter + audit (zero-effect entries are ERRORS)
+ *   2. exemption filter + audit (confirmed zero-effect entries are ERRORS)
  *   3. per-instance onEmpty guard
  *   4. summary / failure derivation
  *
@@ -178,8 +182,7 @@ export function aggregate(
     }
   }
 
-  // Exemption audit — anti-monotone ratchet: an entry that suppressed nothing
-  // is itself an error, diagnosed by sub-case.
+  // An entry that demonstrably suppressed nothing is itself an error.
   for (const audit of exemptionAudit) {
     const { entry: ex, unknownRoot, duplicate, suppressed } = audit;
     if (suppressed || !audited(ex)) continue;
@@ -199,10 +202,18 @@ export function aggregate(
       message = `stale exemption: no rule instance "${ex.rule}" ran${rootSuffix}`;
     } else {
       // Judge the entry only by the roots it covers, not by those another entry covers.
-      const hadNonAbsence = ruleIndices.some(
-        (i) =>
-          exemptionAt(ex.rule, ex.file, invocations[i]?.root ?? ".") === audit &&
-          (keptByInvocation[i] ?? []).some((f) => f.locator.file === ex.file),
+      const covered = ruleIndices.filter(
+        (i) => exemptionAt(ex.rule, ex.file, invocations[i]?.root ?? ".") === audit,
+      );
+      if (covered.some((i) => invocations[i]?.executionFailed)) {
+        notes.push({
+          ruleId: ex.rule,
+          message: `Exemption for ${target} could not be verified because the rule failed to complete.`,
+        });
+        continue;
+      }
+      const hadNonAbsence = covered.some(
+        (i) => (keptByInvocation[i] ?? []).some((f) => f.locator.file === ex.file),
       );
       const coveredByRooted =
         !rooted &&
@@ -268,7 +279,7 @@ export function aggregate(
       ...(emitRoot ? { root: invRoot } : {}),
       outcome,
       findingCount: invocationFindings.length,
-      targetsMatched: inv.targetsMatched,
+      targetsMatched: inv.targetsInPaths ?? inv.targetsMatched,
       ...(reason !== undefined ? { reason } : {}),
     });
     for (const f of invocationFindings) findings.push(f);
