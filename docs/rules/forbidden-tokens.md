@@ -48,6 +48,18 @@ stays a newline, so a token at the start of a line in a block scalar is found. A
 contains `"` matches the parsed quote. The JSON report retains decoded characters in the excerpt,
 and human-readable output escapes control characters.
 
+Starting in 0.7.0, structured scans of `yaml`, `yaml-multi` and `frontmatter` include the
+contents of YAML ordered maps and sets. An `!!omap` becomes an array of key-value pairs
+and a `!!set` becomes an array of members, both in iteration order. For example,
+`!!omap [a: acme, 2: !!set {z, b}]` becomes `[["a","acme"],[2,["z","b"]]]`.
+The numeric key stays a number. [nodes](nodes.md) and [node-table](node-table.md)
+also show these contents in diagnostics. The array representation leaves equality checks unchanged.
+
+Earlier versions scanned both collections as `{}`. Previously missed tokens can now fail lint,
+and matches on the literal `{}` can disappear. Review `stripAllowed` patterns for matches
+they may gain or lose. For example, `'\["a","acme"\]'` masks the pair `["a","acme"]`
+while leaving occurrences of `acme` outside that pair visible.
+
 Raw-text scans include comments and the Markdown body. Setting `parse` without `select` keeps the
 raw-text scan and emits an advisory note. Add `select: "$"` to scan the parsed documents, or remove
 `parse` to keep the raw-text scan without the note.

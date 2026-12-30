@@ -1,5 +1,5 @@
 export interface SerializeOptions {
-  /** Replacement emitted when an object or array references an active ancestor. */
+  /** Replacement emitted when a value references an active ancestor. */
   circular: string;
   /** How non-finite numbers (NaN, Infinity, -Infinity) are formatted. */
   nonFinite: "literal" | "null";
@@ -41,6 +41,11 @@ function formatScalar(value: unknown, options: SerializeOptions): string | undef
   return undefined;
 }
 
+// yaml represents << as a symbol even when it survives as data, e.g. an !!omap key.
+function collectionItem(value: unknown): unknown {
+  return typeof value === "symbol" && value.description === "<<" ? "<<" : value;
+}
+
 function writeValue(
   value: unknown,
   key: string,
@@ -72,6 +77,13 @@ function writeValue(
         options,
         out,
       );
+    }
+    if (value instanceof Map || value instanceof Set) {
+      // Keep the original collection in ancestors while writing its ordered contents.
+      const items = value instanceof Map
+        ? Array.from(value, ([k, v]) => [collectionItem(k), collectionItem(v)])
+        : Array.from(value, collectionItem);
+      return writeValue(items, key, ancestors, options, out);
     }
     if (Array.isArray(value)) {
       append(out, "[");

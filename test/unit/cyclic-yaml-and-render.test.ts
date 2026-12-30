@@ -54,16 +54,87 @@ describe("render() with cycles, shared DAG aliases, and non-finite numbers", () 
     );
   });
 
-  it("keeps JSON.stringify parity for Date, Buffer, Set, Map, undefined, and literal toJSON", () => {
+  it("keeps JSON.stringify parity for Date, Buffer, undefined, and literal toJSON", () => {
     const date = new Date("2001-12-14T21:59:43Z");
     const buf = Buffer.from([1, 2]);
     expect(render(date)).toBe(JSON.stringify(date));
     expect(render(buf)).toBe(JSON.stringify(buf));
-    expect(render(new Set(["a"]))).toBe("{}");
-    expect(render(new Map([["a", 1]]))).toBe("{}");
     expect(render(undefined)).toBe("undefined");
     expect(render([undefined, 1])).toBe("[null,1]");
     expect(render({ a: undefined, b: 1, toJSON: "literal" })).toBe('{"b":1,"toJSON":"literal"}');
+  });
+});
+
+describe("YAML ordered maps and sets", () => {
+  it("keeps key types, iteration order and repeated aliases while stopping cycles", () => {
+    const yaml = [
+      'map: &m !!omap [2: !!set {z, 1, true}, "2": *m, <<: word, true: &tag !!merge <<]',
+      "copy: *m",
+      "set: &s !!set {acme, ? *tag, ? *s}",
+    ].join("\n");
+    const pairs = '[[2,["z",1,true]],["2",[Circular]],["<<","word"],[true,"<<"]]';
+    const doc = parseStructured("tags.yaml", yaml, "yaml");
+    expect(render(doc.roots[0]!.value)).toBe(
+      `{"map":${pairs},"copy":${pairs},"set":["acme","<<",[Circular]]}`,
+    );
+    expect(render([new Map(), new Set()])).toBe("[[],[]]");
+  });
+
+  it("shows actual collection contents in nodes and node-table mismatches", async () => {
+    const files = { "tags.yaml": "id: row\nomap: !!omap [a: acme]\nset: !!set {acme}\n" };
+    const common = { parse: "yaml", select: "$" };
+    const nodes = await runRule(nodesRule as RuleDescriptor<unknown>, files, {
+      ...common,
+      assert: [{ path: "$.omap", eq: {} }, { path: "$.set", eq: {} }],
+    });
+    const table = await runRule(nodeTableRule as RuleDescriptor<unknown>, files, {
+      ...common,
+      key: "$.id",
+      rows: { row: { omap: { eq: {} }, set: { eq: {} } } },
+    });
+    const expected = [
+      { kind: "mismatch", expected: "{}", found: '[["a","acme"]]' },
+      { kind: "mismatch", expected: "{}", found: '["acme"]' },
+    ];
+    expect(nodes.findings).toMatchObject(expected);
+    expect(table.findings).toMatchObject(expected);
+  });
+
+  it.each(["yaml", "yaml-multi", "frontmatter"])("scans keys, values and members in %s", async (parse) => {
+    const yaml = "map: !!omap [key: value, <<: !!set {member}]\n";
+    const content = parse === "frontmatter" ? `---\n${yaml}---\nmember\n` : yaml;
+    const tokens = ["key", "value", "<<", "member"];
+    const result = await runRule(forbiddenTokensRule as RuleDescriptor<unknown>, { "tags.yaml": content }, {
+      parse, select: "$", tokens: [...tokens, "{}"],
+    });
+    expect(result.findings).toMatchObject(tokens.map((token) => ({
+      kind: "forbidden",
+      message: `forbidden token "${token}" found`,
+      locator: { docPath: "$" },
+    })));
+  });
+
+  it("masks a serialized pair and checks boundaries on the decoded values", async () => {
+    const files = { "tags.yaml": '!!omap [a: acme, b: !!set {xacme, acmex, "ok\\nacme"}]\n' };
+    const rule = forbiddenTokensRule as RuleDescriptor<unknown>;
+    const scan = { tokens: ["acme"], boundary: "word", parse: "yaml", select: "$" };
+    const unmasked = await runRule(rule, files, scan);
+    expect(unmasked.findings).toHaveLength(2);
+    const masked = await runRule(rule, files, { ...scan, stripAllowed: ['\\["a","acme"\\]'] });
+    expect(masked.findings).toMatchObject([{ kind: "forbidden", found: expect.stringContaining("ok\nacme") }]);
+    const raw = await runRule(rule, files, { tokens: ["!!omap", "!!set", "ok\\nacme"] });
+    expect(raw.findings).toHaveLength(3);
+  });
+
+  it("scans aliases repeatedly and masks only synthetic NULs in cycles", async () => {
+    const yaml = 'map: &m !!omap [self: *m, name: "acme\\0"]\ncopy: *m\nset: &s !!set {? *s}\n';
+    const result = await runRule(forbiddenTokensRule as RuleDescriptor<unknown>, { "tags.yaml": yaml }, {
+      parse: "yaml", select: "$", tokens: ["\0", "Circular"], boundary: "none",
+    });
+    expect(result.findings).toMatchObject([
+      { kind: "forbidden", found: expect.stringContaining("acme\0") },
+      { kind: "forbidden", found: expect.stringContaining("acme\0") },
+    ]);
   });
 });
 
