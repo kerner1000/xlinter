@@ -1,10 +1,12 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineRule } from "../../src/index.js";
-import { listFixtureCases, runRuleOnDir } from "../../src/testing/harness.js";
+import { defineRule, lintProject } from "../../src/index.js";
+import { filePairingRule } from "../../src/rules/file-pairing/rule.js";
+import { nodesRule } from "../../src/rules/nodes/rule.js";
+import { listFixtureCases, runFixtureCase, runRuleOnDir } from "../../src/testing/harness.js";
 
 describe("listFixtureCases", () => {
   let dir: string;
@@ -78,6 +80,83 @@ describe("runRuleOnDir", () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("requires the missing left sibling by default in directory, fixture and project runs", async () => {
+    const options = { left: "missing.md", right: "b.md" };
+    const include = ["b.md"];
+    await writeFile(path.join(dir, "case.yaml"), JSON.stringify({
+      options, include, expected: { outcome: "error", findings: [{ file: "b.md", kind: "absence" }] },
+    }));
+    await writeFile(path.join(dir, ".xlinter.yaml"), JSON.stringify({
+      version: 1, discovery: "walk",
+      rules: { pair: { type: "file-pairing", targets: { include }, ...options } },
+    }));
+
+    const fixture = await runFixtureCase(filePairingRule, dir);
+    expect(fixture.problems).toEqual([]);
+    const project = await lintProject({ cwd: dir });
+    const plain = await runRuleOnDir(filePairingRule, dir, options, include);
+    for (const result of [project, fixture.result, plain]) {
+      expect(result.instances).toMatchObject([{ outcome: "error", targetsMatched: 1 }]);
+      expect(result.findings).toMatchObject([{
+        kind: "absence", locator: { file: "b.md" }, expected: "missing.md",
+      }]);
+    }
+  });
+
+  it("applies the empty order default for nodes", async () => {
+    await writeFile(path.join(dir, "data.yaml"), "a: 1\n");
+    const options = { parse: "yaml", select: "$", assert: [{ path: "$.a", eq: 1 }] };
+    const check = vi.fn(nodesRule.check);
+    const result = await runRuleOnDir({ ...nodesRule, check }, dir, options, ["data.yaml"]);
+    expect(check.mock.calls[0]?.[0].options.order).toEqual([]);
+    expect(result.instances).toMatchObject([{ outcome: "pass", targetsMatched: 1 }]);
+    expect(result.findings).toEqual([]);
+  });
+
+  it("transforms raw options exactly once per run and rejects invalid input before checking", async () => {
+    const milliseconds = vi.fn((seconds: number) => seconds * 1000);
+    const seen: number[] = [];
+    const rule = defineRule({
+      type: "timer",
+      meta: {
+        summary: "Check the timeout", docs: new URL(import.meta.url), defaultSeverity: "error",
+        remediation: "Set a timeout in seconds.",
+        optionsSchema: z.strictObject({ timeout: z.number().transform(milliseconds) }),
+      },
+      check(ctx) { seen.push(ctx.options.timeout); },
+    });
+    const options = { timeout: 2 };
+    await writeFile(path.join(dir, "case.yaml"), JSON.stringify({ options, expected: {} }));
+    await runRuleOnDir(rule, dir, options);
+    expect((await runFixtureCase(rule, dir)).problems).toEqual([]);
+    await expect(runRuleOnDir(rule, dir, { timeout: "two" })).rejects.toMatchObject({
+      name: "XlinterConfigError",
+      message: expect.stringMatching(/timer.*timeout/),
+      details: [{ path: "timeout" }],
+    });
+    expect(milliseconds).toHaveBeenCalledTimes(2);
+    expect(seen).toEqual([2000, 2000]);
+  });
+
+  it("reserves case.yaml for fixture mode and respects directory filters", async () => {
+    await writeFile(path.join(dir, "data.yaml"), "a: 1\n");
+    await writeFile(path.join(dir, "sub", "case.yaml"), "a: 2\n");
+    await writeFile(path.join(dir, "case.yaml"), JSON.stringify({
+      include: ["*.yaml"], expected: { outcome: "error", findings: [{ file: "data.yaml" }] },
+    }));
+    const fixture = await runFixtureCase(reportEachTarget, dir);
+    expect(fixture.problems).toEqual([]);
+    const files = async (include?: string[], exclude?: string[]) => {
+      const result = await runRuleOnDir(reportEachTarget, dir, {}, include, exclude);
+      return result.findings.map((f) => f.locator.file).toSorted();
+    };
+    expect(await files()).toEqual([
+      "a.md", "b.md", "case.yaml", "data.yaml", "notes.txt", "sub/c.md", "sub/case.yaml",
+    ]);
+    expect(await files(["*.yaml"])).toEqual(["case.yaml", "data.yaml", "sub/case.yaml"]);
+    expect(await files(["*.yaml"], ["case.yaml"])).toEqual(["data.yaml"]);
   });
 
   it("visits all discovered files when neither include nor exclude is passed", async () => {

@@ -88,7 +88,7 @@ describe("forbidden-tokens columns in a file that starts with a byte order mark"
     const dir = mkdtempSync(join(tmpdir(), "xlinter-bom-columns-"));
     try {
       writeFileSync(join(dir, file), content);
-      const run = await runRuleOnDir(rule, dir, rule.meta.optionsSchema.parse(options));
+      const run = await runRuleOnDir(rule, dir, options);
       return run.findings.map((f) => [f.kind, f.locator.line, f.locator.column]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

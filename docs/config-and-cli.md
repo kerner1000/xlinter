@@ -506,3 +506,22 @@ node check-fixture.mjs
 
 Use `listFixtureCases(fixturesDir)` from `xlinter/testing` to discover the valid and invalid
 case directories for a test suite.
+
+### Testing a plain directory
+
+Import `runRuleOnDir` from `xlinter/testing` to run a single rule without a config file.
+`await runRuleOnDir(rule, dir, options)` returns the lint result. Pass raw options, just as
+you would write them in a config. The helper applies the rule's schema once, including
+defaults and transformations. If validation fails, the promise rejects with an
+`XlinterConfigError` identifying the rule and failing option before the rule runs.
+
+When migrating from 0.6 to 0.7, remove any manual `optionsSchema.parse` call. In 0.6 the
+helper passed options directly to the rule. Preprocessing a timeout of 2 seconds into 2,000
+milliseconds would now produce 2,000,000 milliseconds if the schema multiplies by 1,000 again.
+The schema may also copy the object or strip undeclared keys.
+
+In 0.7, `case.yaml` is a normal target in plain directories, including in subdirectories.
+The optional fourth and fifth arguments are `include` and `exclude` patterns. For example,
+`await runRuleOnDir(rule, dir, options, ["*.yaml"], ["case.yaml"])` checks YAML files
+except those named `case.yaml`. To read fixture options and expectations and skip metadata
+during discovery, use `runFixtureCase` as before.

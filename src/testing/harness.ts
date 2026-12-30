@@ -6,7 +6,7 @@ import { z } from "zod";
 import { configMapping } from "../config/mapping.js";
 import { flattenIssue } from "../config/schema.js";
 import type { RuleDescriptor } from "../rule/types.js";
-import type { ResolvedConfig, ResolvedRuleEntry } from "../config/types.js";
+import { XlinterConfigError, type ResolvedConfig, type ResolvedRuleEntry } from "../config/types.js";
 import { realServices } from "../engine/services.js";
 import { resolveTargets } from "../engine/targets.js";
 import { aggregate, type RunResult } from "../engine/aggregate.js";
@@ -67,6 +67,18 @@ export async function listFixtureCases(fixturesDir: string): Promise<{ valid: st
   return { valid: await list("valid"), invalid: await list("invalid") };
 }
 
+function parseOptions(rule: RuleDescriptor<unknown>, raw: unknown) {
+  const parsed = rule.meta.optionsSchema.safeParse(raw);
+  if (parsed.success) return parsed;
+  const details = parsed.error.issues
+    .flatMap((issue) => flattenIssue(issue))
+    .map(({ message, path }) => {
+      const option = path.map(String).join(".");
+      return { message: `options invalid for ${rule.type}: ${option}: ${message}`, path: option };
+    });
+  return { success: false, details } as const;
+}
+
 /** Run one fixture case; returns human-readable problems (empty = case passes). */
 export async function runFixtureCase(
   rule: RuleDescriptor<unknown>,
@@ -85,22 +97,15 @@ export async function runFixtureCase(
   }
   const spec = parsed.data;
 
-  const optionsParse = rule.meta.optionsSchema.safeParse(spec.options);
+  const optionsParse = parseOptions(rule, spec.options);
   if (!optionsParse.success) {
-    return {
-      name,
-      dir: caseDir,
-      problems: optionsParse.error.issues
-        .flatMap((i) => flattenIssue(i))
-        .map(
-          ({ message, path: issuePath }) =>
-            `options invalid for ${rule.type}: ${issuePath.join(".")}: ${message}`,
-        ),
-      result: emptyResult(),
-    };
+    const problems = optionsParse.details.map((detail) => detail.message);
+    return { name, dir: caseDir, problems, result: emptyResult() };
   }
 
-  const { result, internalError } = await runCase(rule, caseDir, optionsParse.data, spec.include, spec.exclude);
+  const { result, internalError } = await runCase(
+    rule, caseDir, optionsParse.data, ["case.yaml"], spec.include, spec.exclude,
+  );
 
   const problems: string[] = internalError ? [internalError.message] : [];
   const outcome = result.instances[0]?.outcome ?? "pass";
@@ -122,7 +127,10 @@ export async function runFixtureCase(
   return { name, dir: caseDir, problems, result };
 }
 
-/** Run a single rule instance against a plain directory (no config file needed). */
+/**
+ * Run a rule against a plain directory, treating case.yaml like any other file.
+ * Pass raw options. Invalid options reject with XlinterConfigError before the rule runs.
+ */
 export async function runRuleOnDir(
   rule: RuleDescriptor<unknown>,
   rootDir: string,
@@ -130,13 +138,16 @@ export async function runRuleOnDir(
   include?: string[],
   exclude?: string[],
 ): Promise<RunResult> {
-  return (await runCase(rule, rootDir, options, include, exclude)).result;
+  const parsed = parseOptions(rule, options);
+  if (!parsed.success) throw new XlinterConfigError(parsed.details);
+  return (await runCase(rule, rootDir, parsed.data, [], include, exclude)).result;
 }
 
 async function runCase(
   rule: RuleDescriptor<unknown>,
   rootDir: string,
-  options: unknown,
+  parsedOptions: unknown,
+  ignore: string[],
   include?: string[],
   exclude?: string[],
 ) {
@@ -144,7 +155,7 @@ async function runCase(
     namespace: "fixture",
     roots: [{ path: ".", kind: "repo" }],
     discovery: "walk",
-    ignore: ["case.yaml"],
+    ignore,
     rules: new Map(),
     notes: [],
     exemptions: [],
@@ -166,7 +177,7 @@ async function runCase(
   const { runInstanceForTesting } = await import("../engine/engine.js");
   const root = roots[0];
   if (!root) throw new Error("fixture root did not resolve");
-  const inv = await runInstanceForTesting(rule, entry, options, root, targets, realServices());
+  const inv = await runInstanceForTesting(rule, entry, parsedOptions, root, targets, realServices());
   return { result: aggregate([inv], [], "error"), internalError: inv.internalError };
 }
 
