@@ -30,8 +30,11 @@ robust against reformatting, reordering, and quoting changes.
 | `assert`       | `array`   | —       | Required (min 1). Assertions, each applied to every selected node.   |
 | `order`        | `array`   | `[]`    | Document-order constraints: `{before, after}` selector pairs.        |
 
-Each entry of `assert` names a node-relative `path` (required; `$` re-roots at the selected node)
-plus any of these checks:
+Each entry of `assert` needs a node-relative `path` (`$` re-roots at the selected node) and
+at least one of the options below. A path alone is a config error (exit 2). To require a field,
+write `{ path: "$.name", required: true }`. To check a value only when present, use a check
+such as `{ path: "$.name", eq: "example" }`. If both `required` and `absent` are true, remove
+one of them before running lint.
 
 | Assertion         | Type      | Fires when                                             | Finding kind |
 | ----------------- | --------- | ------------------------------------------------------ | ------------ |
@@ -85,6 +88,10 @@ Evaluation notes:
   Either requires at least one extraction unless `allowEmpty: true`. An explicit `minCount`
   overrides that minimum. `setEq` compares the set of distinct extractions with the expected set.
   An empty collection fails a non-empty `setEq` expectation.
+- A scan with only `extract` or with just `extract` and `minCount: 0` is a config error.
+  Use `minCount: 1` to require an extraction, `setEq: []` to forbid all extractions, or put a check
+  inside `each` or `first`. Empty `each` and `first` objects still imply a minimum of one.
+  If you lift that minimum, the scan needs a check inside either object or a `setEq`.
 - `order` entries are evaluated against the document root of each file: every node matched by
   `before` must precede every node matched by `after` in document order. Either selector
   matching nothing is an `absence` finding.
