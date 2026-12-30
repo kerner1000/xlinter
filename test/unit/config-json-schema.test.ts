@@ -27,17 +27,23 @@ describe("prototype config keys", () => {
     ]);
   });
 
-  it("keeps literal data, including aliases and cycles", () => {
+  it("keeps literal data and shared acyclic aliases", () => {
     const input = parse(`version: 1
 rules:
   constructor:
     type: nodes
     assert:
-      - {path: "$", eq: &value {__proto__: 1, self: *value}}
+      - {path: "$", eq: &value {__proto__: 1}}
+      - {path: "$", eq: *value}
       - {path: "$", eq: *value}
 `);
     const parsed = rawConfigSchema.parse(input);
     expect(parsed.rules.constructor).toEqual(input.rules.constructor);
+    const assertions = parsed.rules["constructor"];
+    assert(assertions && assertions !== "off");
+    const values = assertions["assert"] as { eq: unknown }[];
+    expect(values[1]?.eq).toBe(values[0]?.eq);
+    expect(values[2]?.eq).toBe(values[0]?.eq);
   });
 
   it("reserves the key in editor schemas for rules and table entries", () => {
@@ -57,6 +63,33 @@ rules:
         rows: { ...reserved, default: {}, additionalProperties: reserved },
       },
     });
+  });
+});
+
+describe("cyclic rule options", () => {
+  it("points directly to an alias of the enclosing rule", () => {
+    const input = parse("version: 1\nrules: {shape: &r {type: nodes, assert: [{path: '$', eq: *r}]}}");
+    const result = rawConfigSchema.safeParse(input);
+    assert(!result.success);
+    expect(result.error.issues).toMatchObject([{ path: ["rules", "shape", "assert", 0, "eq"] }]);
+  });
+
+  it.each([
+    ["&v {__proto__: *v}", ["__proto__"]],
+    ["&v [*v]", [0]],
+    ["&v {child: [{parent: *v}]}", ["child", 0, "parent"]],
+    ["&v !!omap [x: *v]", ["x"]],
+    ["&v !!omap [*v : x]", ["key[0]"]],
+    ["&v !!set { ? *v }", [0]],
+    ["&v !!pairs [x: *v]", [0, "x"]],
+  ] as const)("points to the back reference in %s", (option, suffix) => {
+    const input = parse(`version: 1\nrules:\n  shape:\n    type: nodes\n    assert: [{path: "$", eq: ${option}}]`);
+    const result = rawConfigSchema.safeParse(input);
+    assert(!result.success);
+    expect(result.error.issues).toMatchObject([{
+      path: ["rules", "shape", "assert", 0, "eq", ...suffix],
+      message: expect.stringContaining("cyclic rule option"),
+    }]);
   });
 });
 

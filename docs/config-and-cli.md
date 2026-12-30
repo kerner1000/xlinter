@@ -103,6 +103,13 @@ in `adapters.markdownlint.rules` and inline `adapters.markdownlint.config`. Use 
 as `local/__proto__` for that instance name. A reserved key produces a config error (exit 2).
 Literal comparison values such as `eq: { __proto__: 1 }` can contain the key.
 
+Rule options, including plugin options, may share YAML anchors but must not contain cycles.
+Earlier versions accepted recursive options that could crash `explain`. Loading a config now
+reports a config error (exit 2) with the option path, even in a preset whose
+rule you override or disable. In the file named by the error, replace the recursive reference
+with a finite value. For example, change `eq: &v {child: *v}` to `eq: {child: null}` if the
+child should be null. YAML files being linted may still contain cycles.
+
 ## Presets and overrides
 
 `extends` accepts absolute paths, paths starting with `./` or `../` relative to the declaring
