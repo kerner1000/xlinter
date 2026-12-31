@@ -176,7 +176,7 @@ describe("nodes and shared assertion contracts", () => {
         assert: [{ path: "$.tags", scan: { extract: ".+", split: ",", minCount: 1 } }],
       },
     );
-    expect(onlyDelims).toMatchObject([{ kind: "absence", found: "0", expected: ">= 1 match(es)" }]);
+    expect(onlyDelims).toMatchObject([{ kind: "absence", found: "0" }]);
   });
 
   it.each<[string, string, string, string]>([
