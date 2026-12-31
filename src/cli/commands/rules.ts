@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { discoverConfigFile } from "../../config/extends.js";
 import { resolveConfigForCwd } from "../../engine/engine.js";
 import { builtinRegistry, loadPlugins } from "../../rule/registry.js";
+import { rejectEmptyConfigValue } from "../config-option.js";
 
 export interface RulesCliOptions {
   format: "human" | "json";
@@ -16,6 +17,7 @@ export interface RulesCliOptions {
  * Remediation section — a rule cannot exist without agent-usable docs.
  */
 export async function runRules(opts: RulesCliOptions): Promise<number> {
+  rejectEmptyConfigValue(opts.configFile);
   const registry = builtinRegistry();
   const builtins = [...registry.types.values()];
   if (opts.configFile !== undefined || discoverConfigFile(process.cwd()) !== undefined) {
