@@ -61,6 +61,21 @@ describe("registry plugin loading and uniqueness", () => {
     });
   });
 
+  it.each(["Old_Name", "old name", "", "custom/markdownlint"])(
+    "rejects alias %j that no config can use as a rule type",
+    async (alias) => {
+      const dir = await writePlugins({ "pack.mjs": packSource("my-rule", [alias]) });
+      const configFile = path.join(dir, ".xlinter.yaml");
+      await expect(loadPlugins(builtinRegistry(), [{ specifier: "./pack.mjs", definedIn: configFile }])).rejects.toMatchObject({
+        name: "XlinterConfigError",
+        details: [{
+          message: `rule alias "${alias}" for rule "my-rule" in plugin "./pack.mjs" must be kebab-case or <specifier>:<kebab-case>`,
+          file: configFile,
+        }],
+      });
+    },
+  );
+
   it("rejects duplicate aliases across plugins and names both claimants", async () => {
     const dir = await writePlugins({
       "a.mjs": packSource("my-rule", ["shared"]),
@@ -116,7 +131,7 @@ describe("registry plugin loading and uniqueness", () => {
 
   it("allows aliases that contain the adapter name without matching its name or prefix", async () => {
     const dir = await writePlugins({
-      "pack.mjs": packSource("my-rule", ["markdownlint-custom", "custom/markdownlint"]),
+      "pack.mjs": packSource("my-rule", ["markdownlint-custom", "custom-markdownlint"]),
     });
     const registry = builtinRegistry();
     await loadPlugins(registry, [{ specifier: "./pack.mjs", definedIn: path.join(dir, ".xlinter.yaml") }]);
@@ -125,7 +140,7 @@ describe("registry plugin loading and uniqueness", () => {
       canonical: "./pack.mjs:my-rule",
       viaAlias: true,
     });
-    expect(resolveType(registry, "custom/markdownlint")).toMatchObject({
+    expect(resolveType(registry, "custom-markdownlint")).toMatchObject({
       canonical: "./pack.mjs:my-rule",
       viaAlias: true,
     });

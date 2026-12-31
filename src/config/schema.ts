@@ -10,12 +10,15 @@ const severity = z.enum(["error", "warn", "note"]);
 
 const CONTROL_KEYS = new Set(["type", "severity", "targets", "onEmpty"]);
 
+/** The spelling a configured rule type may use; aliases must match it too. */
+export const RULE_TYPE_PATTERN = /^(?:\S(?:.*\S)?:)?[a-z0-9][a-z0-9-]*$/;
+
 const ruleEntry = z
   .looseObject({
     type: z
       .string()
       .regex(
-        /^(?:\S(?:.*\S)?:)?[a-z0-9][a-z0-9-]*$/,
+        RULE_TYPE_PATTERN,
         "rule type must be kebab-case or <specifier>:<kebab-case>",
       )
       .optional(),
