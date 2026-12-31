@@ -11,6 +11,7 @@ import {
 } from "../../rule/registry.js";
 import type { RuleDescriptor } from "../../rule/types.js";
 import { resolveConfigForCwd } from "../../engine/engine.js";
+import { rejectEmptyConfigValue } from "../config-option.js";
 
 export interface ExplainCliOptions {
   format: "human" | "json";
@@ -86,6 +87,9 @@ async function explainMarkdown(id: string, configFile: string | undefined): Prom
   const registry = builtinRegistry();
   const asBuiltin = resolveType(registry, id);
   if (asBuiltin) return readDocs(registry, asBuiltin);
+
+  // Every id from here on reads the config that --config selects.
+  rejectEmptyConfigValue(configFile);
 
   // Plugin types and instances come from a config. An instance id requires one, so its absence
   // is reported; any other id uses a config only when one is selected or discovered.

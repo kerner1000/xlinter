@@ -2,6 +2,7 @@ import { assertPathsExist, lintProject, resolveConfigForCwd } from "../../engine
 import { compareStrings } from "../../engine/compare-strings.js";
 import { joinRootPath, shouldEmitRoot } from "../../engine/root-path.js";
 import { resolveTargets } from "../../engine/targets.js";
+import { rejectEmptyConfigValue } from "../config-option.js";
 import { formatHuman } from "../formats/human.js";
 import { formatJson } from "../formats/json.js";
 
@@ -14,6 +15,12 @@ export interface LintCliOptions {
 }
 
 export async function runLint(paths: string[], opts: LintCliOptions): Promise<number> {
+  if (opts.configFile === "") {
+    // Both branches below check the paths ahead of the config, so a missing path is still
+    // reported first.
+    await assertPathsExist(paths, process.cwd());
+    rejectEmptyConfigValue(opts.configFile);
+  }
   if (opts.listTargets) {
     await assertPathsExist(paths, process.cwd());
     const config = await resolveConfigForCwd({
