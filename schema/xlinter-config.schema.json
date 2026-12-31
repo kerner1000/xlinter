@@ -1414,6 +1414,113 @@
           }
         ]
       }
+    },
+    "crossFieldBuiltinOptions": {
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "require"
+                ],
+                "properties": {
+                  "require": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "forbid"
+                ],
+                "properties": {
+                  "forbid": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "requireMatch"
+                ],
+                "properties": {
+                  "requireMatch": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "forbidMatch"
+                ],
+                "properties": {
+                  "forbidMatch": {
+                    "minItems": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "type",
+              "select"
+            ],
+            "properties": {
+              "type": {
+                "const": "forbidden-tokens"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "parse"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "type",
+              "closedWorld"
+            ],
+            "properties": {
+              "type": {
+                "const": "node-table"
+              },
+              "closedWorld": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "rows"
+            ],
+            "properties": {
+              "rows": {
+                "minProperties": 1
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "if": {
@@ -1470,5 +1577,41 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "extends": {
+            "maxItems": 0
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "propertyNames": {
+                  "not": {
+                    "pattern": "/"
+                  }
+                }
+              },
+              {
+                "propertyNames": {
+                  "pattern": "/"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "additionalProperties": {
+              "$ref": "#/$defs/crossFieldBuiltinOptions"
+            }
+          }
+        }
+      }
+    }
+  ]
 }

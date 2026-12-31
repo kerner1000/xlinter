@@ -86,6 +86,12 @@ must supply a complete option set, even if a later layer replaces it or disables
 control-only entry can omit options when inheritance is possible through `extends` or mixed bare
 and qualified rule names in one file. The linter checks the effective options after merging.
 
+In a file with no `extends` whose rule names are all bare or all qualified, the schema also checks
+three option rules that span keys: `text` needs a non-empty `require`, `forbid`, `requireMatch` or
+`forbidMatch`, `forbidden-tokens` needs `parse` with `select`, and `node-table` needs non-empty
+`rows` with `closedWorld: true`. It flags such an entry even if a later layer replaces, completes
+or disables it. In any other file, only `xlinter validate-config` reports these three.
+
 See the [configuration and CLI reference](docs/config-and-cli.md) for all config keys, preset
 layering, exemptions, command-line flags, and rule-pack authoring.
 

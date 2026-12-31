@@ -83,7 +83,7 @@ defs["typedBuiltinOptions"] = {
 // With no parent layers and only one form of rule name, each entry has a
 // distinct instance ID. Mixed names can refer to the same ID (doc, local/doc).
 const qualifiedName = { pattern: "/" };
-schema.if = {
+const distinctInstances = {
   properties: {
     extends: { maxItems: 0 },
     rules: {
@@ -94,6 +94,7 @@ schema.if = {
     },
   },
 };
+schema.if = distinctInstances;
 schema.then = {
   properties: { rules: { additionalProperties: builtinOptionsRef } },
 };
@@ -108,6 +109,43 @@ schema.else = {
     },
   },
 };
+
+// Option rules that span several keys are refinements, which do not convert. State them only for
+// distinct instances: elsewhere another entry can replace or disable this one, and the linter
+// checks the merged options. Each condition names the type and the key that triggers the rule, so
+// "off" and entries of other types never match.
+const entryOf = (type: string, required: string[], options: string[]): z.core.JSONSchema.BaseSchema => {
+  const known = defs[`ruleType:${type}`]?.properties;
+  for (const name of [...required, ...options]) {
+    if (known?.[name] === undefined) throw new Error(`Expected option ${name} on ${type}`);
+  }
+  return { type: "object", required: ["type", ...required], properties: { type: { const: type } } };
+};
+const textLists = ["require", "forbid", "requireMatch", "forbidMatch"];
+const closedNodeTable = entryOf("node-table", ["closedWorld"], ["rows"]);
+defs["crossFieldBuiltinOptions"] = {
+  allOf: [
+    {
+      if: entryOf("text", [], textLists),
+      then: {
+        anyOf: textLists.map((name) => ({ required: [name], properties: { [name]: { minItems: 1 } } })),
+      },
+    },
+    { if: entryOf("forbidden-tokens", ["select"], ["parse"]), then: { required: ["parse"] } },
+    {
+      if: { ...closedNodeTable, properties: { ...closedNodeTable.properties, closedWorld: { const: true } } },
+      then: { required: ["rows"], properties: { rows: { minProperties: 1 } } },
+    },
+  ],
+};
+schema.allOf = [
+  {
+    if: distinctInstances,
+    then: {
+      properties: { rules: { additionalProperties: { $ref: "#/$defs/crossFieldBuiltinOptions" } } },
+    },
+  },
+];
 
 const outPath = path.join(repoRoot, "schema", "xlinter-config.schema.json");
 mkdirSync(path.dirname(outPath), { recursive: true });
