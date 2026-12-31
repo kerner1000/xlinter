@@ -67,6 +67,22 @@ suffixes. An unsupported range syntax or an unsatisfied range is a config error.
 fails schema validation and its own range is unsatisfied, the range error comes before the schema
 errors.
 
+A version with fewer than three components names every version that starts with it, as in npm
+ranges. A prerelease suffix on such a version, as in `0.6-rc.1`, is ignored like any other.
+
+| Range | Equivalent |
+| --- | --- |
+| `0` | `>=0.0.0 <1.0.0` |
+| `0.6` or `=0.6` | `>=0.6.0 <0.7.0` |
+| `>0.6` | `>=0.7.0` |
+| `<=0.6` | `<0.7.0` |
+| `>=0.6` | `>=0.6.0` |
+| `<0.7` | `<0.7.0` |
+
+xlinter 0.6 and earlier compared a bare version, or one after `=`, `>`, or `<=`, with zeros in
+place of the missing components. There `0.6` matched only `0.6.0`, and `>0.6` matched `0.6.1`.
+Write all three components to keep that comparison, for example `>0.6.0`.
+
 ## Rule instances
 
 A new rule instance has a `type`, such as `text` or `nodes`. Other than the control keys below,

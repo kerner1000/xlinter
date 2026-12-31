@@ -71,6 +71,9 @@ export function formatEngineRangeError(range: string): string {
 /**
  * Minimal semver-range check: comparators (`>=`, `>`, `<=`, `<`, `=`), caret
  * (`^x.y.z`), or a bare version; space-separated comparators are ANDed.
+ * A bound with fewer than three components names every version that starts
+ * with it, as in npm: `0.6` is `>=0.6.0 <0.7.0`, `>0.6` is `>=0.7.0`, and
+ * `<=0.6` is `<0.7.0`.
  * Returns `false` if either `version` or `range` cannot be parsed.
  */
 export function satisfies(version: string, range: string): boolean {
@@ -85,18 +88,21 @@ export function satisfiesClauses(version: string, clauses: readonly EngineClause
   if (!v) return false;
   for (const { op, bound } of clauses) {
     const c = compareVersions(v.parts, bound.parts);
+    const end = partialEnd(bound);
+    // Whether `version` is past everything a partial bound names.
+    const pastPartial = end !== undefined && compareVersions(v.parts, end) >= 0;
     switch (op) {
       case "=":
-        if (c !== 0) return false;
+        if (end === undefined ? c !== 0 : c < 0 || pastPartial) return false;
         break;
       case ">=":
         if (c < 0) return false;
         break;
       case ">":
-        if (c <= 0) return false;
+        if (end === undefined ? c <= 0 : !pastPartial) return false;
         break;
       case "<=":
-        if (c > 0) return false;
+        if (end === undefined ? c > 0 : pastPartial) return false;
         break;
       case "<":
         if (c >= 0) return false;
@@ -108,6 +114,14 @@ export function satisfiesClauses(version: string, clauses: readonly EngineClause
     }
   }
   return true;
+}
+
+/** The first version after those a partial bound names (`1` -> 2.0.0, `1.2` -> 1.3.0); none for a full version. */
+function partialEnd(bound: ParsedVersion): [number, number, number] | undefined {
+  const [major, minor] = bound.parts;
+  if (bound.precision === 1) return [major + 1, 0, 0];
+  if (bound.precision === 2) return [major, minor + 1, 0];
+  return undefined;
 }
 
 function caretUpperBound(bound: ParsedVersion): [number, number, number] {
