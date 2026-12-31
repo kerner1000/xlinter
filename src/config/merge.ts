@@ -39,6 +39,9 @@ export function mergeConfigs(
 
   const rules = new Map<string, ResolvedRuleEntry>();
   const unmatchedOff = new Map<string, string>();
+  // The merge keeps a winning target list or option object by reference. Record where each
+  // was written, since a later severity change moves `definedIn` but not the lists.
+  const origins = new Map<object, { file: string; key: string }>();
   const ignore: string[] = [];
   const plugins: ResolvedConfig["plugins"] = [];
   const roots: { path: string; kind: string }[] = [];
@@ -50,7 +53,6 @@ export function mergeConfigs(
   let markdownlint: Omit<ResolvedMarkdownlintAdapterConfig, "rules"> | undefined;
 
   for (const layer of layers) {
-    validatePatterns(layer.ignore, layer.file, "ignore");
     if (layer.discovery !== undefined) {
       discovery = layer.discovery;
       discoveryDefinedIn = layer.file;
@@ -83,15 +85,14 @@ export function mergeConfigs(
     for (const [name, entry] of Object.entries(layer.rules)) {
       const id = name.includes("/") ? name : `${layer.namespace}/${name}`;
       const existing = rules.get(id);
-
-      // Check each declaration while its file, original name and inherited type
-      // are known, before a later layer can replace or disable it.
       if (entry !== "off") {
-        validateScope(entry.targets, layer.file, `rules.${name}.targets`);
-        if ((entry.type ?? existing?.type) === "index-completeness") {
-          validateScope(entry.params["scope"], layer.file, `rules.${name}.scope`);
+        const origin = { file: layer.file, key: `rules.${name}` };
+        for (const part of [entry.targets?.include, entry.targets?.exclude, entry.params]) {
+          if (part) origins.set(part, origin);
         }
-      } else {
+      }
+
+      if (entry === "off") {
         if (existing) existing.enabled = false;
         else if (!unmatchedOff.has(id)) unmatchedOff.set(id, layer.file);
         continue;
@@ -145,6 +146,22 @@ export function mergeConfigs(
     if (!entry.enabled) rules.delete(id);
   }
   if (roots.length === 0) roots.push({ path: ".", kind: "repo" });
+  // Only patterns that survive the merge must compile. Every layer's ignore entries survive.
+  for (const layer of layers) validatePatterns(layer.ignore, layer.file, "ignore");
+  for (const rule of rules.values()) {
+    const origin = (part: object) =>
+      origins.get(part) ?? { file: rule.definedIn, key: `rules.${rule.id}` };
+    for (const list of ["include", "exclude"] as const) {
+      const patterns = rule[list];
+      if (!patterns) continue;
+      const { file, key } = origin(patterns);
+      validatePatterns(patterns, file, `${key}.targets.${list}`);
+    }
+    if (rule.type === "index-completeness") {
+      const { file, key } = origin(rule.params);
+      validateScope(rule.params["scope"], file, `${key}.scope`);
+    }
+  }
 
   return {
     namespace: last.namespace,
