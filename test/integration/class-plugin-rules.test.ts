@@ -4,6 +4,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lintProject } from "../../src/index.js";
 import { builtinRegistry, loadPlugins, resolveType } from "../../src/rule/registry.js";
+import { defineRule } from "../../src/index.js";
+import { runRuleOnDir } from "../../src/testing/harness.js";
+import { z } from "zod";
 
 const PACK = `
 const meta = (extra = {}) => ({
@@ -90,6 +93,28 @@ describe("plugin rules that are not plain objects", () => {
   it("resolves an alias of a class rule to its qualified type", async () => {
     const result = await lintWith("method", "old-method");
     expect(result.findings).toMatchObject([{ ruleType: "./method.mjs:method", message: "private method" }]);
+  });
+
+  it("keeps helper methods when a class instance is passed to defineRule", async () => {
+    class HelperRule {
+      type = "helper";
+      seen: string[] = [];
+      meta = {
+        summary: "s", docs: new URL(import.meta.url), defaultSeverity: "warn" as const,
+        remediation: "r", optionsSchema: z.unknown(),
+      };
+      check(ctx: { report: (input: { kind: "other"; message: string; locator: { file: string } }) => void }) {
+        this.fail(ctx, "hi");
+      }
+      fail(ctx: { report: (input: { kind: "other"; message: string; locator: { file: string } }) => void }, message: string) {
+        this.seen.push(message);
+        ctx.report({ kind: "other", message, locator: { file: "." } });
+      }
+    }
+    const rule = defineRule(new HelperRule());
+    const result = await runRuleOnDir(rule, cwd, {});
+    expect(result.findings).toMatchObject([{ message: "hi", kind: "other" }]);
+    expect((rule as unknown as HelperRule).seen).toEqual(["hi"]);
   });
 
   it("still runs a plain rule on a copy that carries the qualified type", async () => {

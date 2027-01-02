@@ -45,5 +45,13 @@ export function defineRule<O>(input: DefineRuleInput<O>): RuleDescriptor<O> {
     ...(meta.requires !== undefined ? { requires: meta.requires } : {}),
     ...(meta.aliases !== undefined ? { aliases: meta.aliases } : {}),
   };
-  return { type, meta: resolved, check: input.check };
+  // Keep the original object so class instances retain their helper methods and private
+  // fields when the engine calls check with this as the receiver (#240). Override type and
+  // meta with the validated/resolved values the engine expects.
+  const descriptor = input as unknown as RuleDescriptor<O>;
+  Object.defineProperties(descriptor, {
+    type: { value: type, enumerable: true, configurable: true, writable: true },
+    meta: { value: resolved, enumerable: true, configurable: true, writable: true },
+  });
+  return descriptor;
 }
