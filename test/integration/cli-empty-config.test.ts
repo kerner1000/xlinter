@@ -1,17 +1,23 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { resolveConfigForCwd } from "../../src/engine/engine.js";
+import { lintProject, XlinterConfigError } from "../../src/index.js";
 
 const cli = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 const message = "--config value is empty — pass a config file path or omit --config";
+const validateMessage = "validate-config file argument is empty — pass a config file path or omit it";
+const libraryMessage = "configFile option is empty — pass a config file path or omit configFile";
 
 let dir: string;
+let emptyDir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(path.join(await realpath(tmpdir()), "xlinter-empty-config-"));
+  const root = await realpath(tmpdir());
+  dir = await mkdtemp(path.join(root, "xlinter-empty-config-"));
   await writeFile(
     path.join(dir, ".xlinter.yaml"),
     [
@@ -26,15 +32,24 @@ beforeAll(async () => {
     ].join("\n"),
   );
   await writeFile(path.join(dir, "notes.txt"), "done\n");
+
+  emptyDir = await mkdtemp(path.join(root, "xlinter-no-config-"));
+  // Stop config discovery at emptyDir so an unrelated parent config cannot interfere.
+  await mkdir(path.join(emptyDir, ".git"));
 });
 
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
+  await rm(emptyDir, { recursive: true, force: true });
 });
 
-function run(...args: string[]) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [cli, ...args], { cwd: dir, encoding: "utf8" });
+function runIn(cwd: string, ...args: string[]) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" });
   return { status, stdout, stderr };
+}
+
+function run(...args: string[]) {
+  return runIn(dir, ...args);
 }
 
 describe("an empty --config value", () => {
@@ -77,5 +92,101 @@ describe("other --config values", () => {
   it("discovers the config when the option is absent", () => {
     expect(run()).toMatchObject({ status: 0, stderr: "" });
     expect(run("validate-config")).toMatchObject({ status: 0, stderr: "" });
+  });
+});
+
+describe("an empty validate-config file argument", () => {
+  it("is named in human and json output with or without a nearby config", () => {
+    for (const cwd of [dir, emptyDir]) {
+      expect(runIn(cwd, "validate-config", "")).toEqual({
+        status: 2,
+        stdout: "",
+        stderr: `config error: ${validateMessage}\n`,
+      });
+      const json = runIn(cwd, "validate-config", "", "--format", "json");
+      expect({ status: json.status, stderr: json.stderr }).toEqual({ status: 2, stderr: "" });
+      expect(JSON.parse(json.stdout)).toEqual({
+        schemaVersion: 1,
+        configErrors: [{ message: validateMessage }],
+      });
+    }
+  });
+
+  it("takes precedence over --config", () => {
+    for (const extra of [["--config", ".xlinter.yaml"], ["--config", ""]]) {
+      expect(run("validate-config", "", ...extra)).toEqual({
+        status: 2,
+        stdout: "",
+        stderr: `config error: ${validateMessage}\n`,
+      });
+    }
+  });
+
+  it("keeps existing messages for whitespace, missing files, and absent arguments", () => {
+    expect(run("validate-config", " ")).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: `config error: config file not found: ${path.join(dir, " ")}\n`,
+    });
+    expect(run("validate-config", "nope.yaml")).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: `config error: config file not found: ${path.join(dir, "nope.yaml")}\n`,
+    });
+    expect(runIn(emptyDir, "validate-config")).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: "config error: no config file found or given\n",
+    });
+  });
+});
+
+describe("an empty configFile option in the library", () => {
+  async function expectEmptyConfigFileError(call: () => Promise<unknown>) {
+    const err = await call().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(XlinterConfigError);
+    expect((err as XlinterConfigError).details).toEqual([{ message: libraryMessage }]);
+    expect((err as XlinterConfigError).message).not.toContain("--config");
+  }
+
+  it("rejects with XlinterConfigError naming configFile in lintProject and resolveConfigForCwd", async () => {
+    await expectEmptyConfigFileError(() => lintProject({ configFile: "" }));
+    await expectEmptyConfigFileError(() => resolveConfigForCwd({ configFile: "" }));
+    for (const cwd of [dir, emptyDir]) {
+      await expectEmptyConfigFileError(() => lintProject({ cwd, configFile: "" }));
+      await expectEmptyConfigFileError(() => resolveConfigForCwd({ cwd, configFile: "" }));
+    }
+  });
+
+  it("still reports a missing lint path ahead of an empty configFile", async () => {
+    const err = await lintProject({ cwd: dir, configFile: "", paths: ["missing.md"] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(XlinterConfigError);
+    expect((err as XlinterConfigError).details).toEqual([
+      { message: `lint path not found: missing.md (${path.join(dir, "missing.md")})` },
+    ]);
+  });
+
+  it("keeps whitespace-only configFile as config file not found", async () => {
+    const expected = [{ message: `config file not found: ${path.join(dir, " ")}` }];
+    for (const call of [
+      () => lintProject({ cwd: dir, configFile: " " }),
+      () => resolveConfigForCwd({ cwd: dir, configFile: " " }),
+    ]) {
+      const err = await call().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(XlinterConfigError);
+      expect((err as XlinterConfigError).details).toEqual(expected);
+    }
+  });
+
+  it("discovers or reports missing config when configFile is omitted", async () => {
+    await expect(lintProject({ cwd: dir })).resolves.toMatchObject({ failed: false });
+    await expect(resolveConfigForCwd({ cwd: dir })).resolves.toMatchObject({
+      file: path.join(dir, ".xlinter.yaml"),
+    });
+    const err = await lintProject({ cwd: emptyDir }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(XlinterConfigError);
+    expect((err as XlinterConfigError).details).toEqual([
+      { message: `no .xlinter.yaml found from ${emptyDir} upward — create one or pass --config` },
+    ]);
   });
 });
