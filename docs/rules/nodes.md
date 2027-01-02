@@ -135,8 +135,8 @@ Evaluation notes:
   `requireMatch` is `false`. Exclude such files with the instance's `targets`.
 - When `requireMatch` is `false`, `select` matching nothing in a parsed file is not a finding. The
   file's `order` constraints are still checked.
-- `containsElement` respects element boundaries, which `contains` cannot: it reads a string and never
-  the array, so it accepts `…ip=203.0.113.771` for an expected `…ip=203.0.113.77`.
+- `containsElement` compares whole elements. `contains` reads a string, never an array, and matches
+  substrings, so it accepts `…ip=203.0.113.771` where `…ip=203.0.113.77` is expected.
   Object key order does not affect `eq`, `enum`, or `containsElement`; array order and scalar
   types remain significant.
 
