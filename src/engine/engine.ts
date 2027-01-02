@@ -12,6 +12,7 @@ import {
 } from "../config/types.js";
 import {
   builtinRegistry,
+  builtinRules,
   loadPlugins,
   qualifiedTypesNamed,
   resolveType,
@@ -44,6 +45,7 @@ import {
   type RunResult,
 } from "./aggregate.js";
 import { shouldEmitRoot } from "./root-path.js";
+import { ReadCache } from "./read-cache.js";
 import { runMarkdownlint } from "../adapters/markdownlint/index.js";
 
 export interface LintOptions {
@@ -133,19 +135,34 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
     (!opts.rulesFilter || opts.rulesFilter.includes(ex.rule)) &&
     (!inPaths || exemptionDirs(ex).some((dir) => inPaths(path.join(dir, ex.file))));
 
-  const invocations: InvocationResult[] = [];
-
-  for (const instance of instances) {
+  const remainingUses = new Map<string, number>();
+  const planned = instances.map((instance) => {
+    const isBuiltin = BUILTIN_RULES.has(instance.rule);
     const matches = scopeMatcher(instance.entry.include, instance.entry.exclude);
     const hasAuditedExemption =
       inPaths !== undefined &&
       exemptions.some((ex) => ex.rule === instance.entry.id && audited(ex));
-    for (const root of roots) {
+    const perRoot = roots.map((root) => {
       const rootName = rootPaths.get(root.absPath);
       const matched = targets.filter((t) => t.root === root && matches(t.relPath));
       const targetsInPaths = inPaths ? matched.filter((t) => inPaths(t.absPath)) : matched;
+      const skip =
+        inPaths !== undefined && matched.length > 0 && targetsInPaths.length === 0 && !hasAuditedExemption;
+      if (isBuiltin && !skip) {
+        for (const t of matched) remainingUses.set(t.absPath, (remainingUses.get(t.absPath) ?? 0) + 1);
+      }
+      return { root, rootName, matched, targetsInPaths, skip };
+    });
+    return { instance, isBuiltin, perRoot };
+  });
+
+  const readCache = new ReadCache();
+  const invocations: InvocationResult[] = [];
+
+  for (const { instance, isBuiltin, perRoot } of planned) {
+    for (const { root, rootName, matched, targetsInPaths, skip } of perRoot) {
       let inv: InvocationResult;
-      if (inPaths && matched.length > 0 && targetsInPaths.length === 0 && !hasAuditedExemption) {
+      if (skip) {
         inv = {
           ruleId: instance.entry.id,
           ruleType: instance.canonical,
@@ -168,7 +185,19 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
           root,
           matched,
           services,
+          isBuiltin ? readCache : undefined,
         );
+        if (isBuiltin) {
+          for (const t of matched) {
+            const left = (remainingUses.get(t.absPath) ?? 0) - 1;
+            if (left <= 0) {
+              remainingUses.delete(t.absPath);
+              readCache.deletePath(t.absPath);
+            } else {
+              remainingUses.set(t.absPath, left);
+            }
+          }
+        }
         const ranInv: InvocationResult =
           rootName !== undefined ? { ...ran.inv, root: rootName } : ran.inv;
         inv = inPaths
@@ -178,6 +207,7 @@ export async function lintProject(opts: LintOptions = {}): Promise<RunResult> {
       invocations.push(inv);
     }
   }
+  readCache.clear();
 
   if (config.adapters.markdownlint) {
     // markdownlint judges each file on its own, so it reads only the files in the paths.
@@ -526,6 +556,10 @@ async function onDiskEntryName(
   return undefined;
 }
 
+const BUILTIN_RULES = new Set<RuleDescriptor<unknown>>(
+  builtinRules as readonly RuleDescriptor<unknown>[],
+);
+
 /**
  * Read a target's text. A file system error is about the file, so it becomes a TargetReadError;
  * anything else is a bug and passes through.
@@ -549,6 +583,7 @@ async function runInstance(
   root: TargetRoot,
   matched: readonly Target[],
   services: Services,
+  readCache?: ReadCache,
 ): Promise<{ inv: InvocationResult; prerequisites: Prerequisites }> {
   const severity = entry.severity ?? rule.meta.defaultSeverity;
 
@@ -577,9 +612,17 @@ async function runInstance(
     targets: matched,
     root,
     services,
-    readText: (t) => readTarget(t, services),
-    readDoc: async (t, format: DocFormat) =>
-      parseStructured(t.relPath, await readTarget(t, services), format),
+    readText: readCache
+      ? (t) => readCache.getText(t.absPath, () => readTarget(t, services))
+      : (t) => readTarget(t, services),
+    readDoc: readCache
+      ? (t, format: DocFormat) =>
+          readCache.getDoc(t.absPath, format, async () => {
+            const text = await readTarget(t, services);
+            return { doc: parseStructured(t.relPath, text, format), sourceLength: text.length };
+          })
+      : async (t, format: DocFormat) =>
+          parseStructured(t.relPath, await readTarget(t, services), format),
     stat: (t) => services.fs.stat(t.absPath),
     report: (input: ReportInput) => {
       checkInput(() => assertReportInput(input));
