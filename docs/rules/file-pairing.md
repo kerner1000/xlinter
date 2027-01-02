@@ -81,8 +81,12 @@ in the same change; if a whole directory is genuinely exempt, exclude it via the
   repoint links to directories or devices. Ensure the target exists in CI even if it lives
   outside the checkout. An `inaccessible` finding means the check could not inspect the path.
   Allow listing the anchor directory and traversing the path through any links.
-- Review exemptions on the anchor. A previously stale exemption can now suppress a new
-  `absence` finding.
+- Review exemptions on the anchor. Only a missing sibling produces an exemptible `absence`.
+  A spelling variant, directory, invalid link or special file produces a `mismatch`. Fix the
+  entry and remove obsolete exemptions. An unused exemption can fail the run even when the
+  rule reports a warning.
+- An inaccessible sibling produces `unobservable` at the rule's severity. Restore access and
+  rerun. The finding stays visible and the matching exemption audit may be inconclusive.
 - Use `lintProject` or `runRuleOnDir` to run this built-in. Calling its `check` directly
   with a custom filesystem that provides only `stat` and `readText` now raises
   `UnavailableError` when the rule needs a directory listing.

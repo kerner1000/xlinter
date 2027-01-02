@@ -289,5 +289,5 @@ in place: deleting it produces an `absence` finding.
 For an order violation, move the `before` node above the `after` node, or correct the constraint.
 For an `other` finding from an order constraint, write the merged or keyed content at its own place
 in the file, or change the constraint so it does not select unorderable nodes.
-For `parse-error` findings, fix the file's syntax first; assertions run only on content that
-parses.
+For `parse-error` findings, check the reported cause. Fix invalid syntax or reduce excessive
+nesting before rerunning the assertions.
