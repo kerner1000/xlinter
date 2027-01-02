@@ -29,12 +29,39 @@ function assertFile(call: string, locator: unknown): void {
 
 function assertMessage(call: string, message: unknown): void {
   if (message === undefined || message === null) throw new TypeError(`${call}: message is missing`);
+  if (typeof message !== "string") {
+    throw new TypeError(`${call}: message must be a string, got ${describe(message)}`);
+  }
 }
 
 function assertOneOf(call: string, field: string, value: unknown, known: readonly unknown[]): void {
   if (!known.includes(value)) {
     const list = known.map(describe).join(", ");
     throw new TypeError(`${call}: ${field} must be one of ${list}, got ${describe(value)}`);
+  }
+}
+
+/** Optional locator positions feed sorting and range output, so they must be whole counts. */
+function assertCount(call: string, field: string, value: unknown): void {
+  if (value !== undefined && (typeof value !== "number" || !Number.isInteger(value) || value < 0)) {
+    throw new TypeError(`${call}: ${field} must be a non-negative integer, got ${describe(value)}`);
+  }
+}
+
+/** Optional text fields print in human and JSON output, so they must be strings. */
+function assertOptionalString(call: string, field: string, value: unknown): void {
+  if (value !== undefined && typeof value !== "string") {
+    throw new TypeError(`${call}: ${field} must be a string, got ${describe(value)}`);
+  }
+}
+
+/** `fix` is passed to JSON.stringify, which rejects BigInt and cyclic objects. */
+function assertSerializable(call: string, field: string, value: unknown): void {
+  if (value === undefined) return;
+  try {
+    JSON.stringify(value);
+  } catch {
+    throw new TypeError(`${call}: ${field} must be JSON-serializable`);
   }
 }
 
@@ -51,6 +78,19 @@ export function assertReportInput(input: unknown): void {
     assertOneOf("ctx.report", "severity", severity, SEVERITIES);
   }
   assertOneOf("ctx.report", "kind", kind, KINDS);
+  const l = locator as Record<string, unknown>;
+  assertCount("ctx.report", "locator.line", l.line);
+  assertCount("ctx.report", "locator.column", l.column);
+  assertCount("ctx.report", "locator.endLine", l.endLine);
+  assertCount("ctx.report", "locator.endColumn", l.endColumn);
+  assertCount("ctx.report", "locator.docIndex", l.docIndex);
+  const r = input as Record<string, unknown>;
+  assertOptionalString("ctx.report", "expected", r.expected);
+  assertOptionalString("ctx.report", "found", r.found);
+  assertOptionalString("ctx.report", "repairHint", r.repairHint);
+  assertOptionalString("ctx.report", "remediation", r.remediation);
+  assertOptionalString("ctx.report", "sourceRuleId", r.sourceRuleId);
+  assertSerializable("ctx.report", "fix", r.fix);
 }
 
 /** Throw a TypeError for a note without a message, or with a locator that names no file. */

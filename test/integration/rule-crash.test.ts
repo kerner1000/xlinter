@@ -175,6 +175,18 @@ describe("a rule that passes malformed input to report or note", () => {
     ["an unknown kind", `ctx.report({ kind: "nope", message: "m", ${at} });`, 'ctx.report: kind must be one of "absence", "mismatch", "forbidden", "parse-error", "unobservable", "other", got "nope"'],
     ["a report without a message", `ctx.report({ kind: "mismatch", ${at} });`, "ctx.report: message is missing"],
     ["a report without any input", "ctx.report();", noFile],
+    ["a message that is not a string", `ctx.report({ kind: "absence", message: Symbol("x"), ${at} });`, "ctx.report: message must be a string, got symbol"],
+    ["a note with a message that is not a string", 'ctx.note(Symbol("x"));', "ctx.note: message must be a string, got symbol"],
+    ["a symbol line", `ctx.report({ kind: "other", message: "m", locator: { file: "a.md", line: Symbol("x") } });`, "ctx.report: locator.line must be a non-negative integer, got symbol"],
+    ["a line without a prototype", `ctx.report({ kind: "other", message: "m", locator: { file: "a.md", line: Object.create(null) } });`, "ctx.report: locator.line must be a non-negative integer, got object"],
+    ["a BigInt line", `ctx.report({ kind: "other", message: "m", locator: { file: "a.md", line: 5n } });`, "ctx.report: locator.line must be a non-negative integer, got bigint"],
+    ["a negative column", `ctx.report({ kind: "other", message: "m", locator: { file: "a.md", line: 1, column: -1 } });`, "ctx.report: locator.column must be a non-negative integer, got number"],
+    ["a fractional end line", `ctx.report({ kind: "other", message: "m", locator: { file: "a.md", endLine: 1.5 } });`, "ctx.report: locator.endLine must be a non-negative integer, got number"],
+    ["a BigInt doc index", `ctx.report({ kind: "other", message: "m", locator: { file: "a.md", docIndex: 5n } });`, "ctx.report: locator.docIndex must be a non-negative integer, got bigint"],
+    ["expected that is not a string", `ctx.report({ kind: "other", message: "m", ${at}, expected: 5n });`, "ctx.report: expected must be a string, got bigint"],
+    ["found that is not a string", `ctx.report({ kind: "other", message: "m", ${at}, found: 5n });`, "ctx.report: found must be a string, got bigint"],
+    ["a BigInt fix", `ctx.report({ kind: "other", message: "m", ${at}, fix: 5n });`, "ctx.report: fix must be JSON-serializable"],
+    ["a cyclic fix", `const o = {}; o.self = o; ctx.report({ kind: "other", message: "m", ${at}, fix: o });`, "ctx.report: fix must be JSON-serializable"],
   ];
 
   it.each(malformed)("exits 1 in every run form for %s", async (_name, check, message) => {
