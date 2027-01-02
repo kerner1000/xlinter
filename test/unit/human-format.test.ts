@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { formatHuman } from "../../src/cli/formats/human.js";
+import { formatJson } from "../../src/cli/formats/json.js";
 import { aggregate } from "../../src/engine/aggregate.js";
 import { runInstanceForTesting } from "../../src/engine/engine.js";
 import { realServices } from "../../src/engine/services.js";
 import type { Finding, Locator, RunResult } from "../../src/index.js";
 import { fileNameRule } from "../../src/rules/file-name/rule.js";
+import { firstHeadingRule } from "../../src/rules/first-heading/rule.js";
 import { nodesRule } from "../../src/rules/nodes/rule.js";
 
 /** A plugin in plain JavaScript can put any value into a field that is typed as a string. */
@@ -83,6 +85,43 @@ describe("human file names", () => {
       "second line",
     ]);
   });
+
+  it.each([
+    ["bad\nname.md", "bad\\nname.md", "^bad\nname$", "^bad\\nname$"],
+    ["bad\tname.md", "bad\\tname.md", "^bad\tname$", "^bad\\tname$"],
+    ["bad\u001b[31mname.md", "bad\\u001b[31mname.md", "^bad\u001b\\[31mname$", "^bad\\u001b\\[31mname$"],
+    ["Bad Name.md", "Bad Name.md", "^Bad Name$", "^Bad Name$"],
+  ])(
+    "escapes control characters in first-heading expected for %j in human output and keeps JSON raw",
+    async (file, displayFile, rawExpected, displayExpected) => {
+      const root = { absPath: "/virtual", kind: "repo" };
+      const baseServices = realServices();
+      const entry = {
+        id: "local/title", type: "first-heading", enabled: true, onEmpty: "na" as const,
+        params: {}, definedIn: "/virtual/.xlinter.yaml",
+      };
+      const options = firstHeadingRule.meta.optionsSchema.parse({ pattern: "^${stem}$" });
+      const target = { root, relPath: file, absPath: "/virtual/" + file, nodeType: "file" as const };
+
+      for (const [content, kind, found] of [
+        ["No heading here.\n", "absence", "no H1"],
+        ["# Wrong\n", "mismatch", "Wrong"],
+      ] as const) {
+        const invocation = await runInstanceForTesting(
+          firstHeadingRule, entry, options, root, [target],
+          { ...baseServices, fs: { ...baseServices.fs, readText: async () => content } },
+        );
+        const result = aggregate([invocation], [], "error");
+        const output = formatHuman(result).split("\n");
+        expect(output[0]).toMatch(new RegExp(`^${displayFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1: `));
+        expect(output[1]).toBe(`    expected: ${displayExpected}  found: ${found}`);
+        expect(result.findings).toMatchObject([{ kind, locator: { file, line: 1 }, expected: rawExpected, found }]);
+        expect((JSON.parse(formatJson(result)) as RunResult).findings).toMatchObject([
+          { kind, locator: { file, line: 1 }, expected: rawExpected, found },
+        ]);
+      }
+    },
+  );
 });
 
 describe("human document locations", () => {

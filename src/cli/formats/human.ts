@@ -30,7 +30,9 @@ export function formatHuman(result: RunResult): string {
       out.push(`    in embedded content at ${printable(f.locator.embeddedIn)}`);
     }
     if (f.expected !== undefined || f.found !== undefined) {
-      const expected = displayValue(f.expected);
+      // first-heading substitutes the filename stem into expected.
+      const expectedValue = displayValue(f.expected);
+      const expected = f.ruleType === "first-heading" ? escapeControls(expectedValue) : expectedValue;
       const found = escapeControls(displayValue(f.found));
       out.push(`    expected: ${expected}  found: ${found}`);
     }
