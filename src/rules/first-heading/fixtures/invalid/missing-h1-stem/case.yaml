@@ -1,0 +1,15 @@
+# Absence findings substitute and regex-escape ${stem} the same way mismatch findings do.
+options:
+  pattern: '^${stem}$'
+include: ["*.md"]
+expected:
+  outcome: error
+  findings:
+    - file: release-notes.md
+      kind: absence
+      line: 1
+      messageIncludes: no first-level heading
+    - file: release-1.2.md
+      kind: absence
+      line: 1
+      messageIncludes: no first-level heading
