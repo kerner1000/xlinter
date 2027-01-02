@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { loadConfig } from "../../src/config/extends.js";
+import { lintProject, XlinterConfigError, type ConfigErrorDetail } from "../../src/index.js";
 
 const cli = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 
@@ -26,16 +27,26 @@ function run(cwd: string, ...args: string[]) {
 
 const commands = [["validate-config"], [], ["--rules", "local/other"], ["--list-targets"]];
 
-/** Every command reports `pattern` at one place as a config error. Without a place, all exit 0. */
-function expectEach(cwd: string, pattern: string, at?: { file: string; path: string }) {
-  for (const args of commands) {
-    const result = run(cwd, ...args, "--format", "json");
-    expect(result.status, `${args.join(" ")}: ${result.stdout}${result.stderr}`).toBe(at ? 2 : 0);
-    if (!at) continue;
-    expect(JSON.parse(result.stdout)).toEqual({
-      schemaVersion: 1,
-      configErrors: [{ ...at, message: expect.stringContaining(JSON.stringify(pattern)) }],
-    });
+function compileDetail(file: string, keyPath: string, pattern: string): ConfigErrorDetail {
+  return { file, path: keyPath, message: `cannot compile pattern ${JSON.stringify(pattern)}` };
+}
+
+function humanLines(details: readonly ConfigErrorDetail[]): string {
+  return details.map((d) => `config error: ${d.message} (${d.file} ${d.path})\n`).join("");
+}
+
+/** Every command reports `expected` as config errors in order. Without entries, all exit 0. */
+function expectEach(
+  cwd: string,
+  expected: readonly ConfigErrorDetail[] = [],
+  cmds: readonly (readonly string[])[] = commands,
+) {
+  for (const args of cmds) {
+    const json = run(cwd, ...args, "--format", "json");
+    expect(json.status, `${args.join(" ")}: ${json.stdout}${json.stderr}`).toBe(expected.length ? 2 : 0);
+    if (expected.length === 0) continue;
+    expect(json.stderr).toBe("");
+    expect(JSON.parse(json.stdout)).toEqual({ schemaVersion: 1, configErrors: expected });
   }
 }
 
@@ -57,48 +68,63 @@ it.each([
   const { cwd, file } = await project(field && member
     ? { rules: { docs: { ...index, [field]: { include: ["*.md"], [member]: patterns } }, other } }
     : { ignore: patterns, rules: { other } });
-  expectEach(cwd, pattern, { file, path: member ? `rules.docs.${key}.1` : "ignore.1" });
+  const detail = compileDetail(file, member ? `rules.docs.${key}.1` : "ignore.1", pattern);
+  expectEach(cwd, [detail]);
+  expect(run(cwd, "validate-config")).toMatchObject({
+    status: 2, stdout: "", stderr: humanLines([detail]),
+  });
 });
 
-type Layers = { docs?: object; mid?: unknown; entry?: unknown; at?: [file: string, path: string] };
+type Place = [file: string, path: string];
+type Layers = { docs?: object; mid?: unknown; entry?: unknown; at?: Place[] };
 const all = (p: string) => ({ targets: { include: [p], exclude: [p] }, scope: { include: [p], exclude: [p] } });
 
 /**
  * `preset.yaml` declares `base/docs` with `docs`. `mid.yaml` and then the entry file set `mid`
- * and `entry` for it. `at` names the file and key that wrote the list which survives the merge.
+ * and `entry` for it. `at` names each file and key that wrote a failing list surviving the merge.
  */
 const layered: [string, (p: string) => Layers][] = [
   ["a severity change keeps targets.include", (p) => ({
-    docs: { targets: { include: [p] } }, entry: warn, at: ["preset.yaml", "rules.docs.targets.include.0"],
+    docs: { targets: { include: [p] } }, entry: warn, at: [["preset.yaml", "rules.docs.targets.include.0"]],
   })],
   ["a severity change keeps targets.exclude", (p) => ({
     docs: { targets: { include: ["*.md"], exclude: ["*.tmp", p] } }, entry: warn,
-    at: ["preset.yaml", "rules.docs.targets.exclude.1"],
+    at: [["preset.yaml", "rules.docs.targets.exclude.1"]],
   })],
   ["a severity change keeps scope.include", (p) => ({
-    docs: { scope: { include: [p] } }, entry: warn, at: ["preset.yaml", "rules.docs.scope.include.0"],
+    docs: { scope: { include: [p] } }, entry: warn, at: [["preset.yaml", "rules.docs.scope.include.0"]],
   })],
   ["new targets keep scope.exclude", (p) => ({
     docs: { scope: { include: ["*.md"], exclude: [p] } }, entry: { targets },
-    at: ["preset.yaml", "rules.docs.scope.exclude.0"],
+    at: [["preset.yaml", "rules.docs.scope.exclude.0"]],
   })],
-  ["a new include keeps targets.exclude", (p) => ({
-    docs: all(p), entry: { targets: { include: ["*.md"] } }, at: ["preset.yaml", "rules.docs.targets.exclude.0"],
+  ["a new include keeps targets.exclude and scope", (p) => ({
+    docs: all(p), entry: { targets: { include: ["*.md"] } },
+    at: [
+      ["preset.yaml", "rules.docs.targets.exclude.0"],
+      ["preset.yaml", "rules.docs.scope.include.0"],
+      ["preset.yaml", "rules.docs.scope.exclude.0"],
+    ],
   })],
-  ["a new exclude keeps targets.include", (p) => ({
-    docs: all(p), entry: { targets: { exclude: ["*.tmp"] } }, at: ["preset.yaml", "rules.docs.targets.include.0"],
+  ["a new exclude keeps targets.include and scope", (p) => ({
+    docs: all(p), entry: { targets: { exclude: ["*.tmp"] } },
+    at: [
+      ["preset.yaml", "rules.docs.targets.include.0"],
+      ["preset.yaml", "rules.docs.scope.include.0"],
+      ["preset.yaml", "rules.docs.scope.exclude.0"],
+    ],
   })],
   ["re-enabling restores the preset list", (p) => ({
     docs: { targets: { include: [p] } }, mid: "off", entry: warn,
-    at: ["preset.yaml", "rules.docs.targets.include.0"],
+    at: [["preset.yaml", "rules.docs.targets.include.0"]],
   })],
   ["a later severity change keeps the file, key and index of the list", (p) => ({
     mid: { targets: { include: ["*.md", p] } }, entry: warn,
-    at: ["mid.yaml", "rules.base/docs.targets.include.1"],
+    at: [["mid.yaml", "rules.base/docs.targets.include.1"]],
   })],
   ["a scope written in the entry file inherits its type", (p) => ({
     entry: { index: "index.md", scope: { include: [p] } },
-    at: [".xlinter.yaml", "rules.base/docs.scope.include.0"],
+    at: [[".xlinter.yaml", "rules.base/docs.scope.include.0"]],
   })],
   ["a disabled rule is accepted", (p) => ({ docs: all(p), entry: "off" })],
   ["a rule disabled in an earlier layer is accepted", (p) => ({ docs: all(p), mid: "off" })],
@@ -115,7 +141,7 @@ describe.each(["[~-!]", "![~-!]"])("layers with %s", (pattern) => {
         "mid.yaml": { rules: { "base/docs": mid } },
       },
     );
-    expectEach(cwd, pattern, at && { file: path.join(cwd, at[0]), path: at[1] });
+    expectEach(cwd, (at ?? []).map(([f, p]) => compileDetail(path.join(cwd, f), p, pattern)));
   });
 
   it("keeps a preset ignore entry on a populated root", async () => {
@@ -124,11 +150,120 @@ describe.each(["[~-!]", "![~-!]"])("layers with %s", (pattern) => {
       { "preset.yaml": { ignore: ["*.tmp", pattern] } },
     );
     await writeFile(path.join(cwd, "pages", "a.md"), "# hi");
-    expectEach(cwd, pattern, { file: preset, path: "ignore.1" });
+    const detail = compileDetail(preset, "ignore.1", pattern);
+    expectEach(cwd, [detail]);
     expect(run(cwd, "--list-targets")).toMatchObject({
-      status: 2, stdout: "", stderr: expect.stringContaining(`${JSON.stringify(pattern)} (${preset} ignore.1)`),
+      status: 2, stdout: "", stderr: humanLines([detail]),
     });
   });
+});
+
+it("reports every failing pattern in a single config across human, json and lintProject", async () => {
+  const { cwd, file } = await project({
+    ignore: ["[~-!]", "ok/**", "![~-!]"],
+    rules: {
+      first: { type: "forbidden-tokens", targets: { include: ["*.md", "[é-a]"] }, tokens: ["acme"] },
+      second: {
+        type: "forbidden-tokens",
+        targets: { include: ["*.txt"], exclude: ["[~-!]"] },
+        tokens: ["acme"],
+      },
+    },
+  });
+  const expected = [
+    compileDetail(file, "ignore.0", "[~-!]"),
+    compileDetail(file, "ignore.2", "![~-!]"),
+    compileDetail(file, "rules.first.targets.include.1", "[é-a]"),
+    compileDetail(file, "rules.second.targets.exclude.0", "[~-!]"),
+  ];
+  const cmds = [["validate-config"], [], ["--rules", "local/first"], ["--list-targets"]];
+  expectEach(cwd, expected, cmds);
+  for (const args of cmds) {
+    expect(run(cwd, ...args)).toMatchObject({
+      status: 2, stdout: "", stderr: humanLines(expected),
+    });
+  }
+  const error = await lintProject({ cwd }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(XlinterConfigError);
+  expect((error as XlinterConfigError).details).toEqual(expected);
+});
+
+it("orders errors by ignore layers then surviving rules with targets and scope attribution", async () => {
+  const { cwd, file, preset } = await project(
+    {
+      extends: ["./preset.yaml"],
+      ignore: ["[\\d-a]"],
+      rules: {
+        "base/docs": warn,
+        "base/disabled": "off",
+        "base/replaced": { targets: { include: ["*.md"] } },
+        extra: {
+          ...index,
+          targets: { include: ["[~-!]"] },
+          scope: { include: ["[é-a]"], exclude: ["![é-a]"] },
+        },
+      },
+    },
+    {
+      "preset.yaml": {
+        namespace: "base",
+        ignore: ["ok/**", "[~-!]"],
+        rules: {
+          docs: {
+            ...index,
+            targets: { include: ["a" + "\\".repeat(3)], exclude: ["![~-!]"] },
+            scope: { include: ["*.md", "[é-a]"], exclude: ["![é-a]"] },
+          },
+          disabled: { ...other, targets: { include: ["[~-!]"] } },
+          replaced: { ...other, targets: { include: ["[~-!]"] } },
+        },
+      },
+    },
+  );
+  const expected = [
+    compileDetail(preset, "ignore.1", "[~-!]"),
+    compileDetail(file, "ignore.0", "[\\d-a]"),
+    compileDetail(preset, "rules.docs.targets.include.0", "a" + "\\".repeat(3)),
+    compileDetail(preset, "rules.docs.targets.exclude.0", "![~-!]"),
+    compileDetail(preset, "rules.docs.scope.include.1", "[é-a]"),
+    compileDetail(preset, "rules.docs.scope.exclude.0", "![é-a]"),
+    compileDetail(file, "rules.extra.targets.include.0", "[~-!]"),
+    compileDetail(file, "rules.extra.scope.include.0", "[é-a]"),
+    compileDetail(file, "rules.extra.scope.exclude.0", "![é-a]"),
+  ];
+  expectEach(cwd, expected, [["validate-config"], [], ["--list-targets"]]);
+  expect(run(cwd, "validate-config")).toMatchObject({
+    status: 2, stdout: "", stderr: humanLines(expected),
+  });
+  const error = await lintProject({ cwd }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(XlinterConfigError);
+  expect((error as XlinterConfigError).details).toEqual(expected);
+});
+
+it("stops on an earlier merge error before checking patterns", async () => {
+  const { cwd, file } = await project(
+    {
+      extends: ["./preset.yaml"],
+      ignore: ["[~-!]"],
+      rules: { "base/docs": { type: "file-name", pattern: ".*" } },
+    },
+    {
+      "preset.yaml": {
+        namespace: "base",
+        ignore: ["[é-a]"],
+        rules: { docs: { ...index, targets: { include: ["[~-!]"] } } },
+      },
+    },
+  );
+  const error = await lintProject({ cwd }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(XlinterConfigError);
+  expect((error as XlinterConfigError).details).toEqual([
+    {
+      file,
+      path: "rules.base/docs",
+      message: expect.stringContaining("type is immutable across config layers"),
+    },
+  ]);
 });
 
 it("leaves plugin scope options to the plugin", async () => {
