@@ -15,7 +15,8 @@ export type RuleOutcome = "error" | "warn" | "pass" | "na" | "skipped";
  * What failed, structurally. Exemptions may suppress only `absence` findings;
  * `parse-error` marks target content the rule asked for but could not read or
  * parse (always an error — the content is the thing under test); `unobservable`
- * marks an unavailable capability or a rule that could not finish.
+ * marks an observation that could not be made or a rule that could not finish.
+ * A file-specific unobservable finding defers the matching exemption audit.
  */
 export type FindingKind =
   | "absence"

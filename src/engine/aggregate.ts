@@ -112,12 +112,16 @@ export function aggregate(
 
   // Only the first entry for each target participates in suppression. An entry with a root and one
   // without are different targets; one whose root is not configured has no target at all.
-  const firstExemptionByTarget = new Map<string, { entry: RawExemption; suppressed: boolean }>();
+  const firstExemptionByTarget = new Map<string, {
+    entry: RawExemption;
+    suppressed: boolean;
+    inconclusive: boolean;
+  }>();
   const exemptionAudit = exemptions.map((entry) => {
     const unknownRoot = entry.root !== undefined && entry.rootName === undefined;
     const key = exemptionKey(entry.rule, entry.file, entry.rootName);
     const duplicate = !unknownRoot && firstExemptionByTarget.has(key);
-    const audit = { entry, unknownRoot, duplicate, suppressed: false };
+    const audit = { entry, unknownRoot, duplicate, suppressed: false, inconclusive: false };
     if (!unknownRoot && !duplicate) firstExemptionByTarget.set(key, audit);
     return audit;
   });
@@ -127,8 +131,18 @@ export function aggregate(
     firstExemptionByTarget.get(exemptionKey(rule, file, root)) ??
     firstExemptionByTarget.get(exemptionKey(rule, file));
 
-  const exemptionFor = (f: Finding, root: string) =>
-    f.kind === "absence" ? exemptionAt(f.ruleId, f.locator.file, root) : undefined;
+  // Use the original file even for findings outside the lint paths. Only an
+  // absence is suppressed. A file we could not inspect leaves the audit open.
+  function recordEvidence(f: Finding, root: string) {
+    if (f.kind !== "absence" && f.kind !== "unobservable") return;
+    const audit = exemptionAt(f.ruleId, f.locator.file, root);
+    if (!audit) return;
+    if (f.kind === "absence") {
+      audit.suppressed = true;
+      return audit;
+    }
+    if (f.locator.file !== ".") audit.inconclusive = true;
+  }
 
   const exemptedNote = (f: Finding, ex: RawExemption, root: string): Note => ({
     message: `exempted: ${f.message} (${ex.reason}${ex.issue ? `, ${ex.issue}` : ""})`,
@@ -146,8 +160,7 @@ export function aggregate(
     const invRoot = inv.root ?? ".";
     const kept: Finding[] = [];
     for (const f of inv.unreported ?? []) {
-      const match = exemptionFor(f, invRoot);
-      if (match) match.suppressed = true;
+      const match = recordEvidence(f, invRoot);
       if (!inv.blockedBy?.has(f)) continue;
       if (match) {
         notes.push(exemptedNote(f, match.entry, invRoot));
@@ -163,9 +176,8 @@ export function aggregate(
       });
     }
     for (const f of inv.findings) {
-      const match = exemptionFor(f, invRoot);
+      const match = recordEvidence(f, invRoot);
       if (match) {
-        match.suppressed = true;
         notes.push(exemptedNote(f, match.entry, invRoot));
         continue;
       }
@@ -209,6 +221,13 @@ export function aggregate(
         notes.push({
           ruleId: ex.rule,
           message: `Exemption for ${target} could not be verified because the rule failed to complete.`,
+        });
+        continue;
+      }
+      if (audit.inconclusive) {
+        notes.push({
+          ruleId: ex.rule,
+          message: `Exemption for ${target} could not be verified because a check on this file was unobservable.`,
         });
         continue;
       }
