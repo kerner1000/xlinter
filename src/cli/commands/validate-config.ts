@@ -13,6 +13,11 @@ export async function runValidateConfig(
   positionals: string[],
   opts: ValidateConfigCliOptions,
 ): Promise<number> {
+  if (positionals[0] === "") {
+    throw XlinterConfigError.single(
+      "validate-config file argument is empty — pass a config file path or omit it",
+    );
+  }
   // A positional file is used instead of --config, whose value is then never read.
   if (positionals[0] === undefined) rejectEmptyConfigValue(opts.configFile);
   const file =

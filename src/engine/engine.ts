@@ -73,6 +73,11 @@ export function engineVersion(): string {
 }
 
 export async function resolveConfigForCwd(opts: LintOptions): Promise<ResolvedConfig> {
+  if (opts.configFile === "") {
+    throw XlinterConfigError.single(
+      "configFile option is empty — pass a config file path or omit configFile",
+    );
+  }
   const cwd = opts.cwd ?? process.cwd();
   const configFile = opts.configFile ?? discoverConfigFile(cwd);
   if (!configFile) {
