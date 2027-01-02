@@ -15,6 +15,7 @@ afterAll(async () => {
 const entry = { rule: "local/probe", file: "other.md", reason: "legacy" };
 const crash = 'throw new Error("kaboom");';
 const absence = 'ctx.report({ kind: "absence", message: "missing", locator: { file: "other.md" } });';
+const unreadable = 'ctx.report({ kind: "unobservable", severity: "warn", message: "denied", locator: { file: "other.md" } });';
 const deferred = "Exemption for local/probe on other.md could not be verified because the rule failed to complete.";
 
 async function project(check: string, {
@@ -174,6 +175,48 @@ it("reports independent duplicate, unknown-root and missing-rule errors despite 
     expect.stringContaining("no rule instance"), expect.stringContaining("duplicate exemption"),
     expect.stringContaining("not a configured root"),
   ]);
+});
+
+it("defers just the matching file without promoting a warning to an error", async () => {
+  const cwd = await project(unreadable);
+  const result = await lintProject({ cwd });
+  expect(result.failed).toBe(false);
+  expect(result.summary).toMatchObject({ warns: 1, exemptionErrors: 0, notes: 1 });
+  expect(result.notes[0]?.message).toContain("local/probe on other.md could not be verified");
+  expect((await lintProject({ cwd, failOn: "warn" })).failed).toBe(true);
+});
+
+it("keeps a mismatch visible and still audits other files and duplicate entries", async () => {
+  const mismatch = 'ctx.report({ kind: "mismatch", message: "wrong", locator: { file: "other.md" } });';
+  const cwd = await project(mismatch + unreadable, {
+    exemptions: [entry, entry, { ...entry, file: "app.yaml" }],
+  });
+  const result = await lintProject({ cwd });
+  expect(result.summary).toMatchObject({ errors: 3, warns: 1, exemptionErrors: 2, notes: 1 });
+  expect(result.findings.map((f) => f.message)).toEqual(expect.arrayContaining([
+    "wrong", "denied", expect.stringContaining("duplicate exemption"), expect.stringContaining("app.yaml"),
+  ]));
+});
+
+it("uses evidence outside the selected path only for the entry that covers that root", async () => {
+  const check = `if (ctx.root.kind === "two") { ${unreadable} }`;
+  const roots = ["one", "two"];
+  const paths = ["one/other.md"];
+  const shared = await project(check, { roots });
+  const result = await lintProject({ cwd: shared, paths });
+  expect(result.findings).toEqual([]);
+  expect(result.notes).toMatchObject([{ message: expect.stringContaining("could not be verified") }]);
+  const rooted = await project(check, { roots, exemptions: [entry, { ...entry, root: "two" }] });
+  const separate = await lintProject({ cwd: rooted, paths });
+  expect(separate.summary).toMatchObject({ exemptionErrors: 1, notes: 0 });
+});
+
+it("counts a real suppression in another root before considering uncertainty", async () => {
+  const cwd = await project(`if (ctx.root.kind === "one") { ${unreadable} } else { ${absence} }`,
+    { roots: ["one", "two"] });
+  const result = await lintProject({ cwd });
+  expect(result.summary).toMatchObject({ warns: 1, exemptionErrors: 0, notes: 1 });
+  expect(result.notes[0]?.message).toContain("exempted:");
 });
 
 it.each([

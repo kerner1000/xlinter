@@ -75,7 +75,7 @@ export const filePairingRule = defineRule<z.infer<typeof options>>({
       const issue = problem(info, basename, expectSibling);
       if (!issue) continue;
       ctx.report({
-        kind: "absence",
+        kind: info.kind === "missing" ? "absence" : info.kind === "inaccessible" ? "unobservable" : "mismatch",
         locator: { file: target.relPath },
         expected: siblingRel,
         ...issue,

@@ -6,8 +6,8 @@ expected:
   outcome: error
   findings:
     - file: right/AGENTS.md
-      kind: absence
+      kind: mismatch
       messageIncludes: "has no sibling CLAUDE.md: CLAUDE.md is a directory"
     - file: left/CLAUDE.md
-      kind: absence
+      kind: mismatch
       messageIncludes: "has no sibling AGENTS.md: AGENTS.md is a directory"

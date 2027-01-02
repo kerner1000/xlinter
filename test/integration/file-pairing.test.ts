@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runInstanceForTesting } from "../../src/engine/engine.js";
+import { aggregate } from "../../src/engine/aggregate.js";
 import { realServices } from "../../src/engine/services.js";
 import { filePairingRule } from "../../src/rules/file-pairing/rule.js";
 
@@ -81,11 +82,31 @@ it.each([[pair.left, pair.right], [pair.right, pair.left]] as const)(
       ["missing", "missing", /Create the missing sibling/],
     ] as const;
     expect(run(1).findings).toMatchObject(failures.map(([dir, found, fix]) => ({
-      kind: "absence", locator: { file: dir + "/" + anchor }, expected: dir + "/" + sibling,
+      kind: dir === "missing" ? "absence" : "mismatch",
+      locator: { file: dir + "/" + anchor }, expected: dir + "/" + sibling,
       found, remediation: expect.stringMatching(fix),
     })));
   },
 );
+
+const exemption = { rule: "local/pair", file: pair.left, reason: "optional companion" };
+
+it("exempts a missing sibling but keeps an incorrect spelling and a bad link visible", async () => {
+  await writeFile(path.join(cwd, pair.left), "");
+  await writeFile(path.join(cwd, ".xlinter.yaml"), JSON.stringify({
+    version: 1, discovery: "walk", exemptions: [exemption],
+    rules: { pair: { ...pair, severity: "warn", targets: { include: [pair.left] } } },
+  }));
+  expect(run(0).summary).toMatchObject({ exemptionErrors: 0, notes: 1 });
+  const variant = path.join(cwd, pair.right.toUpperCase());
+  await writeFile(variant, "");
+  expect(run(1).summary).toMatchObject({ exemptionErrors: 1, warns: 1 });
+  await rm(variant);
+  await symlink("missing", path.join(cwd, pair.right));
+  const result = run(1);
+  expect(result.summary).toMatchObject({ exemptionErrors: 1, warns: 1 });
+  expect(result.findings).toContainEqual(expect.objectContaining({ kind: "mismatch", found: "dangling symlink" }));
+});
 
 // Exercise failures after discovery, even when running with permission to read every directory.
 function check(services = realServices()) {
@@ -115,10 +136,14 @@ it.each(["listing", "entry", "referent"])("distinguishes an inaccessible %s from
   if (step === "listing") vi.mocked(readdir).mockRejectedValueOnce(error);
   if (step === "entry") vi.mocked(lstat).mockRejectedValueOnce(error);
   if (step === "referent") vi.mocked(stat).mockRejectedValueOnce(error);
-  expect((await check()).findings).toMatchObject([{
-    kind: "absence", locator: { file: pair.left }, found: "inaccessible",
+  const invocation = await check();
+  expect(invocation.findings).toMatchObject([{
+    kind: "unobservable", locator: { file: pair.left }, found: "inaccessible",
     message: expect.stringMatching(/^cannot inspect .*EACCES/), remediation: expect.stringContaining("permissions"),
   }]);
+  const audited = aggregate([invocation], [exemption], "error");
+  expect(audited.summary).toMatchObject({ errors: 1, exemptionErrors: 0, notes: 1 });
+  expect(audited.findings).toEqual(invocation.findings);
 });
 
 it("reports an entry removed after listing as missing", async () => {
@@ -129,7 +154,7 @@ it("reports an entry removed after listing as missing", async () => {
 
 it.skipIf(process.platform === "win32")("rejects links to a device", async () => {
   await symlink("/dev/null", path.join(cwd, pair.right));
-  expect((await check()).findings).toMatchObject([{ found: "non-regular file" }]);
+  expect((await check()).findings).toMatchObject([{ kind: "mismatch", found: "non-regular file" }]);
 });
 
 it("caches a failed listing only for the current run", async () => {
