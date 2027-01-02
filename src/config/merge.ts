@@ -1,8 +1,9 @@
 import path from "node:path";
 import type { MarkdownlintRuleLookup } from "../adapters/markdownlint/rule-catalog.js";
 import type { Severity } from "../rule/types.js";
-import { validatePatterns, validateScope } from "./patterns.js";
+import { collectPatternErrors, collectScopeErrors } from "./patterns.js";
 import type {
+  ConfigErrorDetail,
   RawConfig,
   ResolvedConfig,
   ResolvedMarkdownlintAdapterConfig,
@@ -147,7 +148,10 @@ export function mergeConfigs(
   }
   if (roots.length === 0) roots.push({ path: ".", kind: "repo" });
   // Only patterns that survive the merge must compile. Every layer's ignore entries survive.
-  for (const layer of layers) validatePatterns(layer.ignore, layer.file, "ignore");
+  const patternErrors: ConfigErrorDetail[] = [];
+  for (const layer of layers) {
+    collectPatternErrors(layer.ignore, layer.file, "ignore", patternErrors);
+  }
   for (const rule of rules.values()) {
     const origin = (part: object) =>
       origins.get(part) ?? { file: rule.definedIn, key: `rules.${rule.id}` };
@@ -155,13 +159,14 @@ export function mergeConfigs(
       const patterns = rule[list];
       if (!patterns) continue;
       const { file, key } = origin(patterns);
-      validatePatterns(patterns, file, `${key}.targets.${list}`);
+      collectPatternErrors(patterns, file, `${key}.targets.${list}`, patternErrors);
     }
     if (rule.type === "index-completeness") {
       const { file, key } = origin(rule.params);
-      validateScope(rule.params["scope"], file, `${key}.scope`);
+      collectScopeErrors(rule.params["scope"], file, `${key}.scope`, patternErrors);
     }
   }
+  if (patternErrors.length > 0) throw new XlinterConfigError(patternErrors);
 
   return {
     namespace: last.namespace,
