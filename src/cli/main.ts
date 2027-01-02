@@ -29,7 +29,7 @@ const CLI_OPTIONS = {
   config: { type: "string" },
   format: { type: "string", default: "human" },
   "fail-on": { type: "string", default: "error" },
-  rules: { type: "string" },
+  rules: { type: "string", multiple: true },
   "list-targets": { type: "boolean", default: false },
   "check-docs": { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
@@ -117,7 +117,7 @@ async function main(): Promise<number> {
       return runLint(positionals, {
         ...common,
         failOn: values["fail-on"] as "error" | "warn",
-        rulesFilter: values.rules?.split(",").map((s) => s.trim()),
+        rulesFilter: values.rules?.flatMap((v) => v.split(",").map((s) => s.trim())),
         listTargets: values["list-targets"],
       });
   }
@@ -130,7 +130,7 @@ Usage:
     --config <file>             explicit config (default: nearest .xlinter.yaml)
     --format human|json         output format (json is the agent surface)
     --fail-on error|warn        what fails the run (default error)
-    --rules <id,id>             run only these rule instances
+    --rules <id,id>             run only these rule instances (repeatable)
     --list-targets              print all discovered targets and exit without running rules
                                 Paths must exist but do not filter the list. --rules is ignored.
   xlinter explain <id>          print rule docs, instance settings, adapter docs, or a rule link
