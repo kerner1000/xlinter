@@ -27,6 +27,8 @@ npx xlinter .
 
 Requires Node >= 22.
 
+Upgrading from 0.6? See the [0.7 migration guide](docs/migrating-to-0.7.md).
+
 Paths narrow the report to findings in those files or directories. Rules still read their whole
 configured scope, so an index or a cross-file relation sees the files it needs. A rule instance
 whose targets all lie outside the paths reports `n/a` unless it crashes or lacks a required

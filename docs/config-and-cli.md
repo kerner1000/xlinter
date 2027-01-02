@@ -222,7 +222,7 @@ exemptions:
 
 Exemptions suppress only `absence` findings reported by a rule. Each suppressed absence in the
 report becomes a note with its root when the run emits root identifiers. An audited exemption
-that suppresses nothing is an error when the check completes.
+that suppresses nothing is an error when the check can establish that the entry is unused.
 
 An exemption without `root` matches its rule and file in every configured root. One with `root`
 matches only there and takes precedence in that root over an entry without `root`, which then covers
@@ -241,6 +241,11 @@ A lint run restricted by paths audits only the exemptions whose file is in its p
 whose rule does not exist. An exemption with `root` counts only by its file in that root. A run
 restricted by `--rules` audits only the exemptions for the listed instances. Run the full configured
 scope when auditing exemptions.
+
+If a built-in or plugin rule reports `unobservable` on the exempted file in a covered root,
+the finding keeps its severity. The audit adds an advisory for that entry, even if the same
+file also has a mismatch. A finding at `.` alone never defers audits for individual files.
+Other files and entries for other roots are still audited.
 
 If a rule crashes or throws `UnavailableError` in a root the entry covers, xlinter may be
 unable to tell whether the exemption is still needed. It adds an advisory to `notes` for that
@@ -353,8 +358,9 @@ Config and usage errors use the existing `schemaVersion: 1` envelope with a `con
 array and exit code `2`.
 
 Human output is for reading. In `expected` and `found`, it escapes zero-width space (`U+200B`)
-and `DEL` (`U+007F`), and `found` also escapes control characters, without escaping literal
-backslashes in raw text. Two distinct raw values, such as a real `U+200B` and the six characters
+and `DEL` (`U+007F`). It escapes control characters in `found` and in `expected` for
+`first-heading`, whose pattern can include the filename stem. Literal backslashes in raw
+text remain unchanged. Two distinct raw values, such as a real `U+200B` and the six characters
 `\u200b`, therefore print the same. `--format json` carries the exact strings and is the
 reference when two values look the same.
 
