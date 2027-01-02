@@ -352,6 +352,12 @@ original text output.
 Config and usage errors use the existing `schemaVersion: 1` envelope with a `configErrors`
 array and exit code `2`.
 
+Human output is for reading. In `expected` and `found`, it escapes zero-width space (`U+200B`)
+and `DEL` (`U+007F`), and `found` also escapes control characters, without escaping literal
+backslashes in raw text. Two distinct raw values, such as a real `U+200B` and the six characters
+`\u200b`, therefore print the same. `--format json` carries the exact strings and is the
+reference when two values look the same.
+
 ### Lint result counts
 
 In the schema-version 1 JSON lint result, `summary.errors`, `summary.warns`, and
@@ -511,6 +517,11 @@ the whole run without a report.
 
 For a finding that spans lines, a rule can supply `locator.endLine` along with `locator.line`.
 The JSON result preserves the supplied range.
+
+A rule that needs an exact human display of `expected` or `found` can report
+`JSON.stringify(value)`. Values from `nodes` and `node-table` assertions are quoted before they
+are reported and stay distinct, while built-in rules that report raw text, such as the heading
+text of `first-heading`, behave like plugin rules (see [JSON output](#json-output)).
 
 Call `ctx.note(message, locator)` to add an advisory message to the result's `notes`. The locator is
 optional. A valid note changes neither the outcome nor the exit code. When lint paths restrict the
