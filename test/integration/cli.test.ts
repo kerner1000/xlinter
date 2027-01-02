@@ -1005,6 +1005,46 @@ extends: [./optout.yaml, ./tune.yaml, ./defs.yaml]
       expect(lint.stdout).toContain("3 pass");
     });
 
+    it("reports the file's substituted stem pattern for first-heading absence in human and json output", async () => {
+      const dir = await writeConfig([
+        "  title:",
+        "    type: first-heading",
+        '    targets: { include: ["*.md"] }',
+        '    pattern: "^${stem}$"',
+      ]);
+      await Promise.all([
+        writeFile(path.join(dir, "release-notes.md"), "No heading here.\n"),
+        writeFile(path.join(dir, "user-guide.md"), "# Something else\n"),
+      ]);
+
+      const human = await runCli([], dir);
+      expect(human).toMatchObject({ code: 1, stderr: "" });
+      expect(human.stdout).toContain("expected: ^release-notes$  found: no H1");
+      expect(human.stdout).toContain("expected: ^user-guide$  found: Something else");
+      expect(human.stdout).not.toContain("${stem}");
+
+      const json = await runCli(["--format", "json"], dir);
+      expect(json).toMatchObject({ code: 1, stderr: "" });
+      expect(json.stdout).not.toContain("${stem}");
+      const parsed = JSON.parse(json.stdout) as RunResult;
+      const byFile = new Map(parsed.findings.map((f) => [f.locator.file, f]));
+      expect(byFile.get("release-notes.md")).toMatchObject({
+        severity: "error",
+        kind: "absence",
+        message: "no first-level heading found",
+        locator: { file: "release-notes.md", line: 1 },
+        expected: "^release-notes$",
+        found: "no H1",
+      });
+      expect(byFile.get("user-guide.md")).toMatchObject({
+        severity: "error",
+        kind: "mismatch",
+        locator: { file: "user-guide.md", line: 1 },
+        expected: "^user-guide$",
+        found: "Something else",
+      });
+    });
+
     it("rejects invalid node-table row fields at config load regardless of row presence", async () => {
       const dir = await writeConfig([
         "  table:",

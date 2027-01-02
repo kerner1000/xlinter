@@ -102,19 +102,19 @@ export const firstHeadingRule = defineRule<z.infer<typeof options>>({
         }
         if (/^#{2,6} /.test(line)) break; // a lower heading before any H1
       }
+      const stem = path.posix.basename(target.relPath).replace(/\.[^.]+$/, "");
+      const escapedStem = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = substituteStem(ctx.options.pattern, escapedStem);
       if (!h1) {
         ctx.report({
           kind: "absence",
           message: "no first-level heading found",
           locator: { file: target.relPath, line: 1 },
-          expected: ctx.options.pattern,
+          expected: pattern,
           found: "no H1",
         });
         continue;
       }
-      const stem = path.posix.basename(target.relPath).replace(/\.[^.]+$/, "");
-      const escapedStem = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const pattern = substituteStem(ctx.options.pattern, escapedStem);
       // Config validation compiles the pattern with a sample stem only; a real
       // stem can still break it (e.g. `-` inside a named group).
       let regex: RegExp;

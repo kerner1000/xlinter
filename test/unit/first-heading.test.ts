@@ -1,7 +1,9 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { firstHeadingRule } from "../../src/rules/first-heading/rule.js";
 import { runInstanceForTesting } from "../../src/engine/engine.js";
 import { realServices } from "../../src/engine/services.js";
+import { runFixtureCase } from "../../src/testing/harness.js";
 import type { ResolvedRuleEntry } from "../../src/config/types.js";
 import type { Target, TargetRoot } from "../../src/rule/types.js";
 
@@ -135,6 +137,7 @@ describe("first-heading fence and CRLF edge cases", () => {
     expect(inv.findings[0]).toMatchObject({
       kind: "absence",
       locator: { file: "guide.md", line: 1 },
+      expected: "^guide$",
       found: "no H1",
     });
   });
@@ -227,6 +230,7 @@ describe("first-heading frontmatter boundary and BOM edge cases", () => {
     expect(inv.findings[0]).toMatchObject({
       kind: "absence",
       locator: { file: "guide.md", line: 1 },
+      expected: "^guide$",
       found: "no H1",
     });
   });
@@ -249,6 +253,7 @@ describe("first-heading frontmatter boundary and BOM edge cases", () => {
     expect(lower.findings[0]).toMatchObject({
       kind: "absence",
       locator: { file: "guide.md", line: 1 },
+      expected: "^guide$",
       found: "no H1",
     });
   });
@@ -303,5 +308,107 @@ describe("first-heading frontmatter boundary and BOM edge cases", () => {
     const content = ["---  \t", "title: x", "# yaml comment", "... \t", "# guide", ""].join("\n");
     const inv = await runFirstHeading("guide.md", content);
     expect(inv.findings).toEqual([]);
+  });
+});
+
+describe("first-heading absence expected pattern", () => {
+  const invalidFixtures = new URL("../../src/rules/first-heading/fixtures/invalid/", import.meta.url);
+
+  it("pins the substituted expected patterns on the missing-h1-stem fixture", async () => {
+    const dir = fileURLToPath(new URL("missing-h1-stem", invalidFixtures));
+    const { problems, result } = await runFixtureCase(firstHeadingRule, dir);
+    expect(problems).toEqual([]);
+    const byFile = new Map(result.findings.map((f) => [f.locator.file, f]));
+    expect(byFile.get("release-notes.md")).toMatchObject({
+      severity: "error",
+      kind: "absence",
+      message: "no first-level heading found",
+      locator: { file: "release-notes.md", line: 1 },
+      expected: "^release-notes$",
+      found: "no H1",
+      remediation: firstHeadingRule.meta.remediation,
+    });
+    expect(byFile.get("release-1.2.md")).toMatchObject({
+      severity: "error",
+      kind: "absence",
+      message: "no first-level heading found",
+      locator: { file: "release-1.2.md", line: 1 },
+      expected: "^release-1\\.2$",
+      found: "no H1",
+      remediation: firstHeadingRule.meta.remediation,
+    });
+  });
+
+  it("shows the same substituted pattern for absence and mismatch findings", async () => {
+    const absence = await runFirstHeading("release-notes.md", "No heading here.\n");
+    const mismatch = await runFirstHeading("release-notes.md", "# Wrong Title\n");
+    expect(absence.findings).toMatchObject([
+      {
+        kind: "absence",
+        message: "no first-level heading found",
+        locator: { file: "release-notes.md", line: 1 },
+        expected: "^release-notes$",
+        found: "no H1",
+      },
+    ]);
+    expect(mismatch.findings).toMatchObject([
+      {
+        kind: "mismatch",
+        expected: "^release-notes$",
+        found: "Wrong Title",
+      },
+    ]);
+  });
+
+  it("keeps patterns without ${stem} unchanged in both absence and mismatch findings", async () => {
+    const absence = await runFirstHeading("release-notes.md", "No heading here.\n", "^Title$");
+    const mismatch = await runFirstHeading("release-notes.md", "# Wrong Title\n", "^Title$");
+    expect(absence.findings).toMatchObject([
+      { kind: "absence", expected: "^Title$", found: "no H1" },
+    ]);
+    expect(mismatch.findings).toMatchObject([
+      { kind: "mismatch", expected: "^Title$", found: "Wrong Title" },
+    ]);
+  });
+
+  it("escapes regex metacharacters and keeps $ replacement tokens in absence findings", async () => {
+    const dottedAbsence = await runFirstHeading("release-1.2.md", "No heading.\n");
+    const dottedMismatch = await runFirstHeading("release-1.2.md", "# Wrong\n");
+    expect(dottedAbsence.findings).toMatchObject([
+      { kind: "absence", expected: "^release-1\\.2$", found: "no H1" },
+    ]);
+    expect(dottedMismatch.findings).toMatchObject([
+      { kind: "mismatch", expected: "^release-1\\.2$", found: "Wrong" },
+    ]);
+
+    const tokenAbsence = await runFirstHeading("a$&b.md", "No heading.\n");
+    expect(tokenAbsence.findings).toMatchObject([
+      { kind: "absence", expected: "^a\\$&b$", found: "no H1" },
+    ]);
+  });
+
+  it("reports absence with substituted text without compiling an uncompilable stem pattern", async () => {
+    const pattern = "^(?<${stem}>.*)$";
+    const absence = await runFirstHeading("my-doc.md", "No heading here.\n", pattern);
+    expect(absence.findings).toMatchObject([
+      {
+        kind: "absence",
+        message: "no first-level heading found",
+        locator: { file: "my-doc.md", line: 1 },
+        expected: "^(?<my-doc>.*)$",
+        found: "no H1",
+        remediation: firstHeadingRule.meta.remediation,
+      },
+    ]);
+
+    const withHeading = await runFirstHeading("my-doc.md", "# my-doc\n", pattern);
+    expect(withHeading.findings).toMatchObject([
+      {
+        kind: "other",
+        locator: { file: "my-doc.md", line: 1 },
+        message: expect.stringContaining('pattern does not compile for stem "my-doc"'),
+        found: "^(?<my-doc>.*)$",
+      },
+    ]);
   });
 });
