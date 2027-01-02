@@ -230,6 +230,18 @@ export class MultipleDocumentsError extends DocParseError {
   }
 }
 
+/**
+ * Content nested too deeply for the parser's call stack. The fix is to reduce nesting or exclude
+ * the file, not to repair syntax, so the finding gets its own message and remediation without a
+ * stack-dependent position.
+ */
+export class DeepNestingError extends DocParseError {
+  constructor(message: string, file: string) {
+    super(message, file);
+    this.name = "DeepNestingError";
+  }
+}
+
 /** A rule or service can signal an unavailable capability to the engine. */
 export class UnavailableError extends Error {
   constructor(readonly capability: string) {

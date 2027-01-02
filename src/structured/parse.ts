@@ -19,7 +19,12 @@ import {
   type Scalar,
 } from "yaml";
 import { toJS, type ToJSContext } from "yaml/util";
-import { DocParseError, MultipleDocumentsError, type DocFormat } from "../rule/types.js";
+import {
+  DeepNestingError,
+  DocParseError,
+  MultipleDocumentsError,
+  type DocFormat,
+} from "../rule/types.js";
 import {
   makeDoc,
   type DegradeReason,
@@ -42,6 +47,12 @@ export type EmbeddedOptions = Embedding & (
   | { pin: { line?: number; column?: number }; degradedReason: DegradeReason }
 );
 
+const DEEP_NESTING_MESSAGE = "content is nested too deeply to parse";
+
+function isStackOverflow(error: unknown): boolean {
+  return error instanceof RangeError && /stack|recursion/i.test(error.message);
+}
+
 /**
  * Parse target content into a StructuredDoc with node→position mapping.
  * JSON is parsed with the YAML parser (JSON is a YAML subset) so positions
@@ -58,6 +69,20 @@ export type EmbeddedOptions = Embedding & (
  * it is never routed through onUnobservable.
  */
 export function parseStructured(
+  file: string,
+  content: string,
+  format: DocFormat,
+  embedded?: EmbeddedOptions,
+): StructuredDoc {
+  try {
+    return parseStructuredContent(file, content, format, embedded);
+  } catch (e) {
+    if (isStackOverflow(e)) throw new DeepNestingError(DEEP_NESTING_MESSAGE, file);
+    throw e;
+  }
+}
+
+function parseStructuredContent(
   file: string,
   content: string,
   format: DocFormat,
@@ -84,6 +109,7 @@ export function parseStructured(
         try {
           JSON.parse(content);
         } catch (e) {
+          if (isStackOverflow(e)) throw e;
           throw new DocParseError(
             `invalid JSON: ${(e as Error).message}`,
             file,
@@ -285,6 +311,12 @@ function checkDocument(
 ): CheckedDocument {
   const err = doc.errors[0];
   if (err) {
+    // yaml catches stack overflows inside nested collection composition and
+    // records them as RESOURCE_EXHAUSTION. The position depends on how much
+    // call stack was free when parsing started, so omit line and column.
+    if (err.code === "RESOURCE_EXHAUSTION") {
+      throw new DeepNestingError(DEEP_NESTING_MESSAGE, file);
+    }
     const pos = err.pos[0] >= 0 ? lineCounter.linePos(err.pos[0]) : undefined;
     // The line in the file, or in the string when the content is a decoded one.
     const contentLine = pos === undefined ? undefined : pos.line + lineOffset;
@@ -505,6 +537,7 @@ function convertDocument(
   try {
     value = toJS(doc.contents, "", docCtx);
   } catch (e) {
+    if (isStackOverflow(e)) throw e;
     const alias = findUnresolvedAlias(doc, docCtx);
     if (!alias) throw new DocParseError((e as Error).message, file);
     throw errorAt(

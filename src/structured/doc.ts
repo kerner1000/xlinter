@@ -1,4 +1,4 @@
-import { MultipleDocumentsError, type Locator } from "../rule/types.js";
+import { DeepNestingError, MultipleDocumentsError, type Locator } from "../rule/types.js";
 import {
   parseSelector,
   type FilterConjunct,
@@ -188,6 +188,17 @@ export function failedOnSecondDocument(result: DecodeResult): boolean {
   return secondDocumentFailures.has(result);
 }
 
+/**
+ * Failed decodes whose string exhausted the parser's call stack.
+ * Kept here rather than on DecodeResult, which is public API through DocNode.
+ */
+const deepNestingFailures = new WeakSet<DecodeResult>();
+
+/** True when a decode failed because its string is nested too deeply to parse. */
+export function failedOnDeepNesting(result: DecodeResult): boolean {
+  return deepNestingFailures.has(result);
+}
+
 export function makeDoc(
   file: string,
   docs: readonly {
@@ -299,6 +310,7 @@ function makeNode(
           message: e instanceof Error ? e.message : String(e),
         };
         if (e instanceof MultipleDocumentsError) secondDocumentFailures.add(failure);
+        if (e instanceof DeepNestingError) deepNestingFailures.add(failure);
         return failure;
       }
     },

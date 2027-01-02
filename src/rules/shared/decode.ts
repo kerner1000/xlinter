@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { selectorString } from "../../selector/schema.js";
 import {
+  failedOnDeepNesting,
   failedOnSecondDocument,
   type DegradeReason,
   type StructuredDoc,
@@ -108,7 +109,9 @@ export function applyDecode(
           remediation: failedOnSecondDocument(result)
             ? "Keep a single YAML document in the embedded string (remove the separator line); " +
               "`decode` reads exactly one document."
-            : "Fix the embedded YAML syntax; the rule cannot evaluate malformed content.",
+            : failedOnDeepNesting(result)
+              ? "Reduce the nesting in the embedded string, or exclude the file from the rule's targets."
+              : "Fix the embedded YAML syntax; the rule cannot evaluate malformed content.",
           message: `cannot parse embedded ${decode.as} at ${locator.docPath ?? decode.path}: ${result.message}`,
           locator,
           expected: `well-formed ${decode.as}`,

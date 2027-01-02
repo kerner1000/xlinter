@@ -1,5 +1,6 @@
 import { getSystemErrorMap } from "node:util";
 import {
+  DeepNestingError,
   MultipleDocumentsError,
   TargetReadError,
   type DocParseError,
@@ -36,6 +37,8 @@ export function parseErrorReport(e: DocParseError): ReportInput {
       : e instanceof MultipleDocumentsError
         ? "Keep one document in the content the rule reads (remove the separator line); for a " +
           "YAML file that is meant to hold several documents, have the rule parse it as `yaml-multi`."
-        : "Fix the file's syntax; the rule cannot evaluate malformed content.",
+        : e instanceof DeepNestingError
+          ? "Reduce the nesting in the file, or exclude it from the rule's targets."
+          : "Fix the file's syntax; the rule cannot evaluate malformed content.",
   };
 }
